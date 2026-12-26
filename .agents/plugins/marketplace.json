@@ -1,0 +1,12 @@
+{
+  "name": "simple-pdf-maker-local",
+  "interface": {"displayName": "Simple PDF Maker (ローカル)"},
+  "plugins": [
+    {
+      "name": "simple-pdf-maker-ai",
+      "source": {"source": "local", "path": "./plugins/simple-pdf-maker-ai"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+      "category": "Productivity"
+    }
+  ]
+}
