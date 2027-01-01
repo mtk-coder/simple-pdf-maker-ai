@@ -101,7 +101,7 @@ test('合計は、桁区切り、全角、小数、負の値をそのまま足�
   const sum=(...cells)=>P.totals({columns:[{label:'a'},{label:'b',total:true}],rows:cells.map(c=>['x',c])});
   assert.deepEqual(sum('1,200','85.5','１０'),[null,'1,295.5']);assert.deepEqual(sum('0.1','0.2'),[null,'0.3']);
   assert.deepEqual(sum('-5','△3','2','—',''),[null,'-6']);assert.deepEqual(sum('-0.25','0.2'),[null,'-0.05']);
-  assert.deepEqual(sum('999999999999','999999999999'),[null,'1,999,999,999,998']);
+  assert.deepEqual(sum('999999999999','999999999999'),[null,'1999999999998']);
   assert.equal(P.totals({columns:[{label:'a'}],rows:[['1']]}),null);
   for(const bad of ['4月','1,20','1.2.3','１２万','1e3','約5'])assert.equal(P.cellNumber(bad),null,bad);
 });
@@ -114,6 +114,48 @@ test('グラフの色は、全テンプレートの背景と面に対して3以�
     if(back===c.bg)assert.ok(contrast(rgb(D.restColor(c)),rgb(back))>=2.5);
   }
   assert.deepEqual(D.colorsOf({template:'original'}),D.templates.business.colors);
+});
+
+test('合計の桁区切りは、その列の行の書き方にそろう',()=>{
+  const sum=(...cells)=>P.totals({columns:[{label:'a'},{label:'b',total:true}],rows:cells.map(c=>['x',c])})[1];
+  assert.equal(sum('1200000','980000'),'2180000');assert.equal(sum('1,200,000','980,000'),'2,180,000');
+  assert.equal(sum('1，200','300'),'1,500');
+  // 4桁以上の数がなく、書き方が決まらないときは付ける。
+  assert.equal(sum('600','700'),'1,300');assert.equal(sum('0.12345','999.5'),'999.62345');
+  // 1つの表でも、列ごとに決める。
+  assert.deepEqual(P.totals({columns:[{label:'a',total:true},{label:'b',total:true}],rows:[['1000','1,000'],['1000','1,000']]}),['2000','2,000']);
+});
+test('計算する列は、行ごとの合計と積を誤差なく出し、計算できない行は「—」にする',()=>{
+  const make=(type,rows,o={})=>P.withComputed(P.normalize(part('table',{columns:['a','b','c'].map(label=>({label})),rows,computed:{type,columns:[1,2],...o}})).data);
+  let d=make('product',[['x','3','1,200'],['y','0.1','0.2'],['z','','500']],{total:true,unit:'円'});
+  assert.deepEqual([d.columns[3].label,d.rows.map(r=>r[3]),P.totals(d)[3]],['金額（円）',['3,600','0.02','—'],'3,600.02']);
+  d=make('sum',[['x','3','4'],['y','','5'],['z','','']]);assert.deepEqual([d.columns[3].label,d.rows.map(r=>r[3])],['合計',['7','5','—']]);
+  assert.throws(()=>make('sum',[['x','多い','4']]),/1行2列目は、計算に使う列/);assert.throws(()=>make('average',[['x','1','2']]),/computed\.type/);
+  for(const columns of [[],[9],[1,1]])assert.throws(()=>P.normalize(part('table',table({computed:{type:'sum',columns}}))));
+});
+const cards=(list,o={})=>({cards:list,...o});
+test('カードを検証し、不正な値は場所を付けて断る',()=>{
+  const ok=P.normalize(part('cards',cards([{head:'来客数',value:'1,200',unit:'人',body:' '},{head:'入口',image:'photo1'}],{emphasis:[1],columns:2,arrow:true,知らない:1}))).data;
+  assert.deepEqual(ok,{title:'',source:'',cards:[{head:'来客数',value:'1,200',unit:'人'},{head:'入口',image:'photo1'}],columns:2,emphasis:[1],arrow:true});
+  assert.deepEqual(P.normalize({part:'cards',data:ok}).data,ok);
+  for(const [d,why] of [[cards([]),/カードがありません/],[cards([{}]),/中身が1つもありません/],[cards([null]),/1枚目/],[cards([{value:'約100'}]),/1枚目のカードの数値/],[cards([{head:'a',image:'<b>'}]),/image/],[cards([{head:'a'}],{columns:5}),/columns/],
+    [cards([{head:'a'}],{emphasis:[1]}),/emphasis/],[cards([{head:'a'}],{photo:'left'}),/photo/],[cards([{head:'a'}],{numbered:'yes'}),/numbered/],[cards(Array(P.limits.cards+1).fill({head:'a'})),/60個まで/],[cards([{head:'あ'.repeat(P.limits.head+1)}]),/見出しは/]])
+    assert.throws(()=>P.normalize(part('cards',d),'場所：'),e=>why.test(e.message)&&e.message.startsWith('場所：'));
+});
+test('カードの列の数は、枚数と幅から決まる',()=>{
+  const of=(n,w,o={})=>P.cardLayout({cards:Array(n).fill({head:'a'}),...o},w).columns;
+  assert.deepEqual([1,2,3,4,5,6,9].map(n=>of(n,666)),[1,2,3,2,3,3,3]);assert.equal(of(3,300),1);assert.equal(of(3,330),2);assert.equal(of(6,300,{columns:4}),4);assert.equal(of(2,666,{columns:4}),2);
+});
+test('カードに載せた画像は、単独では描かない',()=>{
+  const image={type:'image',ref:'photo1',src:'x'},other={type:'image',ref:'photo2',src:'y'},c=part('cards',cards([{head:'a',image:'photo1'}]));
+  assert.deepEqual(P.visible([image,c,other]),[c,other]);assert.deepEqual(P.visible([image,other]),[image,other]);assert.deepEqual(P.imagesOf([image,c]),{photo1:'x'});
+});
+test('直す欄は、どの部品でも読み書きでき、消しても強調がずれない',()=>{
+  for(const b of [part('table',table()),part('chart',chart({emphasis:[2]})),part('cards',cards([{head:'a'},{head:'b'},{head:'c'}],{emphasis:[2]}))]){
+    const data=P.normalize(b).data,e=P.editable({...b,data});
+    for(const s of e.sections)for(const f of s.fields){const copy=strip(data);f.set(copy,f.get(data));assert.deepEqual(P.normalize({part:b.part,data:copy}).data,data,f.label)}
+    const cut=strip(data);e.sections[1].remove.run(cut);e.add.run(cut);if(b.part!=='table')assert.deepEqual(cut.emphasis,[1]);P.normalize({part:b.part,data:cut});
+  }
 });
 
 // 今のAI生成との関係。中身は変えさせず、位置と大きさだけを変えられる。

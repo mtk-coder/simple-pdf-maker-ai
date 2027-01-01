@@ -1,0 +1,256 @@
+{
+ "version": 1,
+ "title": "店舗の改装案（架空）",
+ "width": 794,
+ "height": 1123,
+ "design": {
+  "template": "business",
+  "font": "gothic",
+  "line": "normal",
+  "sizes": {
+   "h1": 28,
+   "h2": 24,
+   "h3": 20,
+   "h4": 16,
+   "h5": 13
+  }
+ },
+ "pages": [
+  {
+   "title": "改装の効果",
+   "background": "#ffffff",
+   "tone": "bg",
+   "blocks": [
+    {
+     "type": "text",
+     "x": 59,
+     "y": 64,
+     "w": 676,
+     "h": 50,
+     "text": "改装で来客が2割増える見込み",
+     "level": "h1",
+     "colorTone": "text",
+     "bold": true
+    },
+    {
+     "type": "part",
+     "part": "cards",
+     "x": 64,
+     "y": 140,
+     "w": 666,
+     "h": 190,
+     "data": {
+      "title": "見込みの数値",
+      "source": "架空の店の記録",
+      "cards": [
+       {
+        "head": "来客数",
+        "value": "1200",
+        "unit": "人／日",
+        "body": "改装前は1,000人"
+       },
+       {
+        "head": "客単価",
+        "value": "850",
+        "unit": "円",
+        "body": "改装前と同じ"
+       },
+       {
+        "head": "待ち時間",
+        "value": "4",
+        "unit": "分",
+        "body": "改装前は9分"
+       }
+      ],
+      "emphasis": [
+       0
+      ]
+     }
+    },
+    {
+     "type": "part",
+     "part": "cards",
+     "x": 64,
+     "y": 370,
+     "w": 666,
+     "h": 170,
+     "data": {
+      "cards": [
+       {
+        "head": "相談",
+        "body": "要望と予算を確かめる"
+       },
+       {
+        "head": "設計",
+        "body": "図面と見積もりを作る"
+       },
+       {
+        "head": "工事",
+        "body": "休業せずに進める"
+       }
+      ],
+      "numbered": true,
+      "arrow": true
+     }
+    },
+    {
+     "type": "image",
+     "x": 64,
+     "y": 140,
+     "w": 180,
+     "h": 120,
+     "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAB4CAIAAADUhU+qAAABbElEQVR42u3cMQ0AIRBFwZWNEuQgAwEoQAIKaLaCzSTXv2T/lOSi9ZH+5trpT/f9bjiWLhy6cOjCoQuHLhy6cBgJDiPBYSQ4HAsOx9KFQxcOXTh04dCFQxcOI8FhJDiMVBaHQ+vePjh04dCFQxcOXTh04dCFw0hwGAkOI8HhWHA4li4cunDowqELhy4cunAYCQ4jwWGkujgcWtfrc104dOHQhUMXDl04jASHkeAwEhyOBYdj6cKhC4cuHLpw6MKhC4eR4DASHEaCw7H8h9Shdb0+14VDFw5dOHTh0IVDFw4jwWEkOIwEh2PpwqELhy4cunDowqELhy4cRoLDSHAYyX9IHdrrc8fShUMXDl04dOHQhUMXDiPBYSQ4jASHY8HhWLpw6MKhC4cuHLpw6MKhC4eR4DCS/5A6tNfnjqULhy4cunDowqELhy4cunAYCQ4jwWEkOBwLDsfShUMXDl04dOHQhUMXDiPBYaTvuwc+gOi2LtSzKwAAAABJRU5ErkJggg==",
+     "ref": "photo1"
+    },
+    {
+     "type": "image",
+     "x": 64,
+     "y": 140,
+     "w": 180,
+     "h": 120,
+     "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAB4CAIAAADUhU+qAAABbElEQVR42u3cMQ0AIRBFwZWNEuQgAwEoQAIKaLaCzSTXv2T/lORi9Jb+9prpT/f9bjiWLhy6cOjCoQuHLhy6cBgJDiPBYSQ4HAsOx9KFQxcOXTh04dCFQxcOI8FhJDiMVBaHQ+vePjh04dCFQxcOXTh04dCFw0hwGAkOI8HhWHA4li4cunDowqELhy4cunAYCQ4jwWGkujgcWtfrc104dOHQhUMXDl04jASHkeAwEhyOBYdj6cKhC4cuHLpw6MKhC4eR4DASHEaCw7H8h9Shdb0+14VDFw5dOHTh0IVDFw4jwWEkOIwEh2PpwqELhy4cunDowqELhy4cRoLDSHAYyX9IHdrrc8fShUMXDl04dOHQhUMXDiPBYSQ4jASHY8HhWLpw6MKhC4cuHLpw6MKhC4eR4DCS/5A6tNfnjqULhy4cunDowqELhy4cunAYCQ4jwWEkOBwLDsfShUMXDl04dOHQhUMXDiPBYaTvuwfkUei2vD287QAAAABJRU5ErkJggg==",
+     "ref": "photo2"
+    },
+    {
+     "type": "part",
+     "part": "cards",
+     "x": 64,
+     "y": 580,
+     "w": 666,
+     "h": 440,
+     "data": {
+      "title": "改装する場所",
+      "cards": [
+       {
+        "head": "入口",
+        "body": "段差をなくす",
+        "image": "photo1"
+       },
+       {
+        "head": "客席",
+        "body": "通路の幅を広げる",
+        "image": "photo2"
+       }
+      ],
+      "fit": "cover"
+     }
+    }
+   ]
+  },
+  {
+   "title": "費用の内訳",
+   "background": "#ffffff",
+   "tone": "bg",
+   "blocks": [
+    {
+     "type": "text",
+     "x": 59,
+     "y": 64,
+     "w": 676,
+     "h": 50,
+     "text": "工事費は税抜で218万円",
+     "level": "h1",
+     "colorTone": "text",
+     "bold": true
+    },
+    {
+     "type": "part",
+     "part": "table",
+     "x": 64,
+     "y": 140,
+     "w": 666,
+     "h": 260,
+     "data": {
+      "title": "見積もり",
+      "columns": [
+       {
+        "label": "項目"
+       },
+       {
+        "label": "数量"
+       },
+       {
+        "label": "単価（円・税抜）"
+       }
+      ],
+      "rows": [
+       [
+        "内装工事",
+        "1",
+        "1200000"
+       ],
+       [
+        "照明器具",
+        "20",
+        "35000"
+       ],
+       [
+        "看板",
+        "2",
+        "140000"
+       ]
+      ],
+      "computed": {
+       "type": "product",
+       "columns": [
+        1,
+        2
+       ],
+       "total": true,
+       "unit": "円・税抜"
+      }
+     }
+    },
+    {
+     "type": "part",
+     "part": "table",
+     "x": 64,
+     "y": 440,
+     "w": 666,
+     "h": 220,
+     "data": {
+      "columns": [
+       {
+        "label": "案"
+       },
+       {
+        "label": "費用"
+       },
+       {
+        "label": "効果"
+       },
+       {
+        "label": "早さ"
+       }
+      ],
+      "rows": [
+       [
+        "全面改装",
+        "2",
+        "5",
+        "2"
+       ],
+       [
+        "部分改装",
+        "4",
+        "4",
+        "5"
+       ]
+      ],
+      "computed": {
+       "type": "sum",
+       "columns": [
+        1,
+        2,
+        3
+       ]
+      },
+      "emphasis": [
+       0
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

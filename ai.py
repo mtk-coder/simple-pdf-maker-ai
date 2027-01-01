@@ -59,7 +59,7 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 - type は text、shape、asset のどれかです。使わない項目には、text は ""、level は "h3"、bold は false、color は "text"、fill は "none"、shape は "rect"、asset と replaces は 0 を入れます。
 - 箇条書きは text の中で「・」と改行を使います。
 - asset は今のページにある画像、手描き、表、グラフです。kind で見分け、番号で指定します。画像と手描きは縦横比を保ちます。表とグラフは位置と大きさだけを変えられ、高さを今より小さくしません。中の数値や文章を text で書き直しません。指示がない限り、すべて残します。
-
+{cards}
 ## 今回の作業
 {task}
 
@@ -68,6 +68,8 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 {data}
 </page_data>
 """
+# カードがあるページだけに足す。
+CARDS = "- カードも、表と同じく位置と大きさだけを変えられます。高さを今より小さくしません。カードの中の画像は、アプリがカードと一緒に残します。\n"
 TASKS = {
     "page": "notes の指示に従い、このページを完成させます。notes が空なら、今の内容を保って配置と見た目を整えます。",
     "all": "全ページをそろえる作業の一部です。今の内容を保ち、notes があれば反映し、level、配色、余白を共通デザインに合わせて整えます。",
@@ -173,7 +175,7 @@ def build_prompt(request):
         if not isinstance(request.get(key), kind):
             raise ValueError("invalid request")
     data = {k: request.get(k) for k in ("documentTitle", "outline", "page", "width", "height", "design", "assetCount", "area", "blocks", "notes") if k in request}
-    return PROMPT.replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{task}", TASKS[request["mode"]]).replace("{data}", page_data(data))
+    return PROMPT.replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", CARDS if any(isinstance(b, dict) and b.get("kind") == "カード" for b in request["blocks"]) else "").replace("{task}", TASKS[request["mode"]]).replace("{data}", page_data(data))
 
 
 def theme_rules(design, where):

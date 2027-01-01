@@ -149,6 +149,21 @@ main {
     resize: vertical
 }
 
+/* 右パネルで、表、グラフ、カードの中身を直す欄 */
+.part-row {
+    border-top: 1px solid #e3e9f0;
+    padding: 6px 0
+}
+
+.part-row summary {
+    cursor: pointer;
+    overflow-wrap: anywhere
+}
+
+.panel .part-row textarea {
+    min-height: 60px
+}
+
 .panel .theme textarea {
     min-height: 56px
 }

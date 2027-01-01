@@ -1,6 +1,6 @@
 {
   "limits": {"total": 200000, "text": 300, "longText": 4000, "rows": 60, "columns": 12},
-  "partLimits": {"perPage": 12, "title": 140, "source": 200, "unit": 20, "label": 60, "cell": 500, "columns": 12, "rows": 60, "categories": 24, "series": 6, "value": 1000000000000},
+  "partLimits": {"perPage": 12, "title": 140, "source": 200, "unit": 20, "label": 60, "cell": 500, "columns": 12, "rows": 60, "categories": 24, "series": 6, "cards": 60, "head": 300, "body": 4000, "value": 1000000000000},
   "common": [{"key": "title", "label": "表題", "type": "text"}, {"key": "message", "label": "伝えたいこと", "type": "longText"}],
   "sharedFields": {
     "points": {"key": "points", "type": "rows", "columns": [{"key": "head", "label": "見出し", "type": "text"}, {"key": "body", "label": "説明", "type": "longText"}]},

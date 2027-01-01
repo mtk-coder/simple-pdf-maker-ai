@@ -63,7 +63,7 @@
   svg.append(svgpath);return svg;
  }
  // p は要素のあるページ。表とグラフ、見出しの飾りは、元データと共通デザインからここで描く。
- function blockEl(b,interactive,p){
+ function blockEl(b,interactive,p,images){
   const design=p&&D.of(doc,p),el=make('div','block'+(interactive?' preview-block':''));
   geom(el,b);
   if(b.note){el.classList.add('note');if(b.done)el.classList.add('done')}
@@ -82,14 +82,14 @@
   }else if(b.type==='image'){
    const img=make('img');img.src=b.src;img.alt='';img.draggable=false;if(b.fit)img.style.objectFit=b.fit;el.append(img)
   }else if(b.type==='ink')el.append(svgLine(b));
-  else if(b.type==='part')el.append(P.element(b,design));
+  else if(b.type==='part')el.append(P.element(b,design,images));
   return el;
  }
  // プレビュー、印刷、AIへ渡す画像で、同じ書体と行間を使う。
  function applyType(el,p){const design=D.of(doc,p);el.style.fontFamily=D.family(design);el.style.setProperty('--line',D.lineHeight(design))}
- function paperEl(p,blocks,background=p.background,cls='paper'){
+ function paperEl(p,blocks,background=p.background,cls='paper',images=P.imagesOf(blocks)){
   const paper=make('section',cls);Object.assign(paper.style,{width:px(doc.width),height:px(doc.height),background});
-  applyType(paper,p);paper.append(...blocks.map(b=>blockEl(b,false,p)));return paper;
+  applyType(paper,p);paper.append(...P.visible(blocks).map(b=>blockEl(b,false,p,images)));return paper;
  }
  // アプリが描くロゴ、ヘッダー、フッター。下にある面や背景の色に合わせて、読める文字色を選ぶ。
  function frameEls(p,blocks,background){
@@ -139,8 +139,8 @@
  }
  function renderStage(){
   renderCompare();stageLayout();
-  const shown=[...G.finished(page()),...($('showNotes').checked?page().blocks.filter(b=>b.note&&(!b.done||b.id===sel)):[])];
-  stage.replaceChildren(...shown.map(b=>blockEl(b,true,page())),...frameEls(page(),G.finished(page()),page().background));
+  const images=P.imagesOf(page().blocks),shown=[...P.visible(G.finished(page())),...($('showNotes').checked?page().blocks.filter(b=>b.note&&(!b.done||b.id===sel)):[])];
+  stage.replaceChildren(...shown.map(b=>blockEl(b,true,page(),images)),...frameEls(page(),G.finished(page()),page().background));
   // 範囲指定の対象になる要素を示す。
   const targets=$('showNotes').checked&&!page().locked?G.range(doc,page()).targets:[];
   for(const el of stage.children)if(targets.some(b=>b.id===el.dataset.id))el.classList.add('in-range');
@@ -175,7 +175,8 @@ stage.classList.toggle('drawing',drawing);
    else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>b.level=v)},box,{options:[...(b.level?[]:[['',`元の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
    input('文字色',b.color,'color',v=>set('color',v),box);input('太字',b.bold,'checkbox',v=>set('bold',v),box);
   }
-  if(b.type==='part'){const hint=make('p');hint.textContent=P.labels[b.part]+'は、位置と大きさを変えられます。棒の長さや合計は、元の数値から計算しています。';box.append(hint)}
+  if(b.type==='part')partEditor(b,box);
+  if(P.inCard(page().blocks)(b)){const hint=make('p');hint.textContent='この画像は、カードの中に表示しています。';box.append(hint)}
   if(b.type==='shape')input('形',b.shape,'select',v=>set('shape',v),box,{options:[['rect','長方形'],['round','角丸'],['ellipse','楕円']]});
   if(['shape','text'].includes(b.type)){
    input('塗り',M.hex(b.fill,'#ffffff'),'color',v=>set('fill',v),box);
@@ -185,6 +186,40 @@ stage.classList.toggle('drawing',drawing);
   if(b.type==='ink'){
    input('ペンの色',b.color,'color',v=>set('color',v),box);input('線の太さ',b.stroke,'number',v=>set('stroke',M.clamp(M.num(v,b.stroke),1,22)),box,{min:1,max:22});
   }
+ }
+ // 部品の中身を直す欄。行ごとに開く。直すたびに検証し、不正なら元の値に戻す。
+ const openRows=new Set();
+ function partEditor(b,box){
+  const say=text=>{const p=make('p','hint');p.textContent=text;box.append(p)},names=P.editable(b);
+  say(P.labels[b.part]+'は、位置と大きさを変えられます。棒の長さや合計は、元の数値から計算しています。');
+  // 紙面だけを描き直し、入力中の欄は作り直さない。続けてTabで次の欄へ進めるようにするため。
+  const save=(f,again=false)=>{
+   const next=M.copy(b.data);let data;
+   try{f(next);data=P.normalize({part:b.part,data:next}).data}
+   catch(error){notify(error.message+'元の値に戻しました。',true);return false}
+   remember();b.data=data;autosave();
+   if(again)render();else{$('undo').disabled=false;$('redo').disabled=true;renderStage()}
+   if(!notifyCut())notify();return true;
+  };
+  const button=(text,f,target)=>{const el=make('button');el.type='button';el.textContent=text;el.onclick=f;target.append(el)};
+  names.sections.forEach((s,i)=>{
+   const row=make('details','part-row'),summary=make('summary'),id=b.id+':'+s.key;summary.textContent=s.label(b.data);row.append(summary);
+   const fill=()=>{
+    if(row.children.length>1)return;
+    for(const f of s.fields){
+     const label=make('label'),el=make(f.long?'textarea':'input');label.append(f.label);if(f.long)el.rows=3;else el.type='text';
+     el.maxLength=f.max;el.dataset.field=s.key+'.'+f.key;el.value=f.get(b.data);
+     el.addEventListener('change',()=>{if(save(d=>f.set(d,el.value)))summary.textContent=s.label(b.data);el.value=f.get(b.data)});
+     label.append(el);row.append(label);
+    }
+    if(s.remove)button(s.remove.label,()=>{for(const k of [...openRows])if(k.startsWith(b.id+':'))openRows.delete(k);save(s.remove.run,true)},row);
+   };
+   row.addEventListener('toggle',()=>{if(row.open){openRows.add(id);fill()}else openRows.delete(id)});
+   if(openRows.has(id)){row.open=true;fill()}
+   box.append(row);
+  });
+  button(names.add.label,()=>{openRows.add(b.id+':'+names.add.key(b.data));save(names.add.run,true)},box);
+  if(page().slideType&&page().input)say('「内容を入力」に同じ項目があるときは、次のAI生成でフォームの値に戻ります。フォームも直してください。');
  }
  function render(){
   const comparing=Boolean(page().candidate),locked=page().locked===true,waiting=doc.pages.some(p=>p.candidate);
@@ -241,7 +276,7 @@ stage.classList.toggle('drawing',drawing);
   const b=drag.b,a=drag.before;
   if(drag.mode==='resize'){b.w=M.clamp(a.w+dx,8,4800);b.h=M.clamp(a.h+dy,8,4800)}
   else{b.x=Math.round(M.clamp(a.x+dx,-b.w+8,doc.width-8));b.y=Math.round(M.clamp(a.y+dy,-b.h+8,doc.height-8))}
-  const el=stage.querySelector('.selected');if(el){geom(el,b);if(b.type==='ink')el.querySelector('svg')?.replaceWith(svgLine(b));if(b.type==='part')el.querySelector('.part').replaceWith(P.element(b,D.of(doc,page())))}
+  const el=stage.querySelector('.selected');if(el){geom(el,b);if(b.type==='ink')el.querySelector('svg')?.replaceWith(svgLine(b));if(b.type==='part')el.querySelector('.part').replaceWith(P.element(b,D.of(doc,page()),P.imagesOf(page().blocks)))}
  });
  function end(e,cancel=false){
   if(!drag||drag.pointer!==e.pointerId)return;
@@ -362,15 +397,16 @@ stage.classList.toggle('drawing',drawing);
  }
  // 画面外に実寸で並べ、各文章と部品に必要な高さを測る。横に収まらない部品は、どの高さでも足りないとみなす。
  function textHeights(blocks,p){
-  const texts=blocks.filter(b=>['text','part'].includes(b.type)&&!b.note),paper=paperEl(p,texts,'','paper measure');document.body.append(paper);
+  const texts=blocks.filter(b=>['text','part'].includes(b.type)&&!b.note),paper=paperEl(p,texts,'','paper measure',P.imagesOf(blocks));document.body.append(paper);
   const heights=new Map(texts.map((b,i)=>[b.id,paper.children[i].firstChild.offsetHeight])),narrow=new Set(texts.filter((b,i)=>paper.children[i].firstChild.dataset.fits==='false').map(b=>b.id));paper.remove();return Object.assign(heights,{narrow});
  }
  const tooBig=(p,blocks)=>{const need=textHeights(blocks,p);return blocks.filter(b=>need.get(b.id)>b.h+2||need.narrow.has(b.id))};
  const overflowIds=()=>doc.pages.map(p=>p.locked?[]:tooBig(p,(p.candidate??p).blocks));
  // 表やグラフが切れるページを知らせる。切れたままPDFに出ると、行や数値が抜けるため。
  function notifyCut(before=''){
-  const pages=doc.pages.flatMap((p,i)=>tooBig(p,G.finished(p)).some(b=>b.type==='part')?[i+1]:[]);
-  if(pages.length)notify(`${before}${pages.join('、')}ページ目に、枠に収まらない表かグラフがあります。枠を大きくするか、文字サイズを小さくしてください。`,true);
+  const cut=doc.pages.map(p=>tooBig(p,G.finished(p)).filter(b=>b.type==='part')),pages=cut.flatMap((c,i)=>c.length?[i+1]:[]),all=cut.flat().map(b=>b.part==='cards');
+  const names=[...(all.includes(false)?['表かグラフ']:[]),...(all.includes(true)?['カード']:[])].join('、');
+  if(pages.length)notify(`${before}${pages.join('、')}ページ目に、枠に収まらない${names}があります。枠を大きくするか、文字サイズを小さくしてください。`,true);
   return pages.length>0;
  }
  // 枠に収まらない文字のあるページ。段階のない文字は、known にない（新しくあふれた）ときだけ数える。
@@ -380,12 +416,12 @@ stage.classList.toggle('drawing',drawing);
   const known=new Set(overflowIds().flat().map(b=>b.id));change(f);
   const pages=overflowing(known),messages=[...(pages.length?[overflowMessage(pages)]:[]),...extra(),...frameMessages()];notify(messages.join('\n'),messages.length>0);
  }
- const overflowMessage=pages=>`${pages.join('、')}ページ目に、枠に収まらない文字があります（表とグラフの中を含む）。「AIによる生成」で整えるか、文字サイズや行間を小さくしてください。`;
+ const overflowMessage=pages=>`${pages.join('、')}ページ目に、枠に収まらない文字があります（表、グラフ、カードの中を含む）。「AIによる生成」で整えるか、文字サイズや行間を小さくしてください。`;
 
  // ロゴやヘッダー、フッターと重なるページ、文字が並びきらないページ。
  function frameMessages(only=()=>true){
   const at=test=>doc.pages.flatMap((p,i)=>!p.locked&&only(i)&&test(p)?[i+1]:[]),messages=[];
-  const hits=at(p=>D.frameHits(doc,p,(p.candidate??p).blocks).length),long=at(p=>D.frame(doc,p)?.fits===false);
+  const hits=at(p=>D.frameHits(doc,p,P.visible((p.candidate??p).blocks)).length),long=at(p=>D.frame(doc,p)?.fits===false);
   if(hits.length)messages.push(`${hits.join('、')}ページ目で、ロゴやヘッダー、フッターが本文と重なっています。「AIによる生成」で整えるか、位置を変えてください。`);
   if(long.length)messages.push(`${long.join('、')}ページ目で、ヘッダーかフッターの文字が長く、重なるか切れています。文字を短くするか、位置を分けてください。`);
   return messages;
