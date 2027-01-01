@@ -149,6 +149,10 @@ main {
     resize: vertical
 }
 
+.panel .theme textarea {
+    min-height: 56px
+}
+
 .panel input[type=color] {
     vertical-align: middle
 }
@@ -309,6 +313,25 @@ article {
 .textbody {
     padding: 3px 5px;
     line-height: var(--line, 1.18)
+}
+
+/* 見出しの飾り（テーマ設定）。高さを変えず、幅だけを design.js の headingInset の分だけ狭くする */
+.heading-underline {
+    margin: 0 5px;
+    padding-inline: 0;
+    box-shadow: inset 0 -3px var(--accent)
+}
+
+.heading-band {
+    margin: 0 5px;
+    padding-inline: 10px;
+    background: var(--accent)
+}
+
+.heading-left {
+    margin: 0 5px;
+    padding-inline: 16px 0;
+    box-shadow: inset 6px 0 var(--accent)
 }
 
 .block.note {

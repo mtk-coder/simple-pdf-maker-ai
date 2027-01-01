@@ -25,9 +25,10 @@
   // テーマと、本文に使える縦の範囲は、設定した資料だけに入れる。設定のない資料では、渡す内容を変えない。
   function describeDesign(doc,p){
     const {design,width}=doc,t=D.templates[design.template],frame=D.frame(doc,p),given=theme.describe(design.theme,frame);
-    return {template:t.label,guide:t.guide,colors:Object.fromEntries(Object.entries(D.palette(design)??{}).filter(([k])=>!k.endsWith('Text')&&(!/highlight/i.test(k)||design.theme?.accentColor))),font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width),
+    return {template:t.label,guide:t.guide,colors:Object.fromEntries(Object.entries(D.palette(design)??{}).filter(([k])=>!k.endsWith('Text')&&(!/highlight/i.test(k)||design.theme?.accentColor))),font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width,design),
       levels:Object.fromEntries(Object.entries(D.levels).map(([k,l])=>[k,{use:l.label,size:design.sizes[k]}])),
-      ...(given?{theme:given}:{}),...(frame?{contentArea:{top:frame.top||D.margin(width),bottom:doc.height-(frame.bottom||D.margin(width)),clear:[frame.top,doc.height-frame.bottom]}}:{})};
+      ...(D.headingInset[design.theme?.headingStyle]?{headingInset:D.headingInset[design.theme.headingStyle]}:{}),
+      ...(given?{theme:given}:{}),...(frame?{contentArea:{top:frame.top||D.margin(width,design),bottom:doc.height-(frame.bottom||D.margin(width,design)),clear:[frame.top,doc.height-frame.bottom]}}:{})};
   }
   function describeNote(b){
     if(b.type==='text')return {kind:'text',...box(b),text:b.text};
@@ -145,8 +146,8 @@
   }
 
   // 内容の左右の端を、共通の余白にそろえる。端まで伸ばした帯や画像と、意図して片側に寄せた配置は動かさない。
-  function align(blocks,width){
-    const m=D.margin(width),bleeds=b=>!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
+  function align(blocks,width,design){
+    const m=D.margin(width,design),bleeds=b=>!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
     const pad=b=>b.type==='text'&&!b.fillTone?5:0; // 面のない文字は、枠の内側の余白の分だけ外に出す
     const left=b=>b.x+pad(b),right=b=>b.x+b.w-pad(b),body=blocks.filter(b=>!bleeds(b));
     if(!body.length)return blocks;
@@ -174,7 +175,7 @@
     if(findings.missing&&!result.blocks?.length)return {candidate:null,dropped:0,missing:findings.missing};
     const {blocks,merge,dropped}=convert(result,doc,index,part);
     D.apply({design:doc.design,pages:[{blocks}]});
-    const aligned=part?blocks:align(blocks,doc.width);
+    const aligned=part?blocks:align(blocks,doc.width,doc.design);
     const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height-(D.frame(doc,p)?.bottom??0));
     const look=part?{background:p.background,...(p.tone?{tone:p.tone}:{})}:{background:p.background,tone:'bg'};
     return {candidate:{title:p.title,...look,blocks:M.copy(merge(fitted)),mode,...findings},dropped};

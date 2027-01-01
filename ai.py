@@ -93,6 +93,21 @@ THEME = """## テーマ（全ページ共通の設定）
 - drawnByApp は、アプリが紙面の上端と下端に描くものです。**ロゴ、ページ番号、ヘッダー、フッターを自分で置きません。** design.contentArea があるときは、文章、画像、表、グラフを、縦は top から bottom までに収めます。
 
 """
+# 設定した項目があるときだけ、テーマの説明に足す。
+THEME_LOOK = """- look は見た目の設定です。余白は design.margin に入っています。罫線の量と系列の色は、アプリが表とグラフに使います。
+- look の headingStyle（見出しの飾り）は、アプリが表題（h1）と見出し（h2）に描きます。**下線、帯、左線を自分で添えません。**「なし」なら、見出しに飾りを付けません。design.headingInset があれば、h1 と h2 の1行に使える幅はその分だけ狭くなります。今の blocks に見出し用の線や帯だけの図形があれば外します。
+- look の corner が「角ばった」なら rect、「丸い」なら round の図形を使います。影はアプリが付けます。
+"""
+THEME_NOTATION = """- notation の era（年の書き方）に、文章の年をそろえます。和暦は、2019年5月1日からが令和で「令和9年」は2027年です。元号がどちらか決まらない年は、入力の書き方のままにします。digits（桁区切り）にも、文章の数字をそろえます。年と番号には桁区切りを付けません。**数値そのものは変えません。**表とグラフの中は、アプリがそろえます。
+- notation の useWords は、意味が合うところで使ってほしい言葉です。合わないところに無理に入れません。avoidWords は使わず、別の言い方にします。固有名詞と引用はどちらにも合わせず、入力のままにします。
+"""
+THEME_ENGLISH = """- **writing の language が「英語」なので、紙面に載せる文章はすべて英語で書きます。** 今の blocks やフォームにある日本語の文章も、指示がなくても意味を変えずに英語へ直します。「そのまま残す」は、意味と事実を残すことです。
+- 固有名詞は、英語の表記が入力にあればそれを使い、なければ日本語のまま書きます。読み方や英語の正式名を推測しません。引用は意味を変えずに訳し、訳しにくければ原文のまま置きます。
+- **数値は変えません。** 桁の言葉は正しく置き換えます（1,500万円は 15 million yen、3億円は 300 million yen）。通貨や単位を換算しません。年は西暦で書きます。数字の桁区切りは digits に従います。
+- tone は英語に合わせます。「です・ます」「である」は完全な文、「体言止め」は短い句にします。半角文字の幅は、文字の大きさの約0.6倍です。
+"""
+THEME_LABELS = """- 表とグラフのツールでは、title は英語で書き、data_ref の言葉は labels で英語にします。unit と source は入力の言葉のまま渡し、英語は labels に書きます。report_missing と report_conflict は、利用者が読むので日本語で書きます。
+"""
 
 
 # 種類を選んだページ。返答ではなく、slide_tools.py のツールで部品を置く。
@@ -162,7 +177,12 @@ def build_prompt(request):
 
 
 def theme_rules(design, where):
-    return THEME.replace("{where}", where) if design.get("theme") or design.get("contentArea") else ""
+    theme = design.get("theme") or {}
+    if not theme and not design.get("contentArea"):
+        return ""
+    english = theme.get("writing", {}).get("language") == "英語"
+    more = THEME_LOOK * ("look" in theme) + THEME_NOTATION * ("notation" in theme) + (THEME_ENGLISH + THEME_LABELS * where.startswith(slide_tools.READ)) * english
+    return THEME.replace("{where}", where).rstrip("\n") + "\n" + more + "\n"
 
 
 def page_data(data):

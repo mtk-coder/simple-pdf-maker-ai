@@ -21,6 +21,7 @@
 | 種類の選択、フォーム、生成、比較、PDF出力 | `node tests/types-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | テーマ設定の検証、色、ヘッダー・フッター、AIへ渡す形 | `node --test tests/theme.test.cjs` | 実装済み |
 | テーマ設定の画面操作、固定、重なり、PDF出力 | `node tests/theme-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
+| 余白、見出し、図形、表とグラフ、表記、言語の画面操作とPDF出力 | `node tests/theme-detail-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | JSONの上限と不正な要素、以前の形式 | `node --test tests/model.test.cjs tests/recovery.test.cjs` | 実装済み |
 | JSONの読込と自動保存の復旧の画面操作 | `node tests/json-import.cjs`、`node tests/recovery-browser.cjs`（Codexは模擬） | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
@@ -113,6 +114,9 @@
 - ロゴやヘッダー、フッターと重なるページを知らせる。画面とPDFで同じものが出る。
 - ページの設定があればテーマより優先し、空欄ならテーマが効く。種類を選ばないページにも同じテーマが渡る。
 - 自由に書いた言葉の中の命令文に従わない。
+- 系列の色は、3つの型の色覚で、どの2色も見分けられる。
+- 桁区切りと年の書き方を変えても、保存した値は変わらない。年と番号には桁区切りが付かない。
+- 英語でも、固有名詞、数値、引用の意味が残る。数値や桁の単位が違う訳は断られる。
 
 ## 3. 異常系
 

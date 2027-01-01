@@ -83,6 +83,64 @@ test('文章の設定は、名前の付いた構造でAIへ渡す',()=>{
   const r=G.request(doc({audience:'初心者',purpose:'説明',tone:'short',amount:'less',formality:'formal'}),0,'all').design;
   assert.deepEqual(r.theme,{writing:{audience:'初心者',purpose:'説明',tone:'体言止め',amount:'少なめ（発表用）',formality:'かたい'}});assert.ok(!('contentArea' in r));
 });
+test('余白は、次の生成から使う幅だけを変える',()=>{
+  const at=margin=>{const d=doc(margin&&{margin});return [G.request(d,0,'page').design.margin,...G.propose({blocks:[ai({x:60,w:670})]},d,0,'page',()=>new Map()).candidate.blocks.map(b=>b.x+5)]};
+  assert.deepEqual(at(),[64,64]);assert.deepEqual(at('narrow'),[40,40]);assert.deepEqual(at('normal'),[64,64]);assert.deepEqual(at('wide'),[95,95]);
+});
+test('見出しの飾りは、共通デザインの色を使う表題と見出しだけに付き、固定したページと表紙では変わらない',()=>{
+  const t=o=>({type:'text',x:64,y:200,w:600,h:60,text:'a',level:'h2',colorTone:'accent',...o});
+  const d=doc({headingStyle:'left'},[{blocks:[t()]},{blocks:[t(),t({level:'h1'}),t({level:'h3'}),t({colorTone:'onAccent'}),t({fillTone:'surface'}),t({colorTone:undefined,color:'#123123'}),t({note:true})]}]);
+  const on=i=>d.pages[i].blocks.map(b=>D.headingOf(d,d.pages[i],b));
+  assert.deepEqual(on(0),[null]);assert.deepEqual(on(1),['left','left',null,null,null,null,null]);
+  assert.equal(G.request(d,1,'page').design.headingInset,16);assert.equal(G.request(d,1,'page').design.theme.look.headingStyle,'左線');
+  D.lock(d,d.pages[1]);T.set(d.design,'headingStyle','none');assert.equal(on(1)[0],'left');D.unlock(d.pages[1]);assert.equal(on(1)[0],null);
+  assert.ok(!('headingInset' in G.request(d,1,'page').design));
+});
+test('図形の角と影は、共通デザインの色を使う面だけに付き、端まで伸ばした帯は変わらない',()=>{
+  const s=o=>({type:'shape',x:100,y:200,w:300,h:20,shape:'rect',fillTone:'surface',...o});
+  const d=doc({corner:'round',shadow:true},[{blocks:[s(),s({shape:'ellipse'}),s({h:8}),s({x:0,w:794}),s({fillTone:undefined})]}]),look=()=>d.pages[0].blocks.map(b=>D.shapeLook(d,d.pages[0],b));
+  const [a,round,thin,bleed,own]=look();assert.equal(a.borderRadius,'10px');assert.ok(a.boxShadow);assert.ok(!round.borderRadius&&round.boxShadow);assert.deepEqual(thin,{borderRadius:'4px'});assert.deepEqual([bleed,own],[{},{}]);
+  T.set(d.design,'corner','square');assert.equal(look()[0].borderRadius,'0');delete d.design.theme;assert.deepEqual(look()[0],{});
+});
+test('選べる系列の色は、どの2色も3つの型の色覚で見分けられ、背景との差が3以上ある',()=>{
+  // Machado ほか（2009）の変換で見え方を求め、OKLab の距離を比べる。
+  const views={normal:[[1,0,0],[0,1,0],[0,0,1]],protan:[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],deutan:[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],tritan:[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]};
+  const linear=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+  const lab=c=>{const [r,g,b]=c.map(v=>Math.max(0,Math.min(1,v))),l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);return [.2104542553*l+.793617785*m-.0040720468*s,1.9779984951*l-2.428592205*m+.4505937099*s,.0259040371*l+.7827717662*m-.808675766*s]};
+  const grounds={light:Object.values(D.templates).flatMap(t=>t.colors?[t.colors.bg,t.colors.surface]:[]),dark:['#000000','#1b2634']};
+  assert.deepEqual(Object.keys(D.chartSets),T.field('chartColors').options.map(o=>o.id));
+  for(const [name,set] of Object.entries(D.chartSets))for(const [mode,list] of Object.entries(set)){
+    assert.equal(list.length,D.series.length);for(const c of list)for(const g of grounds[mode])assert.ok(T.contrast(c,g)>=3,`${name} ${c} ${g}`);
+    for(const [view,matrix] of Object.entries(views)){
+      const seen=list.map(h=>lab(matrix.map(r=>r.reduce((n,v,i)=>n+v*linear(h)[i],0))));
+      seen.forEach((a,i)=>seen.slice(0,i).forEach((b,j)=>{const far=100*Math.hypot(...a.map((v,k)=>v-b[k]));assert.ok(far>=(view==='normal'?13:8),`${name} ${mode} ${view} ${list[i]} ${list[j]} ${far}`)}));
+    }
+  }
+  assert.equal(D.seriesOf(doc().design),D.series);assert.equal(D.seriesOf(doc({chartColors:'warm'}).design),D.chartSets.warm.light);assert.equal(D.seriesOf(doc({chartColors:'warm',bgColor:'#101820'}).design),D.chartSets.warm.dark);
+});
+test('年は西暦と和暦で書き換え、元号が決まらない年は変えない',()=>{
+  const j=s=>T.years(s,'japanese'),w=s=>T.years(s,'western');
+  for(const [a,b] of [['2027年4月1日','令和9年4月1日'],['西暦2027年度','令和9年度'],['2019年4月30日','平成31年4月30日'],['2019年5月','令和元年5月'],['2019年','2019年'],['1989年1月7日','昭和64年1月7日'],['1989年1月','1989年1月'],['1989年1月8日','平成元年1月8日'],['1990年','平成2年'],['２０２７年','令和9年'],['2000年間','2000年間'],['12027年','12027年']])assert.equal(j(a),b,a);
+  for(const [a,b] of [['令和9年4月1日','2027年4月1日'],['平成元年','1989年'],['昭和64年','1989年'],['2027年','2027年']])assert.equal(w(a),b,a);
+  const d=doc({dateText:'2027-04-01',era:'japanese'},[{},{}]);assert.deepEqual(words(D.frame(d,d.pages[1])),['令和9年4月1日']);
+});
+test('桁区切りは表示だけを変え、年、番号、文章、元のデータは変えない',()=>{
+  const c=s=>T.digits(s,'comma'),n=s=>T.digits(s,'none');
+  for(const [a,b] of [['1200','1,200'],['-1234567.50','-1,234,567.50'],['１２００','１,２００'],['¥1200','¥1,200'],['1200円','1,200円'],['0123','0123'],['999','999'],['1200円から','1200円から'],['4月','4月'],['1,200','1,200']])assert.equal(c(a),b,a);
+  for(const [a,b] of [['1,200','1200'],['△1,234,567','△1234567'],['1,20','1,20'],['a, b','a, b']])assert.equal(n(a),b,a);
+  const data={columns:['年','売上','会員番号','2027年'].map(label=>({label})),rows:[['2026','2000','12345','1500'],['2027','1200','23456','年 1200']]},before=M.copy(data);
+  assert.deepEqual(T.tableText(data,{digits:'comma',era:'japanese'}).rows,[['2026','2,000','12345','1,500'],['2027','1,200','23456','年 1200']]);assert.equal(T.tableText(data,{era:'japanese'}).columns[3].label,'令和9年');
+  assert.deepEqual(data,before);assert.equal(T.tableText(data),data);assert.equal(T.tableText({columns:[{label:''},{label:'A'}],rows:[['年度','2027'],['売上','3000']]},{digits:'comma'}).rows.flat().join(),'年度,2027,売上,3,000');
+  const P=require('../public/parts.js'),sizes=D.defaultSizes(),chart=P.normalize({part:'chart',data:{kind:'bar',categories:['a'],unit:'人',source:'s',lang:'en',series:[{name:'',values:[12000]}]}}).data;
+  const texts=rule=>P.barLayout(chart,600,400,sizes,rule).texts.map(t=>t.text);assert.ok(texts().includes('12,000')&&texts('comma').includes('12,000'));assert.ok(texts('none').includes('12000')&&!texts('none').some(t=>t.includes(',')));
+  assert.ok(texts().includes('Unit: 人')&&texts().includes('Source: s'));
+  const total=P.normalize({part:'table',data:{columns:[{label:'x'},{label:'n',total:true}],rows:[['a','1,500'],['b','700']],lang:'fr'}}).data;assert.ok(!('lang' in total));assert.equal(P.columnWidths(total,400,sizes,'none').sum[1],'2200');assert.equal(P.columnWidths(total,400,sizes).sum[1],'2,200');
+});
+test('見た目、表記、言語も、名前の付いた構造でAIへ渡す',()=>{
+  const r=G.request(doc({margin:'wide',shadow:true,rules:'less',chartColors:'cool',corner:'round',era:'japanese',digits:'none',useWords:'お客さま',avoidWords:'顧客、ユーザー',language:'en'}),0,'all').design.theme;
+  assert.deepEqual(r,{look:{margin:'広い',corner:'丸い',shadow:true,rules:'少なめ',chartColors:'寒色'},writing:{language:'英語'},notation:{era:'和暦',digits:'付けない（1200）',useWords:'お客さま',avoidWords:'顧客、ユーザー'}});
+  assert.ok(!('theme' in doc({useWords:'あ'.repeat(201)}).design));
+});
 test('公開した設定のキーと選択肢は、消えたり変わったりしない',()=>{
   const published=require('./published-theme.json');
   for(const [key,ids] of Object.entries(published)){const f=T.field(key);assert.ok(f,key);for(const id of ids)assert.ok(f.options.some(o=>o.id===id),`${key}.${id}`)}
