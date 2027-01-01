@@ -68,6 +68,17 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 {data}
 </page_data>
 """
+# 範囲の中に部品があるときだけ足す。中身を直すための、返答の項目と決まり。
+EDITS = {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["target", "op", "key", "value"], "properties": {
+    "target": {"type": "integer"}, "op": {"type": "string", "enum": ["set", "add", "remove"]}, "key": {"type": "string"}, "value": {"type": "string"}}}}
+PART_EDITS = """
+- **対象のうち fields がある表、グラフ、カード、流れ図、時間軸は、中身も直せます。** 位置と大きさは今までどおり asset で返し、中身の変更だけを edits に書きます。target は要素の number です。中身を text で書き直しません。
+  - set は欄を書き換えます。key は fields の key、value は新しい中身の全部です。変えない欄は書きません。
+  - add は行（項目、カード、段）を足します。key は、その前にある行（r0 など）。先頭なら head、末尾なら空にします。足した行の中身は、続けて set で入れます。1つ目に足した行の key は new1、2つ目は new2 で始め、欄の名前はほかの行と同じにします（new1.c0 など）。
+  - remove は行を消します。key は r0 などです。value は "" にします。add と remove の後も、ほかの行の key は元のまま数えます。
+  - **直すのは、notes に指示のある所だけです。指示のない数値、名前、日付は変えません。** 書ける数値は、notes にある数値だけです。計算した数値は書きません。合計、割合、順位、日数はアプリが計算し直します。
+  - グラフの種類、表の列の数、強調のように edits で変えられない指示は、unable に短く書きます。なければ [] にします。
+- edits がなければ [] にします。"""
 # 図があるページだけに足す。
 FIGURES = "- 流れ図と時間軸も、表と同じく位置と大きさだけを変えられます。高さを今より小さくしません。\n"
 # カードがあるページだけに足す。
@@ -189,7 +200,16 @@ def build_prompt(request):
         if not isinstance(request.get(key), kind):
             raise ValueError("invalid request")
     data = {k: request.get(k) for k in ("documentTitle", "outline", "page", "width", "height", "design", "assetCount", "area", "blocks", "notes") if k in request}
-    return PROMPT.replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸"))) if any(isinstance(b, dict) and b.get("kind") in kinds for b in request["blocks"]))).replace("{task}", TASKS[request["mode"]]).replace("{data}", page_data(data))
+    prompt, task, parts = PROMPT, TASKS[request["mode"]], editable_parts(request)
+    if parts:
+        prompt, task = prompt.replace("表とグラフは位置", "fields のない表とグラフは位置"), task + PART_EDITS
+    figures = "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸"))) if any(isinstance(b, dict) and b.get("kind") in kinds and b not in parts for b in request["blocks"]))
+    return prompt.replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", figures).replace("{task}", task).replace("{data}", page_data(data))
+
+
+def editable_parts(request):
+    """範囲の中にある、中身を直せる部品。"""
+    return [b for b in request["blocks"] if request["mode"] == "range" and isinstance(b, dict) and b.get("target") and isinstance(b.get("fields"), list)]
 
 
 def theme_rules(design, where):
@@ -310,7 +330,7 @@ def explain(output):
     return AIError("failed", "AIの処理に失敗しました。通信状態を確認して、もう一度試してください。")
 
 
-def parse_result(text, allow_empty=False):
+def parse_result(text, allow_empty=False, request=None):
     try:
         result = json.loads(text)
     except ValueError:
@@ -318,7 +338,15 @@ def parse_result(text, allow_empty=False):
     blocks = result.get("blocks") if isinstance(result, dict) else None
     if not isinstance(blocks, list) or not (blocks or allow_empty) or len(blocks) > 300 or not all(isinstance(b, dict) for b in blocks):
         raise AIError("invalid", "AIの返答を読み取れませんでした。もう一度試してください。")
-    return {"blocks": [{k: b.get(k) for k in _FIELDS} for b in blocks]}
+    out = {"blocks": [{k: b.get(k) for k in _FIELDS} for b in blocks]}
+    if request is None:
+        return out
+    edits, unable = result.get("edits"), result.get("unable")
+    if not isinstance(edits, list) or len(edits) > 800 or not all(isinstance(e, dict) and isinstance(e.get("target"), int) and all(isinstance(e.get(k), str) for k in ("op", "key", "value")) for e in edits):
+        raise AIError("invalid", "AIの返答を読み取れませんでした。もう一度試してください。")
+    in_english = (request["design"].get("theme") or {}).get("writing", {}).get("language") == "英語"
+    good, bad = slide_tools.check_edits(request["blocks"], request["notes"], edits, in_english)
+    return {**out, "edits": good, "rejected": bad[:20], "unable": [t[:200] for t in unable if isinstance(t, str)][:10] if isinstance(unable, list) else []}
 
 
 def parse_parts(folder):
@@ -343,6 +371,8 @@ def generate(request, cancelled=lambda: False, timeout=None):
         prompt, names = build_tool_prompt(request, context), [name for name, _, _ in slide_tools.Page(context).definitions()]
     else:
         prompt, names = build_prompt(request), None
+    parts = [] if context else editable_parts(request)
+    schema = {**SCHEMA, "required": ["blocks", "edits", "unable"], "properties": {**SCHEMA["properties"], "edits": EDITS, "unable": {"type": "array", "items": {"type": "string"}}}} if parts else SCHEMA
     image = decode_snapshot(request.get("snapshot"))
     command = codex_command()
     limit = TIMEOUT if timeout is None else timeout
@@ -351,7 +381,7 @@ def generate(request, cancelled=lambda: False, timeout=None):
         if context:
             (folder / "context.json").write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8", errors="replace")
         else:
-            (folder / "schema.json").write_text(json.dumps(SCHEMA), encoding="utf-8")
+            (folder / "schema.json").write_text(json.dumps(schema), encoding="utf-8")
         (folder / "prompt.txt").write_bytes(prompt.encode("utf-8", "replace"))
         if image:
             (folder / "page.png").write_bytes(image)
@@ -383,4 +413,4 @@ def generate(request, cancelled=lambda: False, timeout=None):
             return parse_parts(folder)
         result = folder / "result.json"
         return parse_result(result.read_text(encoding="utf-8", errors="replace") if result.exists() else "",
-                            allow_empty=request["mode"] == "range")
+                            allow_empty=request["mode"] == "range", request=request if parts else None)

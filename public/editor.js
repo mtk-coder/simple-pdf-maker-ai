@@ -127,7 +127,7 @@
  // 足りない情報と食い違いを、修正案の上に出す。
  function renderFindings(c){
   const box=$('findings'),join=(...parts)=>parts.filter(Boolean).join(' — ');
-  const groups=c?[['足りない情報',c.missing?.map(m=>join(m.what,m.reason,m.handling))],['食い違いがあります',c.conflicts?.map(m=>join(m.field,m.detail))],
+  const groups=c?[['図や表の変わった中身',c.changed],['足りない情報',c.missing?.map(m=>join(m.what,m.reason,m.handling))],['食い違いがあります',c.conflicts?.map(m=>join(m.field,m.detail))],
    ['入力で確かめられない数値',c.unverified?.length?[`${c.unverified.join('、')}（文章の中の数値です。正しいか確かめてください）`]:null],
    ['使われなかった入力',c.unused?.length?[c.unused.join('、')]:null]].filter(([,items])=>items?.length):[];
   box.hidden=!groups.length;

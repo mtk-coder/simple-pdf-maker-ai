@@ -49,6 +49,22 @@ run('stage 3: charts, flows and timelines are generated, adopted, edited by hand
  await put(await field(1,'end'),'2027年6月30日');const longer=await spans();assert.ok(longer[1]>long[1]);assert.equal((await saved()).pages[kinds.indexOf('flow.gantt')].blocks.find(b=>b.part==='timeline').data.items[0].end,'2027-06-30');
  await openPage(kinds.indexOf('flow.flowchart')+1);await tab.click('#stage .block:has(.part)');await tab.locator('#inspector button',{hasText:'段を追加'}).click();assert.match(await tab.locator('#stage .part').textContent(),/段5/);assert.equal(await tab.locator('#stage path.arrow').count(),6);
 
+ // 範囲指定で、表の中身を直す。指示のない所は変えず、フォームとの食い違いは比較画面に出す。
+ const round=(x,y,w,h,note)=>[{type:'ink',note:true,x,y,w,h,color:'#ce2545',width:3,points:[[0,0],[1,0],[1,1],[0,1],[0,0]]},{type:'text',note:true,x:20,y:20,w:400,h:40,text:note,font:20,color:'#ce2545'}];
+ const form=page('proposal.cost',src),grid=(y,title)=>({type:'part',part:'table',x:64,y,w:700,h:180,data:{title,columns:[{label:'項目'},{label:'金額',total:true}],rows:[['内装','30,000'],['照明','8,000']]}});
+ const first=Object.values(form.input.content['proposal.cost']).find(Array.isArray)[0],named=Object.values(first).find(v=>typeof v==='string'&&/[ぁ-ん一-龠]/.test(v));
+ const top=grid(60,'直す表');top.data.rows[0][0]=named;
+ await load(doc([{...form,blocks:[top,grid(330,'そのまま'),...round(60,56,710,190,'r0.c0=別の名前 r0.c1=32000 +r1 new1.c0=塗装 new1.c1=5000 折れ線に')]}]));
+ const held=(await saved()).pages[0].blocks.filter(b=>!b.note);
+ await tab.click('#generateRange');await notice('修正案ができました');
+ const edited=(await saved()).pages[0].candidate,told=await tab.locator('#findings').innerText();
+ const tables=edited.blocks.filter(b=>b.part);assert.deepEqual(tables[0].data.rows,[['別の名前','32000'],['照明','8,000'],['塗装','5000']]);assert.deepEqual(tables[1],held[1]);
+ for(const w of ['図や表の変わった中身','「30,000」→「32000」','行を追加','食い違いがあります',named,'折れ線に変える'])assert.ok(told.includes(w),w+told);
+ assert.match(await tab.locator('#panes').innerText(),/30,000[\s\S]*32,?000/);
+ if(shots)await tab.screenshot({path:path.join(shots,'range-compare.png')});
+ await tab.click('#adopt');await notice('採用しました');const changed=await pdf('range.pdf');assert.match(changed.text,/45,?000/);assert.match(changed.text,/38,?000/);assert.equal(await cut(),0);
+ await tab.click('#revert');assert.match(await tab.locator('#stage .part').first().textContent(),/30,000/);
+
  // テーマの「付けない」が、桁区切りの既定より優先される。以前の表は変わらない。
  const cost={...page('proposal.cost',src)},old={title:'以前',background:'#ffffff',blocks:[{type:'part',part:'table',x:64,y:64,w:600,h:200,data:{columns:[{label:'項目'},{label:'金額'}],rows:[['内装','30000']]}}]};
  for(const [theme,shown] of [[null,'1,200,000'],[{digits:'none'},'1200000']]){

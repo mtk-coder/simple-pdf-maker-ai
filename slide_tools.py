@@ -276,6 +276,49 @@ def unverified(text, sources, in_english=False):
     return out
 
 
+def check_edits(blocks, notes, edits, in_english=False):
+    """範囲指定で、部品の中身の変更を確かめる。指示にない数値に変えるもの、指示なしに数値か行を消すものは使わない。"""
+    texts = [n["text"] for n in notes if isinstance(n.get("text"), str)]
+    told = [n for t in texts for n in numbers(t) + numbers(western(t))]
+    erase = re.search(r"消|削|外し|外す|除|減ら|なく|無く|不要|省|カット|空に|空欄|delete|remove", " ".join(texts), re.I)
+    targets = {b["number"]: {f["key"]: f for f in b["fields"]} for b in blocks if b.get("target") and isinstance(b.get("fields"), list)}
+    good, bad = [], []
+    for e in edits:
+        fields, op, key = targets.get(e["target"]), e["op"], e["key"]
+        if fields is None:
+            continue
+        # 足した行は、同じ欄の見出しと単位を、今ある行から読む。
+        field = fields.get(key) or {"label": fields.get("r0." + key.partition(".")[2], {"label": key})["label"], "value": ""}
+        reason = None
+        if op == "remove" and not erase:
+            reason = "消す指示がないため"
+        elif op == "set":
+            old, new = str(field["value"]), english(e["value"]) if in_english else e["value"]
+            row = key.split(".")[0]
+            first = next((str(f["value"]) for k, f in fields.items() if k.startswith(row + ".")), "")
+            # カードの単位は、同じ返答で直していれば新しいほうを使う。
+            renamed = next((x["value"] for x in edits if x["target"] == e["target"] and x["key"] == row + ".unit" and x["op"] == "set"), "")
+            units = [u for u in (renamed, *(str(fields[k]["value"]) for k in ("head.unit", "head.lineUnit") if k in fields), str(fields.get(row + ".unit", {}).get("value", "")), label_unit(field["label"]), label_unit(first)) if u] or [""]
+            value, before = cell_number(new), number_cells(western(old))
+            if value is not None:
+                lost = [] if any(near(value, r * s) for r, s in before) or any(has_number(value, told, u) for u in units) else [new]
+            else:
+                lost = unverified(western(new), told + numbers(western(old)), in_english)
+            after = numbers(western(new))
+            same = lambda n, group: any(near(n[0] * n[1], r * s) for r, s in group)
+            gone = [n for n in before if not same(n, after) and not any(near(n[0], r) for r, _ in told)]
+            added = [n for n in number_cells(western(new)) if not same(n, before)]
+            if lost:
+                reason = f"{'、'.join(lost[:3])} は指示にないため。計算が要る数値は、結果の数値を指示に書いてください"
+            elif len(gone) > len(added) and not erase:
+                reason = f"指示なしに数値（{gone[0][0]:g}）が消えるため"
+        if reason:
+            bad.append({"what": f"{field['label']}の{'削除' if op == 'remove' else '変更'}" + (f"（「{e['value'][:40]}」）" if op == "set" else ""), "reason": reason, "handling": "この変更は使わず、元のままにしました"})
+        else:
+            good.append(e)
+    return good, bad
+
+
 # ---- ai.py が使う、データの準備 ----
 def find_type(definitions, type_id):
     return next((t for t in definitions["types"] if t["id"] == type_id and t.get("ready")), None)
