@@ -1,0 +1,41 @@
+"""Stands in for the Codex CLI: same arguments, fixed answers chosen by the note text."""
+import json, re, sys, time
+from pathlib import Path
+
+
+def block(**values):
+    base = dict(type="text", x=48, y=48, w=690, h=60, text="", role="body", bold=False,
+                color="text", fill="none", shape="rect", asset=0)
+    return {**base, **values}
+
+
+def main():
+    prompt = sys.stdin.buffer.read().decode("utf-8")
+    args = sys.argv[1:]
+    data = json.loads(re.search(r"<page_data>\n(.*)\n</page_data>", prompt, re.S).group(1))
+    notes = " ".join(n.get("text", "") for n in data["notes"])
+    if "未ログイン" in notes:
+        sys.exit("Error: Not logged in")
+    if "上限" in notes:
+        sys.exit("You have hit your usage limit")
+    if "失敗" in notes:
+        sys.exit("stream error at C:/private/path")
+    if "遅い" in notes:
+        time.sleep(60)
+    out = Path(args[args.index("--output-last-message") + 1])
+    if "壊れた" in notes:
+        out.write_text("not json", encoding="utf-8")
+        return
+    blocks = [
+        block(type="shape", x=0, y=0, w=data["width"], h=140, fill="accent"),
+        block(y=40, h=70, text=f"生成した表題{data['page']}", role="title"),
+        block(y=180, h=20, text="日本語の本文です。漢字、ひらがな、カタカナ、全角記号「」を含み、枠の幅に合わせて折り返します。" * 2),
+        block(y=220, h=40, text="次の見出し", role="heading", color="accent"),
+    ]
+    blocks += [block(type="asset", asset=n + 1, y=500, w=200, h=100) for n in range(data["assetCount"])]
+    if "空" in notes:
+        blocks = []
+    out.write_text(json.dumps({"blocks": blocks}, ensure_ascii=False), encoding="utf-8")
+
+
+main()

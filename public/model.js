@@ -1,18 +1,25 @@
 (function(root){
   "use strict";
+  const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const num=(x,d)=>Number.isFinite(Number(x))?Number(x):d;
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
   const id=()=>globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2);
   const hex=(x,d)=>/^#[\da-f]{6}$/i.test(x)?x:d;
-  const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',blocks:[]});
-  const fresh=()=>({version:1,title:'無題の資料',width:794,height:1123,pages:[freshPage(1)]});
+  const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',tone:'bg',blocks:[]});
+  const fresh=()=>({version:1,title:'無題の資料',width:794,height:1123,design:D.fresh(),pages:[freshPage(1)]});
   const copy=v=>JSON.parse(JSON.stringify(v));
+  // 背景色の名前と、生成前の内容。before の中にさらに before は持たせない。
+  function pageExtras(p){
+    const out=D.tones.includes(p.tone)?{tone:p.tone}:{};
+    if(p.before)try{out.before=normalize({version:1,pages:[{...p.before,before:undefined}]}).pages[0]}catch{}
+    return out;
+  }
   function normalize(m){
     if(m?.version!==1 || !Array.isArray(m.pages)||!m.pages.length) throw new Error('対応するレイアウトJSONではありません');
-    return {version:1,title:str(m.title,'無題の資料'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.slice(0,100).map((p,i)=>{
+    return {version:1,design:D.normalize(m.design),title:str(m.title,'無題の資料'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.slice(0,100).map((p,i)=>{
       if(!p || !Array.isArray(p.blocks)) throw new Error('ページの blocks がありません');
-      return {title:str(p.title,`ページ ${i+1}`),background:hex(p.background,'#ffffff'),blocks:p.blocks.slice(0,400).map(s=>{
+      return {title:str(p.title,`ページ ${i+1}`),background:hex(p.background,'#ffffff'),...pageExtras(p),blocks:p.blocks.slice(0,400).map(s=>{
         if(!s || !['text','shape','image','ink'].includes(s.type)) return null;
         const b={id:id(),type:s.type,x:clamp(num(s.x,20),-4800,4800),y:clamp(num(s.y,20),-4800,4800),w:clamp(num(s.w,200),8,4800),h:clamp(num(s.h,70),8,4800)};
         if(s.type==='text') Object.assign(b,{text:str(s.text,'',16000),font:clamp(num(s.font,24),8,180),color:hex(s.color,'#1e2230'),fill:hex(s.fill,'transparent'),bold:s.bold===true});
@@ -27,6 +34,7 @@
           if(!b.points.length) return null;
           b.color=hex(s.color,'#ce2545'); b.stroke=clamp(num(s.stroke,4),1,22);
         }
+        D.extras(s,b);
         return b;
       }).filter(Boolean)};
     })};

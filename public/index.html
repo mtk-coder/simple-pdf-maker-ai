@@ -1,12 +1,13 @@
 <!doctype html>
 <html lang="ja">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/model.js"></script><script defer src="/editor.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/design.js"></script><script defer src="/model.js"></script><script defer src="/generation.js"></script><script defer src="/editor.js"></script></head>
 <body>
 <header>
-  <div><strong>Simple PDF Maker</strong><small>構成から、印刷まで。</small></div>
-  <div class="line"><button id="new">新規</button><label class="btn">PPTXを開く<input type="file" id="pptx" accept=".pptx"></label><label class="btn">JSONを開く<input type="file" id="open" accept=".json"></label><button id="save">JSONを保存</button><button id="print" class="primary">プレビュー / PDF</button></div>
+  <div><strong>Simple PDF Maker</strong><small>指示を書いて、AIが仕上げる。</small></div>
+  <div class="line"><button id="new">新規</button><label class="btn">PPTXを開く<input type="file" id="pptx" accept=".pptx"></label><label class="btn">JSONを開く<input type="file" id="open" accept=".json"></label><button id="save">JSONを保存</button><button id="generateAll">全ページをAIで修正</button><button id="print" class="primary">プレビュー / PDF</button></div>
 </header>
 <section class="notice" id="notice" aria-live="polite"></section>
+<div id="busy" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><button id="cancelAi">中止</button></div>
 <main>
 <aside class="panel">
  <h2>ページ構成</h2><label>資料名<input id="docTitle" maxlength="140"></label>
@@ -14,15 +15,23 @@
  <ol id="outline"></ol><button id="addPage" class="full">＋ ページ</button>
  <div class="line"><button id="pageUp" aria-label="ページを前に">↑</button><button id="pageDown" aria-label="ページを後に">↓</button><button id="dupPage">複製</button><button id="delPage">削除</button></div>
  <label>ページ見出し<input id="pageTitle" maxlength="140"></label><label>背景色 <input id="background" type="color"></label>
+ <fieldset><legend>共通デザイン（全ページ）</legend>
+ <label>デザイン<select id="designTemplate"></select></label>
+ <label>フォント<select id="designFont"></select></label>
+ <label>行間<select id="designLine"></select></label>
+ <label>文字サイズ<select id="designSize"></select></label>
+ </fieldset>
 </aside>
 <article>
  <div id="toolbar" class="line">
   <button id="undo" aria-label="元に戻す">↶</button><button id="redo" aria-label="やり直す">↷</button>
-  <button id="addText">＋ テキスト</button><button id="addShape">＋ 図形</button><label class="btn">＋ 画像<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" id="image"></label><button id="draw" aria-pressed="false">ペン</button><input id="inkColor" aria-label="ペン色" type="color" value="#ce2545">
+  <span class="group" role="group" aria-label="AIへの指示"><span>AIへの指示</span><button id="addText">＋ テキスト</button><button id="addShape">＋ 図形</button><button id="draw" aria-pressed="false">ペン</button><input id="inkColor" aria-label="ペン色" type="color" value="#ce2545"><label><input type="checkbox" id="showNotes" checked>指示を表示</label></span>
+  <label class="btn">＋ 画像<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" id="image"></label>
+  <button id="generate" class="primary">AIによる生成</button><button id="revert">生成前に戻す</button><button id="revertAll">全ページを戻す</button>
   <label id="zoomLabel">倍率 <select id="zoom"><option value="fit">フィット</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.5">150%</option></select></label>
  </div>
  <div id="work"><div id="stageBox"><div id="stage"></div></div></div>
- <footer>ドラッグで移動、右下のつまみで拡大縮小。ペンはプレビュー上に直接描画。</footer>
+ <footer>テキスト・図形・ペンはAIへの指示です。PDFには残りません。生成すると、ページの内容がOpenAIのCodexへ送られます。</footer>
 </article>
 <aside class="panel">
 <h2>ブロック</h2><select id="layers" size="5" aria-label="ブロック一覧"></select>
