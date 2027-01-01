@@ -2,13 +2,13 @@
 (function(root){
   "use strict";
   const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign,T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme,makeCharts=typeof module!=="undefined"?require('./charts.js'):root.PdfCharts,F=typeof module!=="undefined"?require('./flows.js'):root.PdfFlows;
-  const defs=typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes,limits=Object.freeze(defs.partLimits),frames=defs.frames,makeFrames=typeof module!=="undefined"?require('./frames.js'):root.PdfFrames;
-  const labels={table:'表',chart:'グラフ',cards:'カード',flow:'流れ図',timeline:'時間軸',frame:'枠の図'};
+  const defs=typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes,limits=Object.freeze(defs.partLimits),frames=defs.frames,makeFrames=typeof module!=="undefined"?require('./frames.js'):root.PdfFrames,makeRelations=typeof module!=="undefined"?require('./relations.js'):root.PdfRelations;
+  const labels={table:'表',chart:'グラフ',cards:'カード',flow:'流れ図',timeline:'時間軸',frame:'枠の図',relation:'関係図'};
   // アプリが添える言葉。英語で作った部品だけを英語にする。
   const words=data=>data.lang==='en'?{owner:'Owner',unit:'Unit',source:'Source',total:'Total',amount:'Amount',other:'Other',left:'left axis',right:'right axis',gap:'Gaps mean no data.',offZero:'The vertical axis does not start at zero.',noBars:all=>all?'Bar values are omitted; read them on the left axis.':'Some bar values are omitted.',noLine:all=>all?'Line values are omitted; read them on the right axis.':'Some line values are omitted.',omitted:'Some values are omitted because they do not fit.',
-      cumulative:'Cumulative share',amount2:'Amount',bubble:name=>`Bubble area shows ${name||'the amount'}.`,lost:n=>`Names of ${n} points are omitted because they overlap.`,noPoint:n=>`${n} items without values are not shown.`,up:'Increase',down:'Decrease',support:'Support activities',primary:'Primary activities',order:axes=>`Positions follow the given order (${axes.map(a=>a.toLowerCase()).join(', ')}); distances have no meaning.`,previous:'Previous',ofTarget:p=>p+'% of target',points:p=>p+' pts',target:'Target',over:'The value is above the maximum.',under:'The value is below the minimum.',vertical:'Vertical',horizontal:'Horizontal',count:'count',bins:n=>`${n} values. Each interval includes its left end and excludes its right end.`,stage:'vs. previous stage',overall:(a,b,p)=>`${b} is ${p} of ${a}.`,partial:'* Calculated without the series that have no data.',thin:'Values of thin segments are omitted.',noValue:'— means no data; not included in the shares.',rounded:'Shares may not add up to 100% because of rounding.',top:(n,all)=>`Top ${n} of ${all}`,folded:names=>`Other: ${names.join(', ')}`}
+      cumulative:'Cumulative share',amount2:'Amount',bubble:name=>`Bubble area shows ${name||'the amount'}.`,lost:n=>`Names of ${n} points are omitted because they overlap.`,noPoint:n=>`${n} items without values are not shown.`,up:'Increase',down:'Decrease',lostLinks:n=>`Names of ${n} lines are omitted because they overlap.`,support:'Support activities',primary:'Primary activities',order:axes=>`Positions follow the given order (${axes.map(a=>a.toLowerCase()).join(', ')}); distances have no meaning.`,previous:'Previous',ofTarget:p=>p+'% of target',points:p=>p+' pts',target:'Target',over:'The value is above the maximum.',under:'The value is below the minimum.',vertical:'Vertical',horizontal:'Horizontal',count:'count',bins:n=>`${n} values. Each interval includes its left end and excludes its right end.`,stage:'vs. previous stage',overall:(a,b,p)=>`${b} is ${p} of ${a}.`,partial:'* Calculated without the series that have no data.',thin:'Values of thin segments are omitted.',noValue:'— means no data; not included in the shares.',rounded:'Shares may not add up to 100% because of rounding.',top:(n,all)=>`Top ${n} of ${all}`,folded:names=>`Other: ${names.join(', ')}`}
     :{owner:'担当',unit:'単位',source:'出典',total:'合計',amount:'金額',other:'その他',left:'左軸',right:'右軸',gap:'途切れた所は、値がありません。',offZero:'縦軸は0から始まっていません。',noBars:all=>all?'棒の数値は省いています。左の目盛りで読んでください。':'棒の数値の一部は省いています。',noLine:all=>all?'折れ線の数値は省いています。右の目盛りで読んでください。':'折れ線の数値の一部は省いています。',omitted:'入りきらない数値は省いています。',
-      cumulative:'累積の割合',amount2:'値',bubble:name=>`円の面積は、${name||'量'}を表します。`,lost:n=>`重なるため、${n}個の点の名前を省いています。`,noPoint:n=>`値のない${n}件は載せていません。`,up:'増加',down:'減少',support:'支援活動',primary:'主活動',order:axes=>`${axes.join('と')}の位置は、入力にある順番です。間隔に意味はありません。`,previous:'前回',ofTarget:p=>`目標の${p}%`,points:p=>p+'ポイント',target:'目標',over:'上限を超えています。',under:'下限より小さい値です。',vertical:'縦',horizontal:'横',count:'件数',bins:n=>`値は${n}件。各区間は、左の値以上、右の値未満です。`,stage:'前の段との比',overall:(a,b,p)=>`「${b}」は「${a}」の${p}です。`,partial:'* は、値のない系列を除いて計算しています。',thin:'細い部分の数値は省いています。',noValue:'「—」は値がなく、割合に含めていません。',rounded:'四捨五入のため、割合の合計が100%にならないことがあります。',top:(n,all)=>`全${all}件のうち、上位${n}件`,folded:names=>`その他: ${names.join('、')}`};
+      cumulative:'累積の割合',amount2:'値',bubble:name=>`円の面積は、${name||'量'}を表します。`,lost:n=>`重なるため、${n}個の点の名前を省いています。`,noPoint:n=>`値のない${n}件は載せていません。`,up:'増加',down:'減少',lostLinks:n=>`重なるため、${n}本の線の名前を省いています。`,support:'支援活動',primary:'主活動',order:axes=>`${axes.join('と')}の位置は、入力にある順番です。間隔に意味はありません。`,previous:'前回',ofTarget:p=>`目標の${p}%`,points:p=>p+'ポイント',target:'目標',over:'上限を超えています。',under:'下限より小さい値です。',vertical:'縦',horizontal:'横',count:'件数',bins:n=>`値は${n}件。各区間は、左の値以上、右の値未満です。`,stage:'前の段との比',overall:(a,b,p)=>`「${b}」は「${a}」の${p}です。`,partial:'* は、値のない系列を除いて計算しています。',thin:'細い部分の数値は省いています。',noValue:'「—」は値がなく、割合に含めていません。',rounded:'四捨五入のため、割合の合計が100%にならないことがあります。',top:(n,all)=>`全${all}件のうち、上位${n}件`,folded:names=>`その他: ${names.join('、')}`};
   const lineOf=size=>Math.ceil(size*1.4);
 
   // ---- 検証 ----
@@ -198,7 +198,28 @@
     if(out.cells.every(c=>!Object.keys(c).length))throw new Error(where+'図の中身が1つもありません。');
     return out;
   }
-  const kinds={table,chart,cards,flow,timeline,frame};
+  // 関係図で、要素どうしのつながりを持つ形と、親を持つ形。
+  const linked=['graph','lanes','network'],nested=['tree','mind'];
+  function relation(d,where){
+    const form=choice(d.form,'関係図の形（form）',['tree','graph','lanes','mind','hub','network','pyramid','venn'],where),has=(v,n)=>Number.isInteger(v)&&v>=0&&v<n;
+    const nodes=list(d.nodes,'図の要素',limits.nodes,where).map((s,i)=>{
+      const name=`${i+1}番目の要素の`;if(!isObject(s))throw new Error(`${where}${name}形式が不正です。`);
+      const out=filled({head:string(s.head,name+'名前',limits.head,where),body:string(s.body,name+'説明',limits.body,where),...(['graph','lanes'].includes(form)?{group:string(s.group,name+'区画',limits.head,where),image:string(s.image,name+'画像',40,where)}:{})});
+      if(!out.head&&!out.body)throw new Error(`${where}${name}名前がありません。`);if(s.ask===true&&form==='graph')out.ask=true;
+      if(nested.includes(form)&&s.parent!==undefined){if(!has(s.parent,d.nodes.length)||s.parent===i)throw new Error(`${where}${name}親の番号（parent）が不正です。`);out.parent=s.parent}
+      return out;
+    });
+    for(let i=0;i<nodes.length;i++){let v=i,n=0;while(nodes[v].parent!==undefined&&n<=nodes.length){v=nodes[v].parent;n++}if(n>nodes.length)throw new Error(`${where}${i+1}番目の要素は、親のつながりが輪になっています。`)}
+    if(form==='venn'&&(nodes.length<2||nodes.length>3))throw new Error(where+'ベン図の円は、2個か3個にしてください。');
+    const out={form,title:string(d.title,'関係図の題',limits.title,where),source:string(d.source,'関係図の出典',limits.source,where),...(d.direction===undefined?{}:{direction:choice(d.direction,'関係図の向き（direction）',['down','right'],where)}),nodes};
+    if(linked.includes(form)){
+      if(d.links!==undefined&&!Array.isArray(d.links))throw new Error(where+'つながり（links）の形式が不正です。');if(d.links?.length>limits.links)throw new Error(`${where}つながりは${limits.links}本までです。`);
+      out.links=(d.links??[]).map((l,i)=>{if(!isObject(l)||!has(l.from,nodes.length)||!has(l.to,nodes.length)||l.from===l.to)throw new Error(`${where}${i+1}番目のつながりの、元か先が不正です。`);return {from:l.from,to:l.to,...filled({label:string(l.label,`${i+1}番目のつながりの名前`,limits.label,where)})}});
+      if(d.showLabels===false)out.showLabels=false;
+    }
+    return Object.assign(out,filled({...(['tree','mind','hub'].includes(form)?{center:string(d.center,'中心の言葉',limits.head,where)}:{}),...(form==='venn'?{overlap:string(d.overlap,'重なりの言葉',limits.head,where)}:{})}));
+  }
+  const kinds={table,chart,cards,flow,timeline,frame,relation};
   // 保存データの部品を検証する。不正なら、場所を付けて知らせる。
   function normalize(source,where=''){
     if(typeof source.part!=='string'||!Object.hasOwn(kinds,source.part))throw new Error(where+'未対応の部品です。');
@@ -236,6 +257,19 @@
         ...data.points.map((p,i)=>({key:'r'+i,label:d=>`${i+1} ${short(d.points[i].head??'')}`,fields:[field('name','名前',limits.label,d=>d.points[i].head??'',(d,v)=>{d.points[i].head=v}),...['x','y'].map(k=>field(k,(k==='x'?'横':'縦')+(data.ordinal?.includes(k)?'の順番':'の値'),40,d=>formatNumber(d.points[i][k]),(d,v)=>{const n=cellNumber(v);if(n===null)throw new Error(`「${short(v)}」は数値ではありません。`);d.points[i][k]=Number(n)}))],
           remove:{label:'この点を削除',run:d=>{d.points.splice(i,1);if(d.own===i)delete d.own;else if(d.own>i)d.own--}}}))],
       add:{label:'点を追加',key:d=>'r'+d.points.length,run:d=>{const last=d.points.at(-1);d.points.push({head:`点${d.points.length+1}`,x:last.x,y:last.y})}}};
+    if(part==='relation'){
+      // 名前で、ほかの要素を指す。同じ名前があるときは、番号で見分ける。
+      const same=s=>s.normalize('NFKC').replace(/\s/g,''),nameOf=(d,i)=>{const s=d.nodes[i].head??d.nodes[i].body.split('\n')[0];return d.nodes.some((o,k)=>k!==i&&same(o.head??'')===same(s))?`${s}（${i+1}）`:s};
+      const seek=(d,v)=>{const i=d.nodes.findIndex((_,k)=>same(nameOf(d,k))===same(v));if(i<0)throw new Error(`「${short(v)}」という名前の要素がありません。`);return i};
+      const parent=nested.includes(data.form),zone=data.form==='lanes'?'担当':'区画',group=data.form==='lanes'||data.form==='graph'&&!data.nodes.some(s=>s.ask);
+      return {
+        sections:[{key:'head',label:()=>'題と出典',fields:[...common,...(['tree','mind','hub'].includes(data.form)?[own('center',data.form==='tree'?'いちばん上の言葉':'中心の言葉',limits.head)]:[]),...(data.form==='venn'?[own('overlap','重なりの言葉',limits.head)]:[])]},
+          ...data.nodes.map((s,i)=>{const at=(key,label,max,long)=>field(key,label,max,d=>d.nodes[i][key]??'',(d,v)=>{d.nodes[i][key]=v},long);return {key:'r'+i,label:d=>`${i+1} ${short(nameOf(d,i))}`,fields:[{...at('head','名前',limits.head),key:'name'},...(parent?[field('parent','親の名前（なければ空）',limits.head+8,d=>d.nodes[i].parent===undefined?'':nameOf(d,d.nodes[i].parent),(d,v)=>{if(v.trim())d.nodes[i].parent=seek(d,v);else delete d.nodes[i].parent})]:[]),...(group?[at('group',zone,limits.head)]:[]),at('body','説明',limits.body,true)],
+            remove:{label:'この要素を削除',run:d=>{const up=d.nodes[i].parent,down=n=>n>i?n-1:n;d.nodes.forEach(o=>{if(o.parent===i){if(up===undefined)delete o.parent;else o.parent=up}});d.nodes.splice(i,1);d.nodes.forEach(o=>{if(o.parent!==undefined)o.parent=down(o.parent)});if(d.links)d.links=d.links.filter(l=>l.from!==i&&l.to!==i).map(l=>({...l,from:down(l.from),to:down(l.to)}))}}}}),
+          ...(data.links??[]).map((l,i)=>({key:'k'+i,label:d=>`線 ${short(nameOf(d,d.links[i].from),8)} → ${short(nameOf(d,d.links[i].to),8)}`,fields:[...['from','to'].map(k=>field(k,k==='from'?'元':'先',limits.head+8,d=>nameOf(d,d.links[i][k]),(d,v)=>{d.links[i][k]=seek(d,v)})),field('label','線の名前',limits.label,d=>d.links[i].label??'',(d,v)=>{d.links[i].label=v})],remove:{label:'この線を削除',run:d=>{d.links.splice(i,1)}}}))],
+        add:data.form==='venn'&&data.nodes.length>2?null:{label:'要素を追加',key:d=>'r'+d.nodes.length,run:d=>{d.nodes.push({head:`要素${d.nodes.length+1}`})}},
+        ...(linked.includes(data.form)&&data.nodes.length>1?{more:[{label:'線を追加',key:d=>'k'+d.links.length,run:d=>{d.links.push({from:0,to:1})}}]}:{})};
+    }
     if(part==='frame')return {
       sections:[{key:'head',label:()=>data.form==='matrix'?'題と軸':'題と出典',fields:[...common,...(data.form==='matrix'?[own('xAxis','横軸の名前',limits.label),own('yAxis','縦軸の名前',limits.label)]:[])]},
         ...data.cells.map((c,i)=>{const name=(data.lang==='en'?frames[data.form].en:frames[data.form].heads)[i],own=data.form==='matrix'?'':name;return {key:'r'+i,label:d=>short(d.cells[i].head??name),fields:[field('name','区画の名前',limits.head,d=>d.cells[i].head??own,(d,v)=>{if(v.trim()&&v!==own)d.cells[i].head=v;else delete d.cells[i].head}),field('body','内容（1行に1項目）',limits.body,d=>d.cells[i].body??'',(d,v)=>{d.cells[i].body=v},true)]}})],
@@ -265,8 +299,9 @@
   // 行、項目、カード、段の並び。1つを別の場所へ移し、強調と今の段も一緒に動かす。
   function move({part,data},from,to){
     const shift=list=>list.splice(to,0,list.splice(from,1)[0]),at=i=>i===from?to:i>from&&i<=to?i-1:i<from&&i>=to?i+1:i;
-    if(part==='chart'){shift(data.categories);data.series.forEach(s=>shift(s.values))}else shift(data[{table:'rows',cards:'cards',flow:'steps',timeline:'items',frame:'points'}[part]]);
+    if(part==='chart'){shift(data.categories);data.series.forEach(s=>shift(s.values))}else shift(data[{table:'rows',cards:'cards',flow:'steps',timeline:'items',frame:'points',relation:'nodes'}[part]]);
     if(['chart','cards'].includes(part))data.emphasis=data.emphasis.map(at);if(data.totals)data.totals=data.totals.map(at);
+    if(part==='relation'){for(const s of data.nodes)if(s.parent!==undefined)s.parent=at(s.parent);if(data.links)data.links=data.links.map(l=>({...l,from:at(l.from),to:at(l.to)}))}
     for(const key of ['current','own'])if(data[key]!==undefined)data[key]=at(data[key]);
   }
 
@@ -565,41 +600,47 @@
     return {el:box,fits:inner>=sizes.h4*4};
   }
   // ---- 流れ図と時間軸。flows.js が決めた位置に描く ----
-  const flows=F.make({textWidth,lineOf,words,tidy}),scenes={flow:flows.flow,timeline:flows.timeline,...makeFrames({textWidth,lineOf,words,fold:flows.fold,framed:flows.framed,fitted:charts.fitted,spread:charts.spread,frames})};
+  const flows=F.make({textWidth,lineOf,words,tidy}),scenes={flow:flows.flow,timeline:flows.timeline,...makeFrames({textWidth,lineOf,words,fold:flows.fold,framed:flows.framed,fitted:charts.fitted,spread:charts.spread,frames}),...makeRelations({textWidth,lineOf,words,fold:flows.fold,framed:flows.framed})};
   const sceneLayout=({part,data},width,height,sizes)=>scenes[part](data,width,height,sizes);
-  function sceneEl(part,source,width,height,design,colors){
-    const {theme:t={}}=design,say=v=>typeof v==='string'?T.years(v,t.era):v,plain=['date','end','shape','form','unit','direction','lang','ordinal'];
+  function sceneEl(part,source,width,height,design,colors,images={}){
+    const {theme:t={}}=design,say=v=>typeof v==='string'?T.years(v,t.era):v,plain=['date','end','shape','form','unit','direction','lang','ordinal','image'];
     const shown=o=>Array.isArray(o)?o.map(shown):isObject(o)?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,plain.includes(k)?v:shown(v)])):say(o),data=t.era?shown(source):source;
     const l=sceneLayout({part,data},width,height,design.sizes),out=svg('svg',{viewBox:`0 0 ${width} ${Math.max(1,l.needed)}`,role:'img','aria-label':data.title||labels[part]});out.style.height=px(l.needed);
     const tones={surface:colors.surface,accent:colors.accent,onAccent:colors.onAccent,mark:colors.highlight??colors.accent,onMark:colors.onHighlight??colors.onAccent,muted:colors.muted,none:colors.bg},round=t.corner==='round'?14:t.corner==='square'?0:6,z=n=>Math.round(n*100)/100;
     const edge=fill=>T.contrast(fill,colors.bg)<3?{stroke:colors.text,'stroke-width':1}:{};
+    const series=D.seriesOf(design);
     for(const s of l.shapes){
       const fill=tones[s.tone];
       if(s.kind==='band')out.append(svg('rect',{x:s.x,y:z(s.y),width:s.w,height:z(s.h),fill}));
       else if(s.kind==='box')out.append(svg('rect',{class:'step',x:z(s.x+.75),y:z(s.y+.75),width:z(s.w-1.5),height:z(s.h-1.5),rx:s.round?Math.min(s.h/2,26):round,fill,stroke:s.tone==='none'?colors.accent:s.tone==='mark'?fill:colors.muted,'stroke-width':s.tone==='none'?2:1,'stroke-opacity':s.tone==='surface'?.45:1}));
-      else if(s.kind==='chevron')out.append(svg('path',{class:'step',d:s.d,transform:`translate(${z(s.x)} ${z(s.y)})`,fill,...(s.tone==='surface'?{stroke:colors.muted,'stroke-opacity':.45}:edge(fill))}));
+      else if(s.kind==='hex'){const c=Math.min(12,s.h/3),x=s.x+1,y=s.y+1,w=s.w-2,h=s.h-2;out.append(svg('path',{class:'step',d:`M${z(x+c)} ${z(y)}H${z(x+w-c)}L${z(x+w)} ${z(y+h/2)}L${z(x+w-c)} ${z(y+h)}H${z(x+c)}L${z(x)} ${z(y+h/2)}Z`,fill:colors.bg,stroke:colors.accent,'stroke-width':2}))}
+      else if(s.kind==='region')out.append(svg('rect',{class:'region',x:z(s.x),y:z(s.y),width:z(s.w),height:z(s.h),rx:round,fill,stroke:colors.muted,'stroke-opacity':.35}));
+      else if(s.kind==='ellipse')out.append(svg('ellipse',{class:'step',cx:z(s.x+s.w/2),cy:z(s.y+s.h/2),rx:z(s.w/2),ry:z(s.h/2),fill,...edge(fill)}));
+      else if(s.kind==='circle')out.append(svg('circle',{class:'area',cx:z(s.x),cy:z(s.y),r:z(s.r),fill:series[s.series],'fill-opacity':.16,stroke:series[s.series],'stroke-width':2}));
+      else if(s.kind==='image'){if(images[s.image])out.append(svg('image',{href:images[s.image],x:z(s.x),y:z(s.y),width:s.w,height:s.h,preserveAspectRatio:'xMidYMid meet'}))}
+      else if(s.kind==='chevron')out.append(svg('path',{class:'step',d:s.d,transform:`translate(${z(s.x)} ${z(s.y)})`,fill,...(s.faintly?{'fill-opacity':z(s.faintly)}:{}),...(s.tone==='surface'?{stroke:colors.muted,'stroke-opacity':.45}:edge(fill))}));
       else if(s.kind==='bar')out.append(svg('rect',{class:'span',x:z(s.x),y:z(s.y),width:z(Math.max(1,s.w)),height:z(s.h),rx:Math.min(3,s.w/2),fill,...edge(fill)}));
       else if(s.kind==='dot')out.append(svg('circle',{class:s.badge?'badge':'dot',cx:z(s.x),cy:z(s.y),r:s.r,fill,...(s.badge?{}:{stroke:colors.bg,'stroke-width':2})}));
       else if(s.kind==='diamond')out.append(svg('path',{class:'milestone',d:`M${z(s.x)} ${z(s.y-s.r)}l${s.r} ${s.r}l${-s.r} ${s.r}l${-s.r} ${-s.r}Z`,fill,...edge(fill)}));
       else{
         const p=s.points.map(a=>a.map(z)),[x,y]=p.at(-1),from=[...p].reverse().find(a=>Math.hypot(a[0]-x,a[1]-y)>(s.curve?8:0))??p[0],angle=Math.atan2(y-from[1],x-from[0]),back=7;
         const path=s.arrow?[...p.slice(0,-1).filter(a=>Math.hypot(a[0]-x,a[1]-y)>back),[z(x-Math.cos(angle)*back),z(y-Math.sin(angle)*back)]]:p;
-        out.append(svg('path',{class:'link',d:path.map((a,i)=>(i?'L':'M')+a.join(' ')).join(''),fill:'none',stroke:fill,'stroke-width':s.arrow?2.5:1.25,'stroke-opacity':s.faint?.25:1,'stroke-linejoin':'round',...(s.dash?{'stroke-dasharray':'4 3'}:{})}));
+        out.append(svg('path',{class:'link',d:path.map((a,i)=>(i?'L':'M')+a.join(' ')).join(''),fill:'none',stroke:fill,'stroke-width':s.thin?1.75:s.arrow?2.5:s.branch?1.5:1.25,'stroke-opacity':s.faint?.25:1,'stroke-linejoin':'round',...(s.dash?{'stroke-dasharray':'4 3'}:{})}));
         if(s.arrow)out.append(svg('path',{class:'arrow',d:`M${x} ${y}L${z(x-Math.cos(angle-.5)*12)} ${z(y-Math.sin(angle-.5)*12)}L${z(x-Math.cos(angle+.5)*12)} ${z(y-Math.sin(angle+.5)*12)}Z`,fill}));
       }
     }
-    for(const s of l.texts){const w=textWidth(s.text,s.size);if(s.halo)out.append(svg('rect',{class:'halo',x:z(s.x-(s.anchor==='middle'?w/2:s.anchor==='end'?w:0)-2),y:z(s.y-s.size*.6),width:z(w+4),height:z(s.size*1.2),fill:s.on==='bg'?colors.bg:colors.surface}));out.append(svg('text',{x:z(s.x),y:z(s.y),'font-size':s.size,'font-weight':s.bold?700:400,'text-anchor':s.anchor,'dominant-baseline':'central',fill:s.tone?tones[s.tone]:colors.text},say(s.text)))}
+    for(const s of l.texts){const w=textWidth(s.text,s.size);if(s.halo)out.append(svg('rect',{class:'halo',x:z(s.x-(s.anchor==='middle'?w/2:s.anchor==='end'?w:0)-2),y:z(s.y-(s.tall??s.size*1.2)/2),width:z(w+4),height:z(s.tall??s.size*1.2),fill:s.on==='bg'?colors.bg:colors.surface}));out.append(svg('text',{x:z(s.x),y:z(s.y),'font-size':s.size,'font-weight':s.bold?700:400,'text-anchor':s.anchor,'dominant-baseline':'central',fill:s.tone?tones[s.tone]:colors.text},say(s.text)))}
     return {el:out,fits:l.fits};
   }
   // カードに載せる画像は、ページの画像のブロックを番号で指す。載せた画像は、単独では描かない。
-  const cardImages=blocks=>new Set(blocks.flatMap(b=>b.part==='cards'?b.data.cards.map(c=>c.image).filter(Boolean):[]));
+  const cardImages=blocks=>new Set(blocks.flatMap(b=>b.part==='cards'||b.part==='relation'?(b.data.cards??b.data.nodes).map(c=>c.image).filter(Boolean):[]));
   const inCard=blocks=>{const refs=cardImages(blocks);return b=>b.type==='image'&&!b.note&&refs.has(b.ref)};
   const visible=blocks=>{const hidden=inCard(blocks);return blocks.filter(b=>!hidden(b))};
   const imagesOf=blocks=>Object.fromEntries(blocks.filter(b=>b.type==='image'&&b.ref).map(b=>[b.ref,b.src]));
   // 部品の中身。images は、番号から画像を引く表。枠の高さに収まらないときは、必要な高さのまま返す。横に収まらないときは印を付ける。
   function element(b,design,images={}){
     const colors=D.colorsOf(design),out=html('div');out.className='part';
-    const {el,fits}=b.part==='cards'?cardsEl(b.data,b.w,b.h,design,colors,images):b.part==='table'?tableEl(b.data,b.w,design,colors):Object.hasOwn(scenes,b.part)?sceneEl(b.part,b.data,b.w,b.h,design,colors):chartEl(b.data,b.w,b.h,design,colors);
+    const {el,fits}=b.part==='cards'?cardsEl(b.data,b.w,b.h,design,colors,images):b.part==='table'?tableEl(b.data,b.w,design,colors):Object.hasOwn(scenes,b.part)?sceneEl(b.part,b.data,b.w,b.h,design,colors,images):chartEl(b.data,b.w,b.h,design,colors);
     out.append(el);if(!fits)out.dataset.fits='false';
     return out;
   }

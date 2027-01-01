@@ -21,6 +21,7 @@
 | `public/charts.js` | 折れ線、面、積み上げ棒、複合、円、ドーナツの位置と角度の計算。`parts.js` から使い、画面にも色にも依存しない |
 | `public/analytics.js` | 散布図、バブル、レーダー、ヒストグラム、ウォーターフォール、パレート図、ヒートマップ、ゲージ、ファネルの計算と、点の名前の置き場所。`charts.js` から使い、画面にも色にも依存しない |
 | `public/frames.js` | 枠の図とポジショニングマップの位置の計算。区画の並びは `slide-types.json` の `frames` にあり、`slide_tools.py` も同じものを読んで高さを見積もる |
+| `public/relations.js` | 関係図の要素の位置、線の通り道、線の名前の置き場所の計算。`parts.js` から使い、画面にも色にも依存しない。`slide_tools.py` は、段の数と箱の高さだけを同じ考え方で見積もる |
 | `public/flows.js` | 流れ図と時間軸の位置、折り返し、日付の計算。`parts.js` から使い、画面にも色にも依存しない |
 | `public/slide-types.json` | 種類、入力項目、種類ごとのAIへの方針、部品の上限の定義。画面には `/slide-types.js` として配る |
 | `public/types.js` | 種類の検索、フォームの値の検証と保存の形。画面に依存しない |

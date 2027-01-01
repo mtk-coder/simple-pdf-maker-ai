@@ -78,13 +78,13 @@ class DefinitionTest(unittest.TestCase):
                         self.assertTrue(c["type"] != "choice" or c["options"])
                 if t.get("ready"):
                     self.assertTrue(t["guide"] and t["sketch"])
-        self.assertEqual(93, len(READY))
+        self.assertEqual(107, len(READY))
 
     def test_mappings_name_existing_fields(self):
         for t in TYPES["types"]:
             fields = {f["key"]: f for f in tools.fields_of(TYPES, t)}
             for name, rule in t.get("tools", {}).items():
-                self.assertIn(name, ("put_table", "put_chart", "put_asset", "put_cards", "put_flow", "put_timeline", "put_frame"))
+                self.assertIn(name, ("put_table", "put_chart", "put_asset", "put_cards", "put_flow", "put_timeline", "put_frame", "put_relation"))
                 self.assertLessEqual(set(rule.get("fields", [])), set(fields), t["id"])
                 for key, how in rule.get("from", {}).items():
                     with self.subTest(t["id"], field=key):
@@ -139,7 +139,7 @@ class InputTest(unittest.TestCase):
         self.assertIn("{layout}{task}", ai.build_tool_prompt(r, tools.context(r, TYPES)))
 
     def test_bad_shapes_are_rejected(self):
-        for bad in (request("no.such"), request("relation.venn"), request(slideType=3), {**request(), "design": {}}, request(blocks=[{"type": "asset"}])):
+        for bad in (request("no.such"), request("chart.sankey"), request(slideType=3), {**request(), "design": {}}, request(blocks=[{"type": "asset"}])):
             with self.assertRaises(ValueError), mock.patch.object(ai, "codex_command", lambda: FAKE):
                 ai.generate(bad)
 
@@ -440,7 +440,7 @@ class EveryTypeTest(unittest.TestCase):
                             self.assertTrue(reply["ok"] or re.search("以上の高さ|高すぎ|ページの中に", reply["error"]), reply)
                         names = next(t for t in TYPES["types"] if t["id"] == kind).get("tools", {})
                         made = {b.get("part") for b in p.parts}
-                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table"), ("put_chart", "chart"), ("put_flow", "flow"), ("put_timeline", "timeline"), ("put_frame", "frame")) if tool in names})
+                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table"), ("put_chart", "chart"), ("put_flow", "flow"), ("put_timeline", "timeline"), ("put_frame", "frame"), ("put_relation", "relation")) if tool in names})
                         if form:
                             self.assertEqual([], p.missing)
                             self.assertEqual(len(planner.sample(kind)["blocks"]), len(p.placed))
@@ -693,6 +693,93 @@ class FrameTest(unittest.TestCase):
         self.assertEqual((["x", "y"], [(3, 3), (2, 1), (1, 2)]), (data["ordinal"], [(d["x"], d["y"]) for d in data["points"]]))
         # 名前を並べただけの文は、順番の根拠にならない。
         self.refuses(page("analysis.positioning", note="当店、A店、B店を比べる"), "並びは入力にありません", "put_frame", **box, title="", **axes, points=points, x_order=["当店", "A店", "B店"], y_order=["当店", "A店", "B店"])
+
+
+class RelationTest(unittest.TestCase):
+    """関係図。つながりは名前から番号に直し、場所はアプリが決める。書けないつながりは、理由を付けて知らせる。"""
+    refuses = CardTest.refuses
+
+    def make(self, p, **args):
+        return FlowTest.make(self, p, "put_relation", **args)
+
+    def told(self, p):
+        return [(m["what"], m["reason"]) for m in p.missing]
+
+    def test_form_tree_is_copied_and_absent_parents_are_added(self):
+        rows = [{"name": "店長"}, {"name": "調理", "parent": "店長", "body": "4人"}, {"name": "配達", "parent": "営業"}]
+        p = page("relation.org-chart", content={"nodes": rows})
+        data = self.make(p, data_ref="f1")
+        self.assertEqual(("tree", "down", [{"head": "店長"}, {"head": "調理", "body": "4人", "parent": 0}, {"head": "配達", "parent": 3}, {"head": "営業"}]), (data["form"], data["direction"], data["nodes"]))
+        self.assertEqual([], p.unused())
+
+    def test_loops_in_parents_are_cut_and_reported(self):
+        rows = [{"name": "a", "parent": "b"}, {"name": "b", "parent": "a"}, {"name": "c", "parent": "c"}, {"name": "d", "parent": "b"}]
+        p = page("relation.tree", content={"nodes": rows})
+        self.assertEqual([{"head": "a"}, {"head": "b", "parent": 0}, {"head": "c"}, {"head": "d", "parent": 1}], self.make(p, data_ref="f1")["nodes"])
+        self.assertEqual(["「a」の親", "「c」の親"], [w for w, r in self.told(p) if "輪" in r])
+
+    def test_links_from_form_keep_cycles_and_report_broken_ones(self):
+        nodes = [{"name": "店"}, {"name": "農家"}, {"name": "離れた人"}]
+        links = [{"from": "店", "to": "農家", "label": "注文"}, {"from": "農家", "to": "店"}, {"from": "店", "to": "店"}, {"from": "店"}, {"from": "店", "to": "新しい人"}, {"from": "農家", "to": "店"}]
+        p = page("relation.correlation", content={"nodes": nodes, "links": links}, group={"showLabels": False})
+        data = self.make(p, data_ref=p.relation_refs()[0])
+        self.assertEqual([{"from": 0, "to": 1, "label": "注文"}, {"from": 1, "to": 0}, {"from": 0, "to": 3}], data["links"])
+        self.assertEqual(("新しい人", False), (data["nodes"][3]["head"], data["showLabels"]))
+        self.assertEqual(["「店」から自分へのつながり", "4番目のつながり"], [w for w, _ in self.told(p)])
+        self.assertEqual([], p.unused())
+
+    def test_names_from_notes_must_be_among_the_nodes(self):
+        p = page("relation.correlation", note="店は農家に注文し、農家は店に野菜を届ける")
+        nodes = [{"name": "店"}, {"name": "農家"}]
+        self.refuses(p, "「市場」という要素がありません", "put_relation", **BOX, title="", nodes=nodes, links=[{"from": "店", "to": "市場"}])
+        self.refuses(p, "使えない項目", "put_relation", **BOX, title="", nodes=[{"name": "店", "x": 10}])
+        self.assertEqual([{"from": 1, "to": 0, "label": "野菜"}], self.make(p, nodes=nodes, links=[{"from": "農家", "to": "店", "label": "野菜"}])["links"])
+        q = page("relation.org-chart", note="店長の下に調理")
+        self.refuses(q, r"nodes\[1\].parent: 「社長」", "put_relation", **BOX, title="", nodes=[{"name": "店長"}, {"name": "調理", "parent": "社長"}])
+
+    def test_regions_are_written_from_the_outside(self):
+        rows = [{"name": "店内"}, {"name": "厨房", "parent": "店内"}, {"name": "画面", "parent": "厨房"}, {"name": "台帳", "parent": "店内"}, {"name": "電話"}]
+        p = page("relation.system", content={"nodes": rows, "links": [{"from": "電話", "to": "台帳"}, {"from": "台帳", "to": "画面"}]})
+        data = self.make(p, data_ref=p.relation_refs()[0])
+        self.assertEqual([{"head": "画面", "group": "店内 / 厨房"}, {"head": "台帳", "group": "店内"}, {"head": "電話"}], data["nodes"])
+        self.assertEqual([{"from": 2, "to": 1}, {"from": 1, "to": 0}], data["links"])
+
+    def test_decision_links_come_from_the_answers(self):
+        items = [{"name": "予約", "question": "予約はあるか", "yes": "予約席", "no": "空き"}, {"name": "空き", "question": "席はあるか", "yes": "窓側"}]
+        p = page("flow.decision", content={"items": items})
+        data = self.make(p, data_ref="f1")
+        self.assertEqual([{"head": "予約", "body": "予約はあるか", "ask": True}, {"head": "空き", "body": "席はあるか", "ask": True}, {"head": "予約席"}, {"head": "窓側"}], data["nodes"])
+        self.assertEqual([(0, 2, "はい"), (0, 1, "いいえ"), (1, 3, "はい")], [(k["from"], k["to"], k["label"]) for k in data["links"]])
+        self.assertEqual(["空き の分かれた先"], [w for w, _ in self.told(p)])
+
+    def test_swimlane_follows_the_order_without_links(self):
+        steps = [{"head": "受付", "owner": "企画"}, {"head": "調理", "owner": "厨房"}, {"head": "会計", "owner": "企画"}]
+        data = self.make(page("flow.swimlane", content={"steps": steps}), data_ref="f1")
+        self.assertEqual(([{"from": 0, "to": 1}, {"from": 1, "to": 2}], ["企画", "厨房", "企画"]), (data["links"], [n["group"] for n in data["nodes"]]))
+
+    def test_four_circles_become_a_hub(self):
+        p = page("relation.venn", content={"points": [{"head": h} for h in "abcd"], "overlap": "共通の強み"})
+        self.assertEqual(("hub", "共通の強み"), (lambda d: (d["form"], d["center"]))(self.make(p, data_ref="f1")))
+        self.assertEqual(["ベン図"], [w for w, _ in self.told(p)])
+        self.assertEqual([], p.unused())
+        self.refuses(page("relation.venn", content={"points": [{"head": "a"}]}), "円が1つだけ", "put_relation", **BOX, title="", data_ref="f1")
+
+    def test_english_needs_translated_nodes_and_lines(self):
+        english = {**DESIGN, "theme": {"writing": {"language": "英語"}}}
+        p = page("relation.correlation", content={"nodes": [{"name": "農家"}, {"name": "店"}], "links": [{"from": "農家", "to": "店", "label": "毎日20箱"}]}, design=english)
+        ref, words = p.relation_refs()[0], [{"number": 1, "head": "Farm"}, {"number": 2, "head": "Cafe"}]
+        self.refuses(p, "線の名前が日本語", "put_relation", **BOX, title="", data_ref=ref)
+        self.refuses(p, "1、2番目が日本語のまま", "put_relation", **BOX, title="", data_ref=ref, link_words=[{"number": 1, "label": "20 boxes a day"}])
+        self.refuses(p, "link_words: 1番目の数値", "put_relation", **BOX, title="", data_ref=ref, words=words, link_words=[{"number": 1, "label": "30 boxes a day"}])
+        data = self.make(p, data_ref=ref, words=words, link_words=[{"number": 1, "label": "20 boxes a day"}])
+        self.assertEqual((["Farm", "Cafe"], "20 boxes a day"), ([n["head"] for n in data["nodes"]], data["links"][0]["label"]))
+
+    def test_heights_follow_the_browser(self):
+        """見積もりの高さに置いた図が、実際の配置でほぼ収まる。"""
+        for kind, width in [(k, w) for k in ("relation.org-chart", "relation.system", "relation.venn", "flow.swimlane", "flow.decision", "relation.mind-map") for w in ((1056, 594), (794, 1123))]:
+            with self.subTest(kind, width=width):
+                p, _, _ = assembled(kind, True, False, width)
+                self.assertTrue(any(b.get("part") == "relation" for b in p.parts))
 
 
 class FlowTest(unittest.TestCase):

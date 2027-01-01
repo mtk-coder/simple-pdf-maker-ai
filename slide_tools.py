@@ -28,7 +28,7 @@ PERIODS = {"日": "day", "週": "week", "月": "month", "四半期": "quarter", 
 DIRECTIONS = {"横": "horizontal", "縦": "vertical"}
 COMMA = "comma"  # 新しく作る表とカードの、桁区切りの既定
 BUNDLE = "cards"  # 1つずつの入力項目（メリットとデメリットなど）を、まとめてカードにするときの data_ref
-SCENES = ("flow", "timeline", "frame")  # 高さの範囲を見積もる図
+SCENES = ("flow", "timeline", "frame", "relation")  # 高さの範囲を見積もる図
 FRAME = {"pad": 12, "gap": 10}  # 枠の図の区画。public/frames.js と同じ
 FLOW = {"pad": 12, "gap": 36}  # 流れ図の箱。public/flows.js と同じ
 LARGE = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9, "trillion": 10 ** 12}
@@ -557,6 +557,8 @@ class Page:
             tools.append(self.cards_tool(sourced))
         if "put_flow" in self.data["tools"]:
             tools.append(self.flow_tool())
+        if "put_relation" in self.data["tools"]:
+            tools.append(self.relation_tool())
         if "put_frame" in self.data["tools"]:
             tools.append(self.map_tool() if self.data["tools"]["put_frame"]["form"] == "map" else self.frame_tool())
         if "put_timeline" in self.data["tools"]:
@@ -659,7 +661,7 @@ class Page:
                 lost = ref not in self.used and any(not self.on_page(field, w, page) for w in field["words"])
                 if self.mapped("put_cards", field) and not field["words"]:
                     lost = ref not in self.used  # 数値が主役の行は、部品で使ったかを見る
-                elif any(self.mapped(tool, field) is not None for tool in ("put_flow", "put_timeline", "put_frame")):
+                elif any(self.mapped(tool, field) is not None for tool in ("put_flow", "put_timeline", "put_frame", "put_relation")):
                     lost = ref not in self.used
                 elif field["key"] in self.data["tools"].get("put_cards", {}).get("fields", []) and field["layer"] == "content" and BUNDLE not in self.used:
                     lost = not self.on_page(field, field["shown"], page)
@@ -768,7 +770,7 @@ class Page:
         if kind == "table":
             need = self.table_height(data, box["w"])
         elif kind in ("cards", *SCENES):
-            need, most = {"cards": self.cards_height, "flow": self.flow_height, "timeline": self.timeline_height, "frame": self.frame_height}[kind](data, box["w"])
+            need, most = {"cards": self.cards_height, "flow": self.flow_height, "timeline": self.timeline_height, "frame": self.frame_height, "relation": self.relation_height}[kind](data, box["w"])
             if box["h"] > most * 1.4 and box["h"] > most + 30 and ("wide", args["title"]) not in self.tight:
                 self.tight.add(("wide", args["title"]))
                 raise Refused(f"h: 中身に対して枠が高すぎ、大きな空白ができます。{need} から {math.ceil(most * 1.25)} くらいにし、余りはほかの部品に使うか、余白として残してください")
@@ -871,6 +873,163 @@ class Page:
             body = sum(rows) + gap * (len(rows) - 1)
         need = math.ceil(body + notes) + 6
         return need, need * 1.3 + 30
+
+    def layers(self, inside, links, cap, zones):
+        """箱を置く段。輪は途中の線を逆向きに数え、いちばん長い道から順に決める。public/relations.js の layering と同じ考え方。"""
+        after, state = {i: [] for i in inside}, {}
+        for link in links:
+            after[link["from"]].append(link["to"])
+        ahead = {i: [] for i in inside}
+        for start in inside:
+            stack = [(start, iter(after[start]))] if start not in state else []
+            state.setdefault(start, 1)
+            while stack:
+                here, rest = stack[-1]
+                to = next(rest, None)
+                if to is None:
+                    state[here] = 2
+                    stack.pop()
+                elif state.get(to) == 1:
+                    ahead[to].append(here)
+                else:
+                    ahead[here].append(to)
+                    if to not in state:
+                        state[to] = 1
+                        stack.append((to, iter(after[to])))
+        before, far = {i: [] for i in inside}, {}
+        for i, list_ in ahead.items():
+            for to in list_:
+                before[to].append(i)
+        def depth(i):
+            if i not in far:
+                far[i] = 1 + max((depth(k) for k in ahead[i]), default=-1)
+            return far[i]
+        layer, used = {}, {}
+        ready = [i for i in inside if not before[i]]
+        while ready:
+            ready.sort(key=lambda i: (-depth(i), i))
+            i = ready.pop(0)
+            at = max((layer[k] + 1 for k in before[i]), default=0)
+            while used.get((at, zones[i]), 0) >= cap:
+                at += 1
+            layer[i], used[at, zones[i]] = at, used.get((at, zones[i]), 0) + 1
+            ready += [k for k in dict.fromkeys(ahead[i]) if k not in layer and all(b in layer for b in before[k])]
+        order = sorted(set(layer.values()))
+        return {i: order.index(at) for i, at in layer.items()}
+
+    def relation_height(self, data, width):
+        """関係図に必要な高さの目安と、広げてよい高さ。線の通り道は public/relations.js が決めるので、ここでは段の数と箱の高さから見積もる。"""
+        h4, h5, nodes, notes = self.data["sizes"]["h4"], self.data["sizes"]["h5"], data["nodes"], self.notes_height(data)
+        line, form, links = math.ceil(h5 * 1.4), data["form"], data.get("links", [])
+        rows = lambda text, size, w: sum(len(fold(t, size, max(size, w))) for t in text.split("\n") if t.strip()) if text else 0
+        def box(n, w, big=h4):
+            head, body = rows(n.get("head"), big, w - 20), rows(n.get("body"), h5, w - 20)
+            return 20 + head * math.ceil(big * 1.4) + body * line + 2 * bool(head and body) + 50 * ("image" in n)
+        plans = []
+        if form == "pyramid":
+            room = width - min(width * .46, 420) - 26
+            each = max(34, *(rows(n.get("head"), h4, room) * math.ceil(h4 * 1.4) + rows(n.get("body"), h5, room) * line + 12 for n in nodes))
+            return math.ceil(each * len(nodes) + notes) + 6, max(each, 72) * len(nodes) * 1.2 + notes
+        if form == "venn":
+            two, most = len(nodes) == 2, 430 + 60 * (len(nodes) == 3) + notes
+            def circle(inside):
+                for r in range(60, 211, 6):
+                    tall = max(rows(n.get("head"), h4, r * (.98 if two else .92)) * math.ceil(h4 * 1.4) + rows(n.get("body"), h5, r * (.98 if two else .92)) * line * inside for n in nodes)
+                    shared = any(rows(data.get("overlap"), h5, r * w) * line <= r * h for w, h in ([(.66, 1.05)] if two else [(.52, .36), (.4, .48), (.62, .23)]))
+                    if tall <= r * (1.1 if two else .72) and shared and r * (3.3 if two else 3.4) <= width:
+                        return r * (2 if two else 3.05) + 8
+            inside, plain = circle(True), circle(False) or 400
+            below = 10 + sum(rows((n.get("head") or "") + "：" + n["body"], h5, width) * line + 3 for n in nodes if n.get("body"))
+            need = math.ceil(min(inside or 9999, max(plain / .7, plain + below)) + notes) + 6
+            return need, max(most, need * 1.2)
+        if form == "network":
+            side = max(1, math.ceil(len(nodes) / 2))
+            each = max(box(n, min(width * .27, h4 * 11) + 20, h5 if len(nodes) > 16 else h4) - 10 for n in nodes)
+            return math.ceil(max(146, side * each + 6) + (line + 4) * any(link.get("label") for link in links) + notes), max(side * each * 1.9, width * .6) + notes
+        if form == "hub" and len(nodes) <= 8 and width >= h4 * 28:
+            tall, n = max(box(n, 145) for n in nodes), len(nodes)
+            need = {1: tall + 90, 2: tall * 2 + 110, 3: tall * 2 + 90, 4: tall * 2 + 110}.get(n, tall * 3 + 90)
+            return math.ceil(need + notes), need * 1.6 + notes
+        if form in ("tree", "mind", "hub"):
+            kids, tops = {}, []
+            for i, n in enumerate(nodes):
+                kids.setdefault(n["parent"], []).append(i) if "parent" in n else tops.append(i)
+            deep = lambda i: 1 + max((deep(k) for k in kids.get(i, [])), default=0)
+            for big in (h4, h5):
+                for w in (240, 200, 170, 140, 120, big * 5 + 20):
+                    if form == "tree":
+                        root = [-1] if data.get("center") else tops
+                        of = lambda i: tops if i == -1 else kids.get(i, [])
+                        high = lambda i: box({"head": data.get("center", "")} if i == -1 else nodes[i], w, big)
+                        levels = max(deep(i) for i in tops) + bool(data.get("center"))
+                        for stacked in (False, True):
+                            pile = lambda i: stacked and len(of(i)) > 1 and not any(of(k) for k in of(i))
+                            span = lambda i: w + 16 if pile(i) else max(w, sum(map(span, of(i))) + 14 * (len(of(i)) - 1)) if of(i) else w
+                            if sum(map(span, root)) + 28 * (len(root) - 1) <= width:
+                                layers, ends = {}, []
+                                def walk(i, d):
+                                    layers[d] = max(layers.get(d, 0), high(i))
+                                    if pile(i):
+                                        ends.append((d, high(i) + 14 + sum(high(k) + 8 for k in of(i)) - 8))
+                                    else:
+                                        for k in of(i):
+                                            walk(k, d + 1)
+                                for r in root:
+                                    walk(r, 0)
+                                start = lambda d: sum(layers[k] + 30 for k in range(d))
+                                plans.append(max([start(len(layers)) - 30, *(start(d) + e for d, e in ends)]))
+                        tall = lambda i: max(high(i), sum(map(tall, of(i))) + 10 * max(0, len(of(i)) - 1))
+                        if w * levels + 24 * (levels - 1) <= width:
+                            plans.append(sum(map(tall, root)) + 16 * (len(root) - 1))
+                    else:
+                        tall = lambda i: max(box(nodes[i], w, big), sum(map(tall, kids.get(i, []))) + 10 * max(0, len(kids.get(i, [])) - 1))
+                        levels, core = max(deep(i) for i in tops), min(width * .3, max(big * 7, 170))
+                        if (w + 20) * levels <= (width - core) / 2:
+                            leaves = lambda i: sum(map(leaves, kids.get(i, []))) or 1
+                            whole, sides, count = sum(map(leaves, tops)), ([], []), 0
+                            for i in tops:
+                                right = not sides[0] or count + leaves(i) / 2 <= whole / 2
+                                sides[not right].append(i)
+                                count += leaves(i) * right
+                            plans.append(max(sum(map(tall, side)) + 16 * len(side) for side in sides))
+                        elif w * (levels + 1) + 24 * levels <= width:
+                            plans.append(sum(map(tall, tops)) + 16 * len(tops))
+        else:
+            joined = {k for link in links for k in (link["from"], link["to"])}
+            zones = [n.get("group", "") for n in nodes]
+            grouped, show = any(zones), data.get("showLabels") is not False
+            inside, lanes = [i for i in range(len(nodes)) if grouped or i in joined], sorted(set(zones), key=lambda z: z == "")
+            names = [fold(link["label"], h5, h5 * 9) if show and link.get("label") else [] for link in links]
+            for big in (h4, h5):
+                for w in (220, 180, 150, 125, big * 5 + 20):
+                    if w > width:
+                        continue
+                    heights = [box(n, w, big) for n in nodes]
+                    for cap in (1, 2) if grouped else sorted({max(1, int((width + 24) // (w + 24))), max(1, math.ceil(math.sqrt(len(inside) or 1)))}):
+                        layer = self.layers(inside, links, cap, zones if grouped else [""] * len(nodes))
+                        count = max(layer.values(), default=-1) + 1
+                        tiers, cells = [[i for i in inside if layer[i] == at] for at in range(count)], {}
+                        for i in inside:
+                            cells.setdefault((layer[i], zones[i]), []).append(i)
+                        ends = [tuple(sorted((layer[link["from"]], layer[link["to"]]))) for link in links]
+                        passing = [[k for k, (top, low) in enumerate(ends) if top <= at < low] for at in range(count - 1)]
+                        named = [[k for k in over if names[k] and ends[k][0] == at] for at, over in enumerate(passing)]
+                        joint = [26 + 4 * grouped + 7 * max(0, len(over) - 1) ** .8 for over in passing]
+                        if data.get("direction") != "right":
+                            need = max(len([1 for (_, z) in cells if z == zone]) and max(len(v) for (_, z), v in cells.items() if z == zone) * (w + 24) + 8 for zone in lanes) * len(lanes) if grouped else max(map(len, tiers), default=0) * (w + 24) - 24
+                            if need <= width:
+                                title = max(len(fold(z, h5, max(h5 * 4, width / len(lanes) - 16))) for z in lanes) * line + 22 if grouped else 0
+                                alone = [heights[i] for i in range(len(nodes)) if i not in inside]
+                                per = max(1, int((width + 16) // (w + 16)))
+                                plans.append(title + sum(max(heights[i] for i in row) for row in tiers) + sum(joint) + sum(max(len(names[k]) for k in some) * line + 20 for some in named if some)
+                                             + sum(max(alone[k:k + per]) + 16 for k in range(0, len(alone), per)) + 8 * bool(alone and inside) - 16 * bool(alone))
+                        if data.get("direction") != "down" and inside:
+                            need = w * count + sum(joint) + sum(min(max(char_width(t, h5) for k in some for t in names[k]), h5 * 7) + 22 for some in named if some) + (min(110, h5 * 7) + 12) * grouped
+                            if need <= width:
+                                piles = {z: max(sum(heights[i] + 16 for i in v) for (_, x), v in cells.items() if x == z) + 10 for z in lanes} if grouped else {"": max(sum(heights[i] + 16 for i in row) for row in tiers)}
+                                plans.append(sum(piles.values()) * 1.12 + 20 * any(names) + 14 * max((len(over) - len(tiers[at]) for at, over in enumerate(passing)), default=0) * (not grouped))
+        plans = plans or [sum(box(n, h4 * 5 + 20) + 30 for n in nodes)]
+        return math.ceil(min(plans) + notes) + 6, max(plans) * 1.4 + 40 + notes
 
     def frame_height(self, data, width):
         """枠の図に必要な高さと、広げてよい高さ。数は public/frames.js に合わせる。"""
@@ -1240,7 +1399,7 @@ class Page:
                     raise Refused(f"words[{i}].{key}: 「{card[key][:60]}」と、数値か桁の単位が違います。同じ数値にし、省かないでください")
                 self.watch(word[key])
                 card[key] = word[key].strip()
-        left = [str(i) for i, c in enumerate(cards, 1) if re.search(r"[ぁ-んァ-ヶ]", "".join(c.get(k, "") for k in keys))]
+        left = [str(i) for i, c in enumerate(cards, 1) if re.search(r"[ぁ-んァ-ヶ一-龠]", "".join(c.get(k, "") for k in keys))]
         if self.data["english"] and left and ("english", args["data_ref"]) not in self.tight:
             self.tight.add(("english", args["data_ref"]))
             raise Refused(f"words: {'、'.join(left)}番目が日本語のままです。words に英訳を書いてください。英語の表記がない固有名詞だけなら、そのままもう一度置いてください")
@@ -1324,6 +1483,207 @@ class Page:
                 raise Refused(f"current: 「{given[:40]}」がありません。{'、'.join(heads)} から選んでください")
         answer = self.add_part("flow", args, {"shape": shape, "title": args["title"], "source": self.quoted(args.get("source", ""), "source"), "steps": steps, **options})
         self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] in [rule.get(k) for k in ("current", "start", "goal", "center")]}
+        return answer
+
+    # 関係図
+    def relation_refs(self):
+        """要素の入力と、つながりの入力。"""
+        links = self.data["tools"]["put_relation"].get("links")
+        return (next((r for r, f in self.form.items() if self.mapped("put_relation", f) is not None), None),
+                next((r for r, f in self.form.items() if links and f["layer"] == "content" and f["key"] == links), None))
+
+    def relation_tool(self):
+        lim, rule = self.limits, self.data["tools"]["put_relation"]
+        form, (ref, tied), maps = rule["form"], self.relation_refs(), next(iter(rule["from"].values()))
+        style = {**BOX, "title": text_arg(lim["title"], "図の上の見出し。要らなければ空"), "source": text_arg(lim["source"], "出典。入力にあるときだけ")}
+        needs = []
+        if form in ("tree", "graph", "lanes") and not self.group_value("direction"):
+            style["direction"] = {"type": "string", "enum": ["down", "right"], "description": "上から下か、左から右。指示がなければ省く"}
+        for key, text in (("center", "中心（木では、いちばん上）に置く短い言葉。入力の言葉を使う"), ("overlap", "円の重なりに書く、共通することの短い言葉。入力になければ省く")):
+            if key in rule and (self.data["english"] or not self.content_value(rule[key])):
+                style[key] = text_arg(lim["head"], text)
+                needs += [key] if key == "center" and not self.content_value(rule[key]) else []
+        name = text_arg(lim["head"])
+        words = {"head": name, "body": text_arg(lim["body"], "短い説明")}
+        node, own = {"name": name, "body": words["body"]}, {}
+        if "parent" in maps:
+            node["parent"] = text_arg(lim["head"], "親の要素の名前。いちばん上なら省く")
+        if "group" in maps:
+            words["group"] = node["group"] = text_arg(lim["head"], "担当。入力にあるときだけ" if form == "lanes" else "まとめる区画の名前。入力にあるときだけ")
+        if "answers" in rule:
+            del node["body"]
+            node.update({"question": text_arg(lim["body"], "条件。はい、いいえで答えられる文"), "yes": text_arg(lim["head"], "はいの先の名前"), "no": text_arg(lim["head"], "いいえの先の名前")})
+        if "image" in maps and self.data["assets"] and not ref:
+            node["asset"] = {"type": "integer", "enum": list(range(1, len(self.data["assets"]) + 1)), "description": "載せる画像の番号"}
+        if ref or tied:
+            own["data_ref"] = {"type": "string", "enum": [ref or tied]}
+            own.update(self.words_arg(words, lim["nodes"]))
+        if not ref and not tied:
+            own["nodes"] = {"type": "array", "minItems": 1, "maxItems": lim["nodes"], "items": obj(node, tuple(node.keys() - {"name"}))}
+        if "links" in rule and not tied:
+            own["links"] = {"type": "array", "maxItems": lim["links"], "description": "つながり。要素の名前で指す。" + ("省くと、段の順につなぐ" if rule.get("chain") else "入力にあるものだけ"),
+                            "items": obj({"from": name, "to": name, "label": text_arg(lim["label"], "線の短い名前")}, ("label",))}
+        elif tied and self.rewrites:
+            own["link_words"] = {"type": "array", "maxItems": lim["links"], "description": "線の名前の言い換えか英訳。number は1から数えた番号", "items": obj({"number": {"type": "integer"}, "label": text_arg(lim["label"])})}
+        return "put_relation", "要素とつながりの図を1つ置く。箱の場所、線、矢印はアプリが計算する。" + ("要素とつながりは data_ref の入力から、アプリがそのまま写す。" if ref or tied else "入力にない要素とつながりを足さない。"), obj(
+            {**style, **own}, tuple({**style, **own}.keys() - {*BOX, "title", "data_ref", "nodes", *needs}))
+
+    def put_relation(self, args):
+        rule, (ref, tied), maps = self.data["tools"]["put_relation"], self.relation_refs(), next(iter(self.data["tools"]["put_relation"]["from"].values()))
+        form, answers = rule["form"], rule.get("answers", {})
+        text = lambda row, key: (row.get(key) or "").strip() if isinstance(row.get(key) or "", str) else ""
+        # 1. 要素
+        if ref:
+            rows = []
+            for row in self.form[ref]["rows"]:
+                body = [text(row, c) for c in maps["body"]] + ([f"{'Owner' if self.data['english'] else '担当'}: {text(row, maps['owner'])}"] if "owner" in maps and text(row, maps["owner"]) else [])
+                rows.append({"head": text(row, maps["head"]), "body": "\n".join(filter(None, body)), "parent": text(row, maps.get("parent")), "group": text(row, maps.get("group")),
+                             "asset": row[maps["image"]]["asset"] if isinstance(row.get(maps.get("image")), dict) else None, **{k: text(row, c) for k, c in answers.items()}})
+        else:
+            rows = [{"head": n["name"].strip(), "body": n.get("question" if answers else "body", "").strip(), "parent": n.get("parent", "").strip(), "group": n.get("group", "").strip(), "asset": n.get("asset"),
+                     **{k: n.get(k, "").strip() for k in answers}} for n in args.get("nodes", [])]
+            if not all(r["head"] for r in rows):
+                raise Refused("nodes: 名前（name）のない要素があります")
+            self.watch(*(r[k] for r in rows for k in ("head", "body")))
+        blank, rows = [r for r in rows if not r["head"] and not r["body"]], [r for r in rows if r["head"] or r["body"]]
+        known = {}
+        for i, r in enumerate(rows):
+            r["key"] = squeeze(r["head"])
+            if r["key"] and r["key"] in known:
+                self.note_missing(f"「{r['head'][:40]}」という名前", "同じ名前の要素が2つ以上あるため", "つながりは、先にある要素につなぎました")
+            known.setdefault(r["key"] or f"#{i}", i)
+
+        def find(name, where):
+            """名前の指す要素。フォームにしかない名前は、利用者が書いたものなので要素に足す。"""
+            if squeeze(name) not in known:
+                if where:
+                    raise Refused(f"{where}: 「{name[:40]}」という要素がありません。nodes の name をそのまま書いてください")
+                known[squeeze(name)] = len(rows)
+                rows.append({"head": name, "body": "", "parent": "", "group": "", "asset": None, "key": squeeze(name), "added": True})
+            return known[squeeze(name)]
+        # 2. つながり
+        links, told = [], set()
+
+        def tie(a, b, label):
+            if a == b:
+                self.note_missing(f"「{rows[a]['head'][:40]}」から自分へのつながり", "元と先が同じため", "線を引いていません")
+            elif (a, b, label) not in told:
+                told.add((a, b, label))
+                links.append({"from": a, "to": b, **({"label": label} if label else {})})
+        given = list(rows)
+        for i, r in enumerate(given):
+            for key, label in zip(("yes", "no"), ("Yes", "No") if self.data["english"] else ("はい", "いいえ")):
+                if r.get(key):
+                    tie(i, find(r[key], ""), label)
+            if r["parent"] and "links" in rule:  # つながりの図では、親からの線にする
+                tie(find(r["parent"], "" if ref else f"nodes[{i}].parent"), i, "")
+        if tied:
+            named = {w["number"]: w["label"].strip() for w in args.get("link_words", [])}
+            for i, row in enumerate(self.form[tied]["rows"], 1):
+                a, b, label = text(row, "from"), text(row, "to"), text(row, "label")
+                if named.get(i) and label:
+                    if not (same_numbers if self.data["english"] else keeps_numbers)(label, named[i]):
+                        raise Refused(f"link_words: {i}番目の数値が「{label[:40]}」と違います")
+                    label = named[i]
+                if a and b:
+                    tie(find(a, ""), find(b, ""), label)
+                else:
+                    self.note_missing(f"{i}番目のつながり", "元か先が空のため", "線を引いていません")
+            left = [str(i) for i, row in enumerate(self.form[tied]["rows"], 1) if i not in named and re.search(r"[ぁ-んァ-ヶ一-龠]", text(row, "label"))]
+            if self.data["english"] and left and ("english", tied) not in self.tight:
+                self.tight.add(("english", tied))
+                raise Refused(f"link_words: {'、'.join(left)}番目の線の名前が日本語のままです。英訳を書いてください")
+            self.used.add(tied)
+        for i, link in enumerate(args.get("links", [])):
+            self.watch(link.get("label", ""))
+            tie(find(link["from"], f"links[{i}].from"), find(link["to"], f"links[{i}].to"), link.get("label", "").strip())
+        if rule.get("chain") and not links:
+            links = [{"from": i, "to": i + 1} for i in range(len(rows) - 1)]
+        # 3. 親。輪になったつながりは、そこで切る。
+        parents = {}
+        if "parent" in maps and "links" not in rule:
+            for i, r in enumerate(given):
+                if r["parent"]:
+                    parents[i] = find(r["parent"], "" if ref else f"nodes[{i}].parent")
+            for i in list(parents):
+                seen, at = {i}, parents.get(i)
+                while at is not None and at not in seen:
+                    seen.add(at)
+                    at = parents.get(at)
+                if at == i:
+                    del parents[i]
+                    self.note_missing(f"「{rows[i]['head'][:40]}」の親", "親のつながりが輪になっているため", "いちばん上に置きました")
+        if not rows:
+            raise Refused("要素が1つもありません。report_missing で知らせてください")
+        if len(rows) > self.limits["nodes"] or len(links) > self.limits["links"]:
+            raise Refused(f"要素は{self.limits['nodes']}個、つながりは{self.limits['links']}本までです（今は{len(rows)}個と{len(links)}本）。report_missing で、ページを分けるよう知らせてください")
+        if "group" in maps and form == "graph":
+            # 区画の名前が要素にもあれば、上の区画をたどって「親 / 子」と書く。線のない区画の行は、箱にしない。
+            held = {squeeze(r["group"]) for r in rows if r["group"]}
+            ends = {k for link in links for k in (link["from"], link["to"])}
+            drop = [i for i, r in enumerate(rows) if r["key"] in held and i not in ends]
+
+            def path(r, depth=0):
+                up = rows[known[squeeze(r["group"])]] if squeeze(r["group"]) in known else None
+                return " / ".join(filter(None, [path(up, depth + 1) if up and depth < 4 else "", r["group"]]))
+            zones = [path(r) for r in rows]
+            for r, zone in zip(rows, zones):
+                r["zone"] = zone[-self.limits["head"]:]
+            for i, r in enumerate(rows):
+                if r["key"] in held and i in ends:
+                    r["zone"] = " / ".join(filter(None, [r["zone"], r["head"]]))[:self.limits["head"]]
+            keep = [i for i in range(len(rows)) if i not in drop]
+            if keep:
+                for i in drop:
+                    if rows[i]["body"]:
+                        self.note_missing(f"「{rows[i]['head'][:40]}」の説明", "区画の名前として使ったため", "説明は載せていません")
+                new = {old: n for n, old in enumerate(keep)}
+                rows, links = [rows[i] for i in keep], [{**k, "from": new[k["from"]], "to": new[k["to"]]} for k in links]
+            for r in rows:
+                r["group"] = r["zone"]
+        # 4. 言い換えと画像
+        if ref or tied:
+            plain_rows = [{k: r[k] for k in ("head", "body", "group") if r[k]} for r in rows]
+            worded = self.worded(plain_rows, {**args, "data_ref": ref or tied}, ("head", "body", "group"))
+        else:
+            worded = [{k: r[k] for k in ("head", "body", "group") if r[k]} for r in rows]
+        nodes = []
+        for i, (r, w) in enumerate(zip(rows, worded)):
+            node = {**w, **({"parent": parents[i]} if i in parents else {}), **({"ask": True} if answers and (r.get("yes") or r.get("no")) else {})}
+            if form not in ("graph", "lanes"):
+                node.pop("group", None)
+            if r["asset"]:
+                if r["asset"] in self.placed:
+                    raise Refused(f"画像 {r['asset']} はもう置いてあります")
+                node["image"] = r["asset"]
+            nodes.append(node)
+        if answers:
+            lacks = [r["head"] or r["body"] for r in given if r["body"] and not (r.get("yes") and r.get("no"))]
+            if lacks:
+                self.note_missing("、".join(lacks)[:120] + " の分かれた先", "「はい」か「いいえ」の先が入力にないため", "ある線だけを引きました")
+        options = {}
+        direction = {"上から下": "down", "左から右": "right"}.get(self.group_value("direction")) or args.get("direction") or rule.get("direction")
+        if direction and form in ("tree", "graph", "lanes"):
+            options["direction"] = direction
+        for key in ("center", "overlap"):
+            if key in rule:
+                value = self.own_text(rule[key], args, key)[:self.limits["head"]]
+                options.update({key: value} if value else {})
+        if form == "venn" and not 2 <= len(nodes) <= 3:
+            if len(nodes) < 2:
+                raise Refused("円が1つだけでは、重なりを示せません。report_missing で知らせてください")
+            self.note_missing("ベン図", f"円が{len(nodes)}個あり、重なりを正しく描けるのは3個までのため", "中心と周りの図にしました")
+            form = "hub"
+            options = {"center": options.get("overlap") or ("In common" if self.data["english"] else "共通すること")}
+        if form in ("graph", "lanes", "network"):
+            options["links"] = links
+            if self.group_value("showLabels") == "いいえ":
+                options["showLabels"] = False
+        if form in ("mind", "hub") and not options.get("center"):
+            raise Refused("center: 中心の言葉を、入力から選んで書いてください")
+        answer = self.add_part("relation", args, {"form": form, "title": args["title"], "source": self.quoted(args.get("source", ""), "source"), **options, "nodes": nodes})
+        self.placed |= {n["image"] for n in nodes if "image" in n}
+        self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] in (rule.get("center"), rule.get("overlap"))} | ({ref} if ref else set())
         return answer
 
     # 枠の図

@@ -69,7 +69,7 @@ class Planner:
             return self.finish()
         self.text(common.get("title", {}).get("value", "指示の表題"), "h1", bold=True)
         self.text(common.get("message", {}).get("value", ""), "h3")
-        parts = {ref: name for name in ("put_chart", "put_table", "put_cards", "put_flow", "put_timeline", "put_frame") for ref in self.refs(name)}
+        parts = {ref: name for name in ("put_chart", "put_table", "put_cards", "put_flow", "put_timeline", "put_frame", "put_relation") for ref in self.refs(name)}
         for key, field in content.items():
             if "asset" in field and self.kind != "proposal.before-after":
                 self.asset(field["asset"], 300)
@@ -78,9 +78,9 @@ class Planner:
                 self.part(parts[field["ref"]], field["ref"], "")
                 shown = json.dumps(content if self.kind == "proposal.before-after" else field)  # 部品に載った画像は、別に置かない
                 self.left = [n for n in self.left if f'"asset": {n}' + "}" not in shown]
-            elif "value" in field and isinstance(field["value"], str) and field["value"] not in ("はい", "いいえ") and key not in ("recommended", "columns", "side", "mode", "top", "lineUnit", "current", "start", "goal", "xAxis", "yAxis", "sizeLabel", "maxValue", "binWidth", "totals", "threshold", "own", "value", "min", "max", "target") and not (key == "center" and self.kind in ("chart.donut", "flow.cycle")) and not self.bundled(key):
+            elif "value" in field and isinstance(field["value"], str) and field["value"] not in ("はい", "いいえ") and key not in ("recommended", "columns", "side", "mode", "top", "lineUnit", "current", "start", "goal", "xAxis", "yAxis", "sizeLabel", "maxValue", "binWidth", "totals", "threshold", "own", "center", "overlap", "result", "subject", "value", "min", "max", "target") and not (key == "center" and self.kind in ("chart.donut", "flow.cycle")) and not self.bundled(key):
                 self.text(field["value"] if len(field["value"]) > 12 else f"{field['label']}: {field['value']}", "h3" if len(field["value"]) < 40 else "h4")
-            elif key == "milestones":
+            elif key in ("milestones", "links"):
                 continue
             elif isinstance(field.get("value"), list) and isinstance(field["value"][0], dict):
                 self.text("\n".join("・" + "　".join(str(v) for v in row.values()) for row in field["value"]), "h3")
@@ -137,6 +137,13 @@ class Planner:
             self.put("put_table", 120, title="売上", columns=["分類", "4月（万円）", "5月（万円）"], rows=[["売上", "1200", "1600"]], sources=["n1"], **more)
         if "put_flow" in self.tools and not self.refs("put_flow"):
             self.put("put_flow", 40, title="", steps=[{"head": "4月の売上", "body": "1200万円"}, {"head": "5月の売上", "body": "1600万円"}, {"head": "見直し"}])
+        if "put_relation" in self.tools and not self.refs("put_relation"):
+            given = self.tools["put_relation"]["properties"]
+            node = given["nodes"]["items"]["properties"]
+            nodes = [{"name": "売上"}, {"name": "4月", **({"parent": "売上"} if "parent" in node and "links" not in given else {}), **({"body": "1200万円"} if "body" in node else {})}, {"name": "5月", **({"body": "1600万円"} if "body" in node else {})}]
+            if "question" in node:
+                nodes = [{"name": "売上", "question": "1200万円より多いか", "yes": "5月", "no": "4月"}]
+            self.put("put_relation", 20, title="", nodes=nodes, **({"links": [{"from": "4月", "to": "5月", "label": "次の月"}]} if "links" in given and "question" not in node else {}), **({"center": "売上"} if "center" in given else {}))
         if "put_frame" in self.tools and not self.refs("put_frame"):
             given = self.tools["put_frame"]["properties"]
             own = {"points": [{"name": "4月", "x": 1200, "y": 4}, {"name": "5月", "x": 1600, "y": 5}]} if "points" in given else {"cells": [{"cell": c, "body": f"{i % 2 + 4}月の売上"} for i, c in enumerate(given["cells"]["items"]["properties"]["cell"]["enum"])]}
