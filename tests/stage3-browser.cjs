@@ -58,8 +58,8 @@ run('stage 3: charts, flows and timelines are generated, adopted, edited by hand
  const held=(await saved()).pages[0].blocks.filter(b=>!b.note);
  await tab.click('#generateRange');await notice('修正案ができました');
  const edited=(await saved()).pages[0].candidate,told=await tab.locator('#findings').innerText();
- const tables=edited.blocks.filter(b=>b.part);assert.deepEqual(tables[0].data.rows,[['別の名前','32000'],['照明','8,000'],['塗装','5000']]);assert.deepEqual(tables[1],held[1]);
- for(const w of ['図や表の変わった中身','「30,000」→「32000」','行を追加','食い違いがあります',named,'折れ線に変える'])assert.ok(told.includes(w),w+told);
+ const tables=edited.blocks.filter(b=>b.part);assert.deepEqual(tables[0].data.rows,[['別の名前','32,000'],['照明','8,000'],['塗装','5,000']]);assert.deepEqual(tables[1],held[1]);
+ for(const w of ['図や表の変わった中身','「30,000」→「32,000」','行を追加','食い違いがあります',named,'折れ線に変える'])assert.ok(told.includes(w),w+told);
  assert.match(await tab.locator('#panes').innerText(),/30,000[\s\S]*32,?000/);
  if(shots)await tab.screenshot({path:path.join(shots,'range-compare.png')});
  await tab.click('#adopt');await notice('採用しました');const changed=await pdf('range.pdf');assert.match(changed.text,/45,?000/);assert.match(changed.text,/38,?000/);assert.equal(await cut(),0);

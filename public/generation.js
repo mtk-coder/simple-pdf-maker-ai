@@ -97,7 +97,9 @@
     const set=e=>{
       const [row,...rest]=e.key.split('.'),section=list().find(s=>s.key===rowOf(row)),field=section?.fields.find(f=>f.key===rest.join('.'));if(!field)throw new Error('その欄がないため');
       const made=/^new(\d+)$/.exec(row);
-      const before=field.get(data),value=e.value.slice(0,field.max),where=`${name} ${section.label(data)} / ${field.label}`;if(before===value){if(made)given[made[1]-1].add(field.key);return}
+      // 同じ欄のほかの値に桁区切りがあれば、書き方をそろえる。
+      const peers=list().flatMap(s=>s.fields.filter(f=>f.key===field.key).map(f=>f.get(data))),commas=peers.some(v=>/^[+-]?\d{1,3}(,\d{3})+/.test(v.trim()));
+      const before=field.get(data),value=(commas?e.value.trim().replace(/^([+-]?)(\d{4,})(?=(\.\d+)?$)/,(m,sign,n)=>sign+n.replace(/\B(?=(\d{3})+$)/g,',')):e.value).slice(0,field.max),where=`${name} ${section.label(data)} / ${field.label}`;if(before===value){if(made)given[made[1]-1].add(field.key);return}
       attempt(d=>field.set(d,value));const now=list().find(s=>s.key===rowOf(row)).fields.find(f=>f.key===field.key).get(data);
       if(made)given[made[1]-1].add(field.key);
       if(now!==before)changed.push({text:`${where}: ${quote(before)}→${quote(now)}`,label:`${name} ${field.label}`,before:made?'':before,now,...(made?{made:Number(made[1])}:{})});
@@ -106,13 +108,14 @@
     // 開始と終了のように、片方だけでは決まりに合わないものがあるので、残りをもう一度試す。
     let left=edits.filter(e=>e.op==='set');for(let pass=0;left.length&&pass<3;pass++){const failed=[];for(const e of left)try{set(e)}catch(error){failed.push([e,error.message])}if(pass===2)rejected.push(...failed);left=failed.map(([e])=>e)}
     // 足した行で中身が決まらなかったものは、仮の名前や前の行の日付が紙面に出ないように外す。
-    const needs={chart:['name'],flow:['head'],timeline:['date','head',...(data.items?.some(s=>s.end)?['end']:[]),...(data.items?.some(s=>s.lane)?['lane']:[])]}[b.part]??[];
+    const needs={chart:['name'],flow:['head'],timeline:['date','head',...(data.items?.some(s=>s.end)?['end']:[]),...(data.form==='lanes'?['lane']:[])]}[b.part]??[];
     fresh.forEach((at,i)=>{
-      if(given[i].size&&needs.every(k=>given[i].has(k))){if(b.part==='cards'&&!given[i].has('head'))attempt(d=>{delete d.cards[at].head});return}
+      if(given[i].size&&needs.every(k=>given[i].has(k))){const drop=b.part==='cards'?'head':b.part==='timeline'?'lane':null;if(drop&&!given[i].has(drop))attempt(d=>{delete (d.cards??d.items)[at][drop]});return}
+      const lacks=P.editable({part:b.part,data}).sections.find(s=>s.key==='r'+at).fields.filter(f=>needs.includes(f.key)&&!given[i].has(f.key)).map(f=>f.label).join('、');
       attempt(d=>P.editable({part:b.part,data}).sections.find(s=>s.key==='r'+at).remove.run(d));changed.splice(changed.findIndex(c=>c.add&&c.at===i),1);
       for(let k=changed.length-1;k>=0;k--)if(changed[k].made===i+1)changed.splice(k,1);
       fresh.forEach((n,k)=>{if(n>at)fresh[k]--});for(const k of Object.keys(origin))if(origin[k]>at)origin[k]--;
-      rejected.push([{key:'行の追加'},'足す行の中身が指示から決まらないため']);
+      rejected.push([{key:'行の追加'},`足す行の${lacks||'中身'}が指示から決まらないため`]);
     });
     const gone=[...new Set(edits.filter(e=>e.op==='remove').map(e=>e.key))].map(key=>[key,rowOf(key)]).sort((x,y)=>Number(y[1]?.slice(1))-Number(x[1]?.slice(1)));
     for(const [key,row] of gone)try{

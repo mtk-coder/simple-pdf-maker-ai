@@ -39,6 +39,11 @@ test('中身が決まらない行は足さず、使えない変更は理由を�
   const line=()=>({form:'bars',items:[{date:'2027-04-01',end:'2027-04-10',head:'設計'},{date:'2027-04-11',end:'2027-04-20',head:'施工'}]});
   const c=propose(live(part('timeline',line())),[edit('','','add'),edit('new1.head','検査'),edit('r0.date','いつか'),edit('r9.head','x'),edit('r1','','remove')]);
   assert.deepEqual(data(c).items,[line().items[0]]);assert.equal(c.missing.length,3);assert.ok(c.changed.every(t=>!t.includes('検査')&&!t.includes('行を追加')));
+  assert.ok(c.missing.some(m=>m.reason.includes('開始、終了')),JSON.stringify(c.missing));
+  // 担当や分野の指定がない行に、前の行の値を写さない。
+  const owned=line();owned.items.forEach(s=>s.lane='店長');
+  const more=propose(live(part('timeline',owned)),[edit('','','add'),edit('new1.head','検査'),edit('new1.date','2027-04-21'),edit('new1.end','2027-04-21')]);
+  assert.deepEqual(data(more).items[2],{date:'2027-04-21',end:'2027-04-21',head:'検査'});assert.ok(!more.missing);
   // 開始を今の終了より後にしても、終了も一緒に直っていれば当てる。
   const both=propose(live(part('timeline',line())),[edit('r0.date','2027-05-01'),edit('r0.end','2027-05-09')]);
   assert.deepEqual([data(both).items[0].date,data(both).items[0].end,both.missing],['2027-05-01','2027-05-09',undefined]);
