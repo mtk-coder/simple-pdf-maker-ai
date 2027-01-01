@@ -421,7 +421,7 @@
       "sketch": [["M6 4H46V40H6ZM26 4V18M6 24H20M30 24H46M34 24V40", 1], [54, 5, 4, 4, 1], [61, 5, 13, 4, 2], [54, 17, 4, 4, 1], [61, 17, 13, 4, 2], [54, 29, 4, 4, 1], [61, 29, 13, 4, 2]], "fields": [
       {"key": "image", "label": "図面の画像", "type": "image", "required": true},
       {"use": "points", "label": "場所の説明"}]},
-    {"id": "visual.infographic", "group": "visual", "label": "インフォグラフィック", "aliases": ["インフォグラフィック", "数字", "図"], "description": "数字、グラフ、短い文の組み合わせ", "numbers": "required", "assets": "optional", "ready": true, "guide": "伝えたいことを1つに絞り、上から下へ読める流れで、数字、グラフ、短い文を組み合わせる。入力にある大事な数値を1つだけ大きな文字で見せ、その下にグラフ、要点の順に置く。要点は入力の順に番号を付ける。画像があれば、話に合う場所に1つ添える。数値の意味や良し悪しを作らない。", "tools": {"put_chart": {"kind": ["bar", "donut", "line"]}, "put_cards": {"from": {"points": {"head": "head", "body": ["body"]}}, "numbered": true}, "put_asset": {}},
+    {"id": "visual.infographic", "group": "visual", "label": "インフォグラフィック", "aliases": ["インフォグラフィック", "数字", "図"], "description": "数字、グラフ、短い文の組み合わせ", "numbers": "required", "assets": "optional", "ready": true, "guide": "伝えたいことを1つに絞り、上から下へ読める流れで、数字、グラフ、短い文を組み合わせる。入力にある大事な数値を1つだけ大きな文字で見せ、その下にグラフ、要点の順に置く。要点の番号はカードにアプリが付けるので、番号を文章や図形で書き足さない。画像があれば、話に合う場所に1つ添える。数値の意味や良し悪しを作らない。", "tools": {"put_chart": {"kind": ["bar", "donut", "line"]}, "put_cards": {"from": {"points": {"head": "head", "body": ["body"]}}, "numbered": true}, "put_asset": {}},
       "sketch": [[6, 4, 30, 12, 1], [6, 20, 6, 20, 2], [15, 26, 6, 14, 2], [24, 14, 6, 26, 1], [42, 5, 5, 5, 1], [50, 5, 24, 5, 2], [42, 19, 5, 5, 1], [50, 19, 24, 5, 2], [42, 33, 5, 5, 1], [50, 33, 24, 5, 2]], "fields": [
       {"use": "data", "label": "数値", "required": true},
       {"use": "points", "label": "伝える順の要点"}]},

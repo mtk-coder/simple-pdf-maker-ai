@@ -64,8 +64,10 @@
         if(room)texts.push({x:a.x+4,y:a.y+line/2,text:a.name,size:small,bold:true,anchor:'start',group:a.index});else if(grouped)unnamed.push(a);
         for(const c of squarify(items.filter(i=>i.group===a.group),a.x,a.y+room,a.w,a.h-room)){
           const cell={...c,series,x:c.x+1,y:c.y+1,w:Math.max(.5,c.w-2),h:Math.max(.5,c.h-2)},inner=cell.w-12;cells.push(cell);
-          const rest=data.emphasis.length>0&&!data.emphasis.includes(c.index),on=rest?-1:series;
+          const marked=data.emphasis.includes(c.index),rest=!grouped&&data.emphasis.length>0&&!marked,on=rest?-1:series;
           shapes.push({kind:'bar',series,category:c.index,value:c.value,flat:true,x:cell.x,y:cell.y,w:cell.w,h:cell.h,...(rest?{tone:'rest'}:{})});
+          // 分類の色があるときは、色を消さずに太い枠で強調する。
+          if(grouped&&marked)shapes.push({kind:'mark',category:c.index,d:`M${z(cell.x+1.5)} ${z(cell.y+1.5)}H${z(cell.x+cell.w-1.5)}V${z(cell.y+cell.h-1.5)}H${z(cell.x+1.5)}Z`});
           const figures=data.showValues?[`${f(c.value)}（${percent(c.value)}）`,f(c.value)].map(s=>data.lang==='en'?s.replace('（',' (').replace('）',')'):s):[],shown=figures.find(s=>textWidth(s,small)<=inner);let fit=null;
           for(const [s,tall] of [[size,big],[small,line]]){const rows=wrap(c.name,s,Math.max(s,inner));if(s===size&&rows.length>wrap(c.name,small,Math.max(small,inner)).length)continue;const need=rows.length*tall+(shown?line:0)+8;if(rows.every(r=>textWidth(r,s)<=inner)&&rows.length<=3&&need<=cell.h&&(shown||!data.showValues)){fit={rows,s,tall};break}}
           if(!fit){lost.push(`${c.name} ${f(c.value)}`);continue}
@@ -110,7 +112,7 @@
         const ys=placed[i],end=r.length-1,tall=links[i].value*unit,bend=(k,y,z1)=>{const a=r[k].x+THICK,b=r[k+1].x,m=z((a+b)/2);return z1?`C${m} ${z(ys[k+1]+y)} ${m} ${z(ys[k]+y)} ${z(a)} ${z(ys[k]+y)}`:`C${m} ${z(ys[k])} ${m} ${z(ys[k+1])} ${z(b)} ${z(ys[k+1])}`};ys[0]=from.get(i);ys[end]=to.get(i);
         let d=`M${z(r[0].x+THICK)} ${z(ys[0])}`;for(let k=0;k<end;k++)d+=(k?`H${z(r[k].x+THICK)}`:'')+bend(k);
         d+=`V${z(ys[end]+tall)}`;for(let k=end-1;k>=0;k--)d+=bend(k,tall,true)+(k?`H${z(r[k].x)}`:'');d+='Z';
-        shapes.push({kind:'area',series:0,opacity:.3,d,link:i,tall,...(marked&&!links[i].rows.some(n=>data.emphasis.includes(n))?{tone:'rest'}:{})});
+        const strong=links[i].rows.some(n=>data.emphasis.includes(n));shapes.push({kind:'area',series:0,opacity:marked&&strong?.65:.3,d,link:i,tall,...(marked&&!strong?{tone:'rest'}:{})});
       });
       for(const [k,c] of columns.entries())for(const i of c)if(i.node){
         shapes.push({kind:'bar',series:0,flat:true,value:i.value,node:i.node.index,x:i.x,y:i.y,w:THICK,h:Math.max(1,i.h)});

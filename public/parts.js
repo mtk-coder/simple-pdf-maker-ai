@@ -530,7 +530,7 @@
       else if(s.kind==='leader')out.append(svg('path',{class:'leader',d:s.d,fill:'none',stroke:colors.muted,'stroke-opacity':.8}));
       else if(s.kind==='rule'||s.kind==='mark')out.append(svg('path',{class:s.kind,d:s.d,fill:'none',stroke:colors.text,'stroke-width':s.kind==='mark'?3:1.25,...(s.kind==='rule'?{'stroke-dasharray':'5 4'}:{})}));
       else if(s.kind==='arc')out.append(svg('path',{class:'arc',d:s.d,fill:color,...(s.tone?{}:edge(color))}));
-      else if(s.kind==='bar')out.append(svg('path',{class:'bar','data-series':s.series,d:barPath({...s,...(data.stack||s.flat?{flat:true}:{})},horizontal&&Boolean(data.stack)),fill:color,...edge(color)}));
+      else if(s.kind==='bar')out.append(svg('path',{class:'bar','data-series':s.series,d:barPath({...s,...(data.stack||s.flat?{flat:true}:{})},horizontal&&Boolean(data.stack)),fill:color,...(data.kind==='treemap'&&s.tone?{}:edge(color))}));
       else if(s.kind==='box')out.append(svg('rect',{class:'quartiles',x:z(s.x),y:z(s.y),width:z(s.w),height:z(s.h),fill:T.mix(colors.bg,colors.accent,.35),stroke:colors.text,'stroke-width':1}));
       else if(s.kind==='slice')out.append(svg('path',{class:'slice',d:s.d,fill:color,...(s.gap?{stroke:colors.bg,'stroke-width':2}:edge(color))}));
       else if(s.kind==='area')out.append(svg('path',{class:'area',d:s.d,fill:color,'fill-opacity':s.opacity,...(s.gap?{stroke:colors.bg,'stroke-width':1.5}:{})}));

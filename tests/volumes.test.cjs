@@ -43,6 +43,7 @@ test('ツリーマップの面積は、分類の名前の行を除いて、値�
   // 小さくて書けない名前は、値と一緒に下へ書く。
   const tiny=layout(tree([['大きい',1000],['とても小さい項目',2],['もっと小さい項目',1]]));assert.deepEqual(tiny.lost,['とても小さい項目 2','もっと小さい項目 1']);assert.match(tiny.texts.map(t=>t.text).join(''),/小さくて名前が入らない項目: とても小さい項目 2、もっと小さい項目 1/);
   const marked=layout(tree(items.slice(0,3).map(i=>i.slice(0,2)),{emphasis:[1]}));assert.deepEqual(marked.shapes.filter(s=>s.tone==='rest').map(s=>s.category).sort(),[0,2]);
+  const kept=layout(tree(items.slice(0,3),{emphasis:[1]}));assert.ok(!kept.shapes.some(s=>s.tone==='rest'));assert.deepEqual(kept.shapes.filter(s=>s.kind==='mark').map(s=>s.category),[1]);
 });
 test('サンキー図の帯と要素の太さは量に比例し、段を飛ばす流れは要素の上を通らない',()=>{
   const l=layout(flows([['検索','画面',320],['地図','画面',180],['地図','電話',60],['画面','来店',430],['画面','取り消し',70],['電話','来店',50],['通りがかり','来店',110],['通りがかり','来店',10]]));clean(l,888,'流れ');
