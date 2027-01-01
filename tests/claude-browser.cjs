@@ -49,7 +49,7 @@ run('Claude: choice, consent, console login, subscription refused, generation, c
  await tab.click('#generateRange');await notice('約0.05ドル');assert.equal(requests.at(-1).mode,'range');await tab.click('#discard');
 
  // 全ページは、ページ数と上限を示して確認する。
- await tab.click('#addPage');await note('2ページ目');
+ await tab.click('#addPage');await tab.click('.picker-auto');await note('2ページ目');
  const sent=requests.length;answer(false);await tab.click('#generateAll');await notice('生成しませんでした');assert.match(asked,/2ページ/);assert.match(asked,/1\.00ドル/);assert.equal(requests.length,sent);
  answer(true);await tab.click('#generateAll');await notice('2ページの修正案');await notice('ドル');await tab.click('#adoptAll');
 
@@ -62,7 +62,7 @@ run('Claude: choice, consent, console login, subscription refused, generation, c
 
  // 再読込しても選択が残る。別の画面で変わっていたら、生成せずに知らせる。
  await tab.reload();await tab.locator('#sentTo').filter({hasText:'Anthropic'}).waitFor();
- const other=await tab.context().browser().newPage();await other.goto(tab.url());await other.click('#tabSettings');await other.click('#setAi');
+ const other=run.waitOnLoad(await tab.context().browser().newPage());await other.goto(tab.url());await other.click('#tabSettings');await other.click('#setAi');
  await other.locator('input[value=codex]').click();await other.locator('.choices [role=status]').filter({hasText:'Codexを使います'}).waitFor();await other.close();
  const runs=count('-p');await tab.click('#generate');await notice('別の画面でCodexに変わっていました');assert.equal(count('-p'),runs);
  await tab.locator('#sentTo').filter({hasText:'OpenAI'}).waitFor();assert.ok(await pick('codex').isChecked());

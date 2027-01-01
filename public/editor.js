@@ -41,7 +41,7 @@
  function rescueLink(text,json){
   const link=make('a');link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));link.download='recovery.json';link.textContent=text;return link;
  }
- let endPause=()=>{};
+ let endPause=()=>{},untouched=false;
  function pauseFor(json){
   restoreFailed=true;store.pause();showSave({state:'paused'});
   const link=rescueLink('復元できなかった資料を退避',json),resume=make('button');
@@ -78,7 +78,7 @@
   else if(model){doc=model;if(!error){store.continueFrom(next.key);store.changed()}}
   else if(saved){doc=saved;if(next)others.push(next);showSave({state:'saved'})}
   else if(next){store.consume(next.key);pauseFor(next.json)}
-  else if(!error)showSave({state:'empty'});
+  else if(!error){showSave({state:'empty'});untouched=!others.length}
   offerOthers(others);
   const view=store.view();
   if(view&&typeof view==='object'){
@@ -143,7 +143,7 @@
   }else if(b.type==='image'){
    const img=make('img');img.src=b.src;img.alt='';img.draggable=false;if(b.fit)img.style.objectFit=b.fit;el.append(img)
   }else if(b.type==='ink')el.append(svgLine(b));
-  else if(b.type==='part')el.append(P.element(b,design,images));
+  else if(b.type==='part'){if(b.colors?.fill)el.style.background=b.colors.fill;el.append(P.element(b,design,images))}
   return el;
  }
  // プレビュー、印刷、AIへ渡す画像で、同じ書体と行間を使う。
@@ -158,8 +158,8 @@
   return (D.frame(doc,p)?.items??[]).map(i=>{
    const el=make('div','frame-item');geom(el,i);
    if(i.kind==='logo'){const img=make('img');img.src=doc.assets?.[i.id]??'';img.alt='';img.draggable=false;el.append(img);return el}
-   const cx=i.x+i.w/2,cy=i.y+i.h/2,under=blocks.filter(b=>!b.note&&M.hex(b.fill,'')&&b.x<=cx&&b.x+b.w>=cx&&b.y<=cy&&b.y+b.h>=cy).at(-1);
-   Object.assign(el.style,{fontSize:px(i.size),lineHeight:px(i.h),textAlign:i.align,color:H.pick([colors.muted,colors.text,'#ffffff','#1b2634'],[under?.fill??background])});
+   const cx=i.x+i.w/2,cy=i.y+i.h/2,under=blocks.filter(b=>D.faceOf(b)&&b.x<=cx&&b.x+b.w>=cx&&b.y<=cy&&b.y+b.h>=cy).at(-1);
+   Object.assign(el.style,{fontSize:px(i.size),lineHeight:px(i.h),textAlign:i.align,color:H.pick([colors.muted,colors.text,'#ffffff','#1b2634'],[under?D.faceOf(under):background])});
    el.textContent=i.text;return el;
   });
  }
@@ -190,13 +190,14 @@
   const box=$('findings'),join=(...parts)=>parts.filter(Boolean).join(' — ');
   const groups=c?[['図や表の変わった中身',c.changed],['足りない情報',c.missing?.map(m=>join(m.what,m.reason,m.handling))],['食い違いがあります',c.conflicts?.map(m=>join(m.field,m.detail))],
    ['入力で確かめられない数値',c.unverified?.length?[`${c.unverified.join('、')}（文章の中の数値です。正しいか確かめてください）`]:null],
-   ['使われなかった入力',c.unused?.length?[c.unused.join('、')]:null]].filter(([,items])=>items?.length):[];
+   ['使われなかった入力',c.unused?.length?[c.unused.join('、')]:null],
+   ['選んだ色が、テーマの色に戻ったブロック',c.recolored?.length?[`${c.recolored.join('、')}（中身が変わったか、色の指示があるためです。採用した後、右パネルの「色」で選び直せます）`]:null]].filter(([,items])=>items?.length):[];
   box.hidden=!groups.length;
   box.replaceChildren(...groups.flatMap(([title,items])=>{
    const head=make('strong'),list=make('ul');head.textContent=title;
    list.append(...items.map(text=>{const li=make('li');li.textContent=text;return li}));return [head,list];
   }));
-  if(groups.length){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、'+(page().slideType?'「内容を入力」か':'')+'ページ上の指示を直して、もう一度生成します。';box.append(tip)}
+  if(groups.some(([title])=>!title.startsWith('選んだ色'))){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、'+(page().slideType?'「内容を入力」か':'')+'ページ上の指示を直して、もう一度生成します。';box.append(tip)}
  }
  function renderStage(){
   renderCompare();stageLayout();
@@ -239,7 +240,8 @@
   for(const key of ['back','front','delete'])$(key).disabled=!b;
   if(!b){const hint=make('p');hint.textContent='ページ上か一覧で選ぶと、編集と削除ができます。削除はDeleteキーでもできます。';box.append(hint);return}
   const head=make('strong');head.textContent=b.note?'選んだ指示':'選んだブロック';box.append(head);
-  const set=(k,v)=>change(()=>{b[k]=v;D.detach(b,k)}),g=make('div','geom');box.append(g);
+  if(!b.note)colorEditor(b,box);
+  const set=(k,v)=>change(()=>{b[k]=v;if(k==='font')delete b.level}),g=make('div','geom');box.append(g);
   for(const [title,k,min,max] of [['横位置','x',-4800,4800],['縦位置','y',-4800,4800],['幅','w',8,4800],['高さ','h',8,4800]]){
    input(title,Math.round(b[k]),'number',v=>set(k,M.clamp(M.num(v,b[k]),min,max)),g,{min,max,step:1});
   }
@@ -248,12 +250,12 @@
    // 完成物の文字は5段階から選ぶ。指示の文字はPDFに出ないので、数値のままにする。
    if(b.note)input('文字サイズ',b.font,'number',v=>set('font',M.clamp(M.num(v,b.font),8,180)),box,{min:8,max:180});
    else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>b.level=v)},box,{options:[...(b.level?[]:[['',`元の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
-   input('文字色',b.color,'color',v=>set('color',v),box);input('太字',b.bold,'checkbox',v=>set('bold',v),box);
+   if(b.note)input('文字色',b.color,'color',v=>set('color',v),box);input('太字',b.bold,'checkbox',v=>set('bold',v),box);
   }
   if(b.type==='part')partEditor(b,box);
   if(P.inCard(page().blocks)(b)){const hint=make('p');hint.textContent='この画像は、カードの中に表示しています。';box.append(hint)}
   if(b.type==='shape')input('形',b.shape,'select',v=>set('shape',v),box,{options:[['rect','長方形'],['round','角丸'],['ellipse','楕円']]});
-  if(['shape','text'].includes(b.type)){
+  if(b.note&&['shape','text'].includes(b.type)){
    input('塗り',M.hex(b.fill,'#ffffff'),'color',v=>set('fill',v),box);
    if(b.type==='text')input('背景を透明にする',b.fill==='transparent','checkbox',v=>set('fill',v?'transparent':'#ffffff'),box);
   }
@@ -261,6 +263,24 @@
   if(b.type==='ink'){
    input('ペンの色',b.color,'color',v=>set('color',v),box);input('線の太さ',b.stroke,'number',v=>set('stroke',M.clamp(M.num(v,b.stroke),1,22)),box,{min:1,max:22});
   }
+ }
+ // 色の欄。項目は design.js の一覧から作る。色を選んでいないブロックは、テーマに従う。
+ function colorEditor(b,box){
+  const p=page(),design=D.of(doc,p),images=P.imagesOf(p.blocks),fields=b.type==='part'?P.colorFields(b,design,images):D.colorFields(b);if(!fields.length)return;
+  const group=make('fieldset','colors'),legend=make('legend'),theme=D.colorsOf(design),now=b.type==='part'?D.colorsFor(design,b):null,trouble=()=>D.colorTrouble(doc,p,P.visible(G.finished(p)),b);legend.textContent='色';group.append(legend);
+  const say=(text,cls='hint')=>{const el=make('p',cls);el.textContent=text;group.append(el)};
+  const pick=(key,value)=>{change(()=>D.setColor(b,key,value));notify(trouble(),true)};
+  for(const f of fields){
+   const value=now?b.colors?.[f.key]??(f.key==='fill'?'transparent':now[f.from]):b[f.key],clear=value==='transparent';
+   input(f.label,clear?theme.surface:value,'color',v=>pick(f.key,v),group);group.lastChild.className='color-row';group.lastChild.lastChild.dataset.color=f.key;
+   if(f.clear){input(`${f.label}なし（透明）`,clear,'checkbox',v=>pick(f.key,v?'transparent':theme.surface),group);group.lastChild.className='clear-row';group.lastChild.lastChild.dataset.clear=f.key}
+  }
+  const text=trouble();if(text)say(text,'color-trouble');
+  const own=D.hasOwnColors(b),loose=D.isLoose(b),linked=!own||b.type==='part'||Object.values(b.own).some(v=>D.tones.includes(v)),back=make('button','full');back.type='button';back.id='themeColors';
+  back.textContent=loose?'テーマの色に合わせる':linked?'テーマの色に戻す':'元の色に戻す';back.disabled=!own&&!(loose&&D.palette(design));
+  back.onclick=()=>{change(()=>loose?D.followTheme(b,P.visible(G.finished(p))):D.resetColors(b,design));notify();($('themeColors')?.disabled?$('inspector').querySelector('.colors input'):$('themeColors'))?.focus()};
+  say(own?'選んだ色は、テーマを変えても変わりません。AIが中身を作り直すと、テーマの色に戻ります。':loose?'元の資料の色のままです。テーマを変えても変わりません。':'テーマの色に合わせています。');
+  group.append(back);box.append(group);
  }
  // 部品の中身を直す欄。行ごとに開く。直すたびに検証し、不正なら元の値に戻す。
  const openRows=new Set();
@@ -374,7 +394,20 @@
  // 一覧で選ぶのは、直すか動かすため。移動の道具に戻す。
  field('layers',v=>{sel=v;setTool('move')});
  field('noteLayers',v=>{sel=v;$('showNotes').checked=true;setTool('move')});
- on('addPage',()=>change(()=>{doc.pages.splice(pi+1,0,M.freshPage(doc.pages.length+1));pi++;sel=null}));
+ // 新しく作るページは、先に種類を選ぶ。やめたときは作らない。作ることと種類の選択は、1回の履歴にする。
+ async function startPage(make,{used=[],declined=''}={}){
+  const from=document.activeElement,type=await PdfTypeDialogs.pick({used,isNew:true});
+  if(type===undefined){if(declined)notify(declined);from?.focus?.();return}
+  if(make||type)change(()=>{make?.();if(type)page().slideType=type;notify(type?`種類を「${T.label(type)}」にしました。種類と内容は、ページの上の「このページの種類」から変えられます。`:'')});
+  if(type)await fillForm(undefined,true);else from?.focus?.();
+ }
+ on('addPage',()=>startPage(()=>{doc.pages.splice(pi+1,0,M.freshPage(doc.pages.length+1));pi++;sel=null},{used:doc.pages.map(q=>q.slideType),declined:'ページは追加しませんでした。'}));
+ // このブラウザーで初めて開いたときだけ、最初のページの種類を聞く。やめても、ページは種類なしのまま使える。
+ const WELCOMED='simple-pdf-maker-welcomed';
+ function welcome(){
+  try{if(localStorage.getItem(WELCOMED))return;localStorage.setItem(WELCOMED,'1')}catch{return}
+  startPage(null);
+ }
  on('dupPage',()=>change(()=>{const p=M.copy(page());delete p.candidate;if(p.title.length+'（複製）'.length<=M.limits.title)p.title+='（複製）';for(const b of p.blocks)b.id=M.id();doc.pages.splice(pi+1,0,p);pi++;sel=null}));
  on('delPage',()=>{if(doc.pages.length>1)change(()=>{doc.pages.splice(pi,1);pi=Math.min(pi,doc.pages.length-1);sel=null})});
  function shiftPage(dir){const to=pi+dir;if(to<0||to>=doc.pages.length)return;change(()=>{const [p]=doc.pages.splice(pi,1);doc.pages.splice(to,0,p);pi=to})}
@@ -387,7 +420,7 @@
  on('delete',()=>{if(selected())change(()=>{page().blocks=page().blocks.filter(b=>b.id!==sel);sel=null})});
  function layer(top){const b=selected();if(b)change(()=>{const a=page().blocks;a.splice(a.indexOf(b),1);top?a.push(b):a.unshift(b)})}
  on('back',()=>layer(false));on('front',()=>layer(true));
- on('new',()=>{if(confirm('新規資料を開きますか？現在の資料は先にJSON保存できます。'))change(()=>{doc=M.fresh();pi=0;sel=null;notify()})});
+ on('new',()=>{if(confirm('新規資料を開きますか？現在の資料は先にJSON保存できます。'))startPage(()=>{doc=M.fresh();pi=0;sel=null},{declined:'新しい資料は作りませんでした。今の資料は変わっていません。'})});
  on('eraseSaved',async()=>{
   if(!confirm('このブラウザーに保存した内容をすべて消し、新しい資料にしますか？元に戻せません。必要なら、先に「JSONを保存」を使ってください。'))return;
   try{await store.erase()}catch{notify('保存した内容を消せませんでした。',true);return}
@@ -435,12 +468,12 @@
   $('chooseType').focus();
  });
  on('fillType',()=>fillForm());
- async function fillForm(draft){
+ async function fillForm(draft,isNew=false){
   const p=page(),design=D.of(doc,p),images=p.blocks.filter(b=>b.type==='image');
   const theme=`${D.templates[design.template].label??design.template}、${D.fonts[design.font].label}、行間 ${D.lines[design.line].label??design.line}、${Object.entries(design.sizes).map(([k,n])=>`${k} ${n}px`).join('、')}`;
   const given=Object.fromEntries(H.fields.filter(f=>design.theme?.[f.key]!==undefined&&['writing','notation'].includes(f.ai)).map(f=>[f.key,f.type==='choice'?f.options.find(o=>o.id===design.theme[f.key]).label:design.theme[f.key]]));
   const words=H.fields.filter(f=>given[f.key]).map(f=>`${f.label}: ${given[f.key]}`).join('、');
-  const result=await PdfTypeDialogs.fill({page:draft?{...p,input:draft.input}:p,added:draft?.added,theme:theme+(words?`\n${words}`:''),given,images,readImage,room:M.limits.blocks-p.blocks.length});
+  const result=await PdfTypeDialogs.fill({page:draft?{...p,input:draft.input}:p,added:draft?.added,theme:theme+(words?`\n${words}`:''),given,isNew,images,readImage,room:M.limits.blocks-p.blocks.length});
   if(result&&(result.added.length||JSON.stringify(result.input)!==JSON.stringify(p.input)))change(()=>{
    // 選んだ画像に、変わらない番号を付ける。生成前の控えにある同じ画像にも付け、戻した後も通じるようにする。
    for(const [b,ref] of result.refs)for(const same of [b,...(p.before?.blocks??[]).filter(q=>q.type==='image'&&q.src===b.src&&!q.ref)])same.ref=ref;
@@ -724,5 +757,6 @@
  const ready=restore().catch(()=>{restoreFailed=true;store.pause();notify('自動保存を利用できません。閉じる前に「JSONを保存」を使ってください。',true)}).then(()=>{
   for(const el of parts){el.inert=false;el.classList.remove('starting')}
   render();reopenDraft();document.documentElement.dataset.ready='true';
+  if(untouched&&!document.querySelector('dialog[open]'))welcome();
  });
 })();

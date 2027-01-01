@@ -158,18 +158,36 @@
   }
 
   // 文字の下にある面の色を調べ、読めない組み合わせを直す。
-  function readable(blocks,text){
+  function readable(blocks,text,colors){
     const dark={accent:'onAccent',highlight:'onHighlight'};
     if(text.fillTone)return dark[text.fillTone];
     const cx=text.x+text.w/2,cy=text.y+text.h/2;
+    // 利用者が色を選んだ面の上では、本文と白抜きのうち、読めるほうを使う。
+    const ground=D.faceOf(text)??(own=>own?.own?.fill||own?.colors?.fill?D.faceOf(own):null)(D.under(blocks,text));
+    if(ground)return theme.contrast(colors[text.colorTone+'Text']??colors[text.colorTone]??colors.text,ground)>=4.5?undefined:['text','onAccent'].sort((a,b)=>theme.contrast(colors[b],ground)-theme.contrast(colors[a],ground))[0];
     const under=blocks.slice(0,blocks.indexOf(text)).filter(b=>b.fillTone&&b.x<=cx&&b.x+b.w>=cx&&b.y<=cy&&b.y+b.h>=cy).at(-1);
     return dark[under?.fillTone];
+  }
+  // 利用者がブロックに選んだ色の引き継ぎ。中身が同じまま残ったブロックには、選んだ色を付け直す。
+  // 中身が変わったもの、色についての指示があるときの文字と図形は、テーマの色のままにし、その名前を返す。部品の色はAIが変えられないので、指示があっても残す。
+  const asksColor=p=>pending(p).some(b=>b.type==='text'&&/色|カラー|colou?r|(赤|青|緑|黄|黒|白|紫|橙|灰|ピンク|オレンジ|グレー)(く|に|で|の)/i.test(b.text));
+  function carryColors(p,originals,blocks,used,slots){
+    const asked=asksColor(p),taken=new Set(),lost=[],near=(a,b)=>['x','y','w','h'].every(k=>Math.abs(a[k]-b[k])<=12);
+    for(const o of originals.filter(D.hasOwnColors)){
+      if(used.has(o))continue;
+      const same=n=>!taken.has(n)&&n.type===o.type&&!D.hasOwnColors(n)&&(o.type==='text'?n.text===o.text.trim():o.type==='part'?n.part===o.part&&JSON.stringify(n.data)===JSON.stringify(o.data):n.shape===o.shape&&(slots.get(n.id)===o||near(n,o)));
+      const next=asked&&o.type!=='part'?null:blocks.find(same);
+      if(!next){lost.push(o.type==='text'?`文字「${o.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:o.type==='part'?P.labels[o.part]:'図形');continue}
+      taken.add(next);
+      if(o.type==='part')next.colors=M.copy(o.colors);else for(const key of Object.keys(o.own))D.setColor(next,key,o[key]);
+    }
+    return lost;
   }
   // 返答の段階が5種類のどれでもないときは、置き換える文字の段階か、本文にする。
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null){
-    const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),report={changes:[],missing:[]};
+    const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),report={changes:[],missing:[],recolored:[]};
     // 範囲の中の部品の中身。位置が返らなくても、直した部品は元の場所に残す。
     const edited=new Map();
     if(part)part.targets.forEach((b,i)=>{
@@ -212,10 +230,12 @@
     // 今のカードを残したときは、載せてある画像も一緒に残す。
     if(!part){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]),more=finished(p).filter(b=>inside(b)&&!used.has(b));more.forEach(b=>used.add(b));blocks.push(...more.map(b=>({...M.copy(b),id:M.id()})))}
     if(!part&&!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
+    report.recolored=carryColors(p,part?part.targets:finished(p),blocks,used,slots);
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
     if(all.length>M.limits.blocks)throw new Error('AIの返答の要素が多すぎました。');
-    for(const b of blocks)if(b.type==='text'){
-      const on=readable(all,b);
+    const colors=D.colorsOf(doc.design);
+    for(const b of blocks)if(b.type==='text'&&!b.own?.color){
+      const on=readable(all,b,colors);
       if(on)b.colorTone=on;else if(['onAccent','onHighlight'].includes(b.colorTone))b.colorTone='text';
     }
     // 新しい表やグラフに置き換わった古い部品は、外れた素材に数えない。
@@ -265,6 +285,7 @@
         missing:[...report.missing,...(Array.isArray(result.rejected)?result.rejected:[]),...(Array.isArray(result.unable)?result.unable:[]).filter(t=>typeof t==='string'&&t.trim()).map(what=>({what,reason:'範囲指定では直せないため',handling:'この部分は元のままです'}))]});
       Object.assign(findings,more);
     }
+    if(report.recolored.length)findings.recolored=report.recolored.slice(0,20);
     D.apply({design:doc.design,pages:[{blocks}]});
     const aligned=part?blocks:align(blocks,doc.width,doc.design);
     const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height-(D.frame(doc,p)?.bottom??0));

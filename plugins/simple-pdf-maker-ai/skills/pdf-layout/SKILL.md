@@ -22,6 +22,7 @@ description: PDF構成、編集可能なプレビュー、画像・文字ブロ�
 - 種類に渡す内容は `"input":{"common":{"title":"表題","message":"伝えたいこと"},"group":{"chart":{"unit":"万円"}},"content":{"chart.bar":{"data":{"columns":["分類","売上"],"rows":[["4月","1,200"]]}}}}`。数値も文字列で書き、空欄は省く。項目のキーは `public/slide-types.json` にある。資料にない内容を入れない。既存ページの `slideType`、`input`、画像の `ref` と `fit` は消さずに残す。
 - 共通デザインは、ルートの `design:{"template":"business","font":"gothic","line":"normal"}`。`template` は business / simple / natural / pop、`font` は gothic / meiryo / mincho / ud、`line` は narrow / normal / wide / xwide。h1〜h5 の大きさを変えるときだけ `"sizes":{"h1":…,"h2":…,"h3":…,"h4":…,"h5":…}` を足す（8〜180の整数で、大きい順。5つとも書く）。`design` を省略すると、ブロックに書いた値のまま表示する。
 - `design` を使うときは、テキストに `level`（h1 表題 / h2 見出し / h3 本文 / h4 補足・表 / h5 注記）と `colorTone`（text / muted / accent / onAccent）、図形とテキストの面に `fillTone`（bg / surface / accent）、ページに `"tone":"bg"` を付ける。文字サイズと色はアプリが決める。
+- `own`（テキスト・図形）と `colors`（表・グラフなどの部品）は、利用者がアプリで選んだ色。既存のJSONを直すときは消さずに残し、新しいブロックには付けない。
 - `note:true` の付いたテキスト・図形・手描きは、アプリ内のAIへの指示で、PDFには出ない。完成物には付けない。既存の指示は消さずに残す。
 - `"locked":true` のページは、利用者が固定したページ。`locked` とページ内の `design` を残し、内容を変えない。
 - 左右の余白はページの幅の8%（A4縦で64）にそろえる。
