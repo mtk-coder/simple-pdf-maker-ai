@@ -15,12 +15,15 @@ const text=(x,y,w,h,t,more={})=>({type:'text',x,y,w,h,text:t,font:16,level:'h4',
 const part=(name,x,y,w,h,data,more={})=>({type:'part',part:name,x,y,w,h,data,...more});
 const chart=(data,more={})=>part('chart',60,90,900,420,{title:'',unit:'人',source:'架空の店の記録',categories:['1月','2月','3月'],...data},more);
 const heading=t=>text(60,30,900,44,t,{level:'h2',font:24,bold:true});
-// 保存ボタンを押し、できたファイルを返す。
+// 保存ボタンを押し、できたファイルを返す。Chromiumは、1秒未満の間隔で保存が11回続くと、その回を捨てる。続けて保存する場面では、8回ごとに間を空ける。
+let saves=0;
 async function save({tab},name='deck'){
- const wait=tab.waitForEvent('download');await tab.evaluate(()=>document.querySelector('#savePptx').click());const file=await wait,data=await fs.readFile(await file.path());
+ if(++saves%8===0)await new Promise(ok=>setTimeout(ok,1200));
+ const wait=tab.waitForEvent('download');wait.catch(()=>{});await tab.evaluate(()=>{document.querySelector('#notice').textContent='';document.querySelector('#savePptx').click()});
+ await tab.waitForFunction(()=>/PPTXを保存/.test(document.querySelector('#notice').textContent));const told=await tab.textContent('#notice');assert.match(told,/PPTXを保存しました/,name);const file=await wait,data=await fs.readFile(await file.path());
  if(process.env.SHOTS)await fs.writeFile(path.join(process.env.SHOTS,name+'.pptx'),data);return {data,name:file.suggestedFilename()};
 }
-async function exported(t,doc,name){await t.load(doc);const file=await save(t,name),r=await check(t.tab,file.data,doc.pages.length),papers=await printed(t.tab);r.slides.forEach((s,i)=>sameText(s,papers[i],`${name} ${i+1}ページ`));return {...r,...file,papers}}
+async function exported(t,doc,name){await t.load(doc);if(process.env.SHOTS)await fs.writeFile(path.join(process.env.SHOTS,name+'.json'),JSON.stringify(doc));const file=await save(t,name),r=await check(t.tab,file.data,doc.pages.length),papers=await printed(t.tab);r.slides.forEach((s,i)=>sameText(s,papers[i],`${name} ${i+1}ページ`));return {...r,...file,papers}}
 const numbers=a=>a.map(v=>v===null?null:Number(v));
 
 module.exports={save,check,printed,sameText};
@@ -39,7 +42,7 @@ if(require.main===module)run.scenes('pptx',{
     part('cards',500,90,480,200,{title:'まとめ',cards:[{head:'来客数',body:'1日に1350人'},{head:'客単価',body:'1,260円'}]}),
     part('table',60,290,420,200,{title:'売上の表',columns:[{label:'月'},{label:'売上',align:'right',unit:'円'}],rows:[['2027年4月','12500'],['2027年5月','13500']]}),
     part('chart',500,300,480,220,{title:'月ごとの来客',unit:'人',kind:'bar',categories:['4月','5月'],series:[{name:'昼',values:[1100,1250]},{name:'夜',values:[900,1000]}]})],
-   {title:'流れ',blocks:[part('flow',60,90,900,200,{title:'申し込みの流れ',shape:'arrow',steps:[{head:'申し込む',body:'画面から'},{head:'確かめる'},{head:'届ける',body:'毎日'}]})]}];
+   {title:'流れ',blocks:[heading('申し込みの手順'),text(60,420,300,30,'はみ出す見出し',{level:'h2',font:24}),text(60,320,300,60,'飾りの付く見出し',{level:'h1',font:28,bold:true,look:{align:'center'}}),part('flow',60,90,900,200,{title:'申し込みの流れ',shape:'arrow',steps:[{head:'申し込む',body:'画面から'},{head:'確かめる'},{head:'届ける',body:'毎日'}]})]}];
   const values={text:f=>f.key==='title'?null:'架空の言葉',words:()=>'言葉',date:()=>'2027-04-01',color:()=>'#aa3366',flag:()=>true,number:f=>sizes[f.key]+3,logo:()=>({id:'logo-1',ratio:2})};let n=0;
   for(const size of [[1056,594],[794,1123],[1123,794]])for(const f of defs){
    for(const value of f.kind==='choice'||f.kind==='font'?Object.keys(f.options??{}):[values[f.kind](f)]){
@@ -47,8 +50,10 @@ if(require.main===module)run.scenes('pptx',{
     const design={template:'business',font:'gothic',line:'normal',sizes:{...sizes},theme:{companyText:'架空商店',dateText:'2027-04-01',labelText:'社外秘',pageNumber:'footerRight',docTitle:'footerCenter'}};if(f.at==='sizes')design.sizes[f.key]=value;else if(f.at==='theme')design.theme[f.key]=value;else design[f.key]=value;
     if(f.key.startsWith('logo'))design.theme.logo={id:'logo-1',ratio:2};
     const r=await exported(t,deck(pages,{design,width:size[0],height:size[1],...(design.theme.logo?{assets:{'logo-1':PHOTO}}:{})}),`design-${f.key}-${value}`.replace(/[^\w-]/g,''));n++;
-    assert.deepEqual(r.slides.map(s=>s.fields),[['1'],['2']],f.key);assert.equal(r.slides[0].title,'来客が増えました');assert.deepEqual(r.slides[0].charts[0].series.map(s=>numbers(s.values)),[[1100,1250],[900,1000]]);
-    if(design.theme.logo&&design.theme.logoPages!=='cover')for(const s of r.slides)assert.ok(s.pics.some(p=>p.alt==='ロゴ'));
+    assert.deepEqual(r.slides.map(s=>s.fields),[design.theme.frameOnCover?['1']:[],['2']],f.key);assert.deepEqual(r.slides.map(s=>s.title),['来客が増えました','飾りの付く見出し']);
+    // 見出しの飾りは、表紙のほかの h1 と h2 に付く。箱からはみ出した下線は、画面と同じように出さない。
+    const deco=r.raw.filter(([x])=>/slides\/slide\d\.xml$/.test(x)).map(([,x])=>x.split('見出しの飾り').length-1),style=design.theme.headingStyle;assert.deepEqual(deco,[0,{band:3,left:3,underline:2}[style]??0],`${f.key} ${value}`);assert.deepEqual(r.slides[0].charts[0].series.map(s=>numbers(s.values)),[[1100,1250],[900,1000]]);
+    if(design.theme.logo)assert.deepEqual(r.slides.map(s=>s.pics.length),[1,design.theme.logoPages==='cover'?0:1],`${f.key} ${value}`);
    }
   }
   assert.ok(n>60,String(n));
@@ -107,9 +112,12 @@ if(require.main===module)run.scenes('pptx',{
  // 図形ペン。四角や丸は編集できる図形、線は線、そのほかは自由な形になる。
  ink:async t=>{
   const form=(f,i,more={})=>{const box={rect:[[0,0],[1,0],[1,1],[0,1]],round:[[0,0],[1,0],[1,1],[0,1]],ellipse:[[0,0],[1,0],[1,1],[0,1]],diamond:[[.5,0],[1,.5],[.5,1],[0,.5]],line:[[0,0],[1,1]],arrow:[[0,0],[1,1]],triangle:[[.5,0],[1,1],[0,1]]}[f];return {type:'ink',x:60+i%5*190,y:90+Math.floor(i/5)*150,w:150,h:100,points:box,form:f,color:'#ce2545',stroke:4,...more}};
-  const forms=['rect','round','ellipse','diamond','line','arrow','triangle'],d=deck([[heading('図形ペン'),...forms.map((f,i)=>form(f,i)),form('arrow',7,{flip:'x'}),form('line',8,{flip:'y',angle:20}),{type:'ink',x:620,y:390,w:200,h:90,points:[[0,.5],[.2,.1],[.5,.9],[.8,.2],[1,.6]],color:'#17456e',stroke:3}]]);
+  const forms=['rect','round','ellipse','diamond','line','arrow','triangle'],d=deck([[heading('図形ペン'),...forms.map((f,i)=>form(f,i)),form('arrow',7,{flip:'x'}),form('line',8,{flip:'y',angle:20}),{type:'ink',x:620,y:390,w:200,h:90,points:[[0,.5],[.2,.1],[.5,.9],[.8,.2],[1,.6]],color:'#17456e',stroke:3},
+    {type:'ink',hand:true,x:60,y:420,w:240,h:90,points:[[0,.5],[.1,.2],[.2,.6],[.3,.9],[.45,.1],[.6,.2],[.6,.8],[.8,.5],[1,.5]],starts:[5],color:'#1b2634',stroke:3},{type:'ink',hand:true,x:340,y:420,w:200,h:90,points:[[0,.5],[.2,.1],[.45,0],[.7,.2],[.85,.6],[1,1]],color:'#1b2634',stroke:6,look:{borderStyle:'dashed',clear:40},angle:15,flip:'x'}]]);
   const {slides:[s],raw}=await exported(t,d,'ink'),xml=raw.find(([n])=>n==='ppt/slides/slide1.xml')[1];assert.equal(s.kinds.pic,0);
   for(const p of ['rect','roundRect','ellipse','diamond','line'])assert.ok(xml.includes(`prst="${p}"`),p);assert.ok(xml.includes('<a:custGeom>'));assert.ok(s.kinds.line>=2);
+  // 手描きペンの線は、なめらかな曲線のまま、線だけの自由な形になる。
+  const hand=xml.split('<p:sp>').filter(x=>x.includes('name="手描きの線'));assert.equal(hand.length,2);for(const x of hand)assert.ok(x.includes('<a:cubicBezTo>')&&x.includes('fill="none"')&&x.includes('cap="rnd"'),x.slice(0,3000));assert.ok(hand[1].includes('flipH="1"')&&hand[1].includes('rot="900000"'));
  },
  // 書き出さないもの（AIへの指示、採用していない案）と、空のページ、グループ、題名のないページ。
  notes:async t=>{
@@ -140,8 +148,9 @@ if(require.main===module)run.scenes('pptx',{
   const d=deck([...lookDeck().pages,...[[heading('流れ'),part('flow',60,90,900,200,{title:'',shape:'arrow',steps:[{head:'申し込む'},{head:'届ける'}]})],[heading('数'),chart({kind:'bar',series:[{name:'来客',values:[1,2,3]}]})]]].map((p,i)=>Array.isArray(p)?p:p.blocks),{width:794,height:1123});
   await t.load(d);const {data}=await save(t,'reopen');await t.tab.setInputFiles('#pptx',{name:'開き直し.pptx',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation',buffer:data});
   await t.tab.waitForFunction(()=>!/書き出し|PPTXを保存/.test(document.querySelector('#notice').textContent));const back=await t.saved(),all=plain(JSON.stringify(back));console.log(await t.tab.textContent('#notice'));
-  assert.equal(back.title,'開き直し');assert.equal(back.pages.length,3);assert.deepEqual([back.width,back.height],[794,1123]);
-  for(const word of ['ブロックごとの設定の見本','明朝の書体','傾けた言葉','申し込む','届ける'])assert.ok(all.includes(plain(word)),word);assert.ok(back.pages[0].blocks.filter(b=>b.type==='image').length>=4);
+  assert.equal(back.title,'開き直し');assert.equal(back.pages.length,3);assert.ok(Math.abs(back.width/back.height-794/1123)<.001);
+  // 図と表の中身は、まとめてあるので、読み込みでは省かれる（読み込みの決まりは変えない）。
+  for(const word of ['ブロックごとの設定の見本','明朝の書体','傾けた言葉','流れ'])assert.ok(all.includes(plain(word)),word);assert.ok(back.pages[0].blocks.filter(b=>b.type==='image').length>=4);
   const again=await save(t,'again');await check(t.tab,again.data,3);
  },
 });

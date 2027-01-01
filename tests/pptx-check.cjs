@@ -83,7 +83,7 @@ async function check(tab,data,pages){
  return {files,slides,raw:texts};
 }
 // 印刷用に作った紙面の文字を、ページごと、部品ごとに読む。グラフとして書き出したものは、別に返す。
-const printed=tab=>tab.evaluate(()=>{window.print=()=>{};document.querySelector('#print').click();return [...document.querySelectorAll('#printer .paper')].map(p=>({all:p.textContent,pieces:[...p.querySelectorAll('svg text')].map(t=>t.textContent)}))});
+const printed=tab=>tab.evaluate(()=>{window.print=()=>{};document.querySelector('#print').click();return [...document.querySelectorAll('#printer .paper')].map(p=>({all:p.textContent,photos:p.querySelectorAll('img,image').length,pieces:[...p.querySelectorAll('svg text')].map(t=>t.textContent)}))});
 // 紙面の文字が、1つも足りず、余りもしないこと。グラフの目盛りと数値は、グラフ側が描くので、数値だけの文字は除いて比べる。
 function sameText(slide,paper,where){
  let n=0;const own=slide.texts.map(t=>{n=t.mark.startsWith('#')?Math.max(n+1,Number(t.mark.slice(1))):0;return (n?n+'.':t.mark)+t.text}).join('');

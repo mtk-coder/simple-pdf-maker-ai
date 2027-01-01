@@ -15,6 +15,10 @@
 | `public/model.js` | 資料データの検証と正規化。画面に依存しない |
 | `public/shapes.js` | 図形ペンの認識と、整えた形の線の計算。手描きペンの線のならしと曲線。画面にも色にも依存しない |
 | `public/editor.js` | 画面の操作、履歴、自動保存、AI生成の進行、印刷 |
+| `public/pptx-export.js` | 「PPTXで保存」の進行。1ページずつ見えない場所に描いて読み取り、画像の付属情報を外し、ファイルにする（[PPTXで保存](10-pptx.md)） |
+| `public/pptx-page.js` | 描いた紙面を読み取り、文字、図形、画像、表の一覧にする |
+| `public/pptx-graph.js` | 描いたグラフの配置から、PowerPointの本物のグラフの設定を作る |
+| `public/pptx-charts.js`、`public/pptx.js` | グラフのXMLと埋め込みの表、PPTXのファイルの組み立て。画面に依存しない |
 | `public/autosave.js` | 自動保存の置き場所、順番、ほかのタブとの競合、閉じる直前の控え。画面の部品には依存しない |
 | `plugins/simple-pdf-maker-ai/` | CodexでレイアウトJSONを作るためのスキル |
 | `public/design.js` | 共通デザイン設定の値と、資料への適用 |

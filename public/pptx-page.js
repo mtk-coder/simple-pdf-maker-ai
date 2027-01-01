@@ -231,6 +231,8 @@
       const band=paint(s.backgroundColor,alpha),inset=s.boxShadow.includes('inset')&&s.boxShadow,tone=inset&&paint(/rgba?\([^)]*\)/.exec(inset)[0],alpha);
       if(band)deco.push({kind:'shape',prst:'rect',...inner,fill:band,line:null,name:'見出しの飾り'});
       if(tone)deco.push({kind:'shape',prst:'rect',...(t.classList.contains('heading-left')?{x:inner.x,y:inner.y,w:6,h:inner.h}:{x:inner.x,y:inner.y+inner.h-3,w:inner.w,h:3}),fill:tone,line:null,name:'見出しの飾り'});
+      // 箱からはみ出した飾りは、画面と同じように切る。
+      if(own.overflow!=='visible')for(const d of deco){const y=Math.max(d.y,outer.y),h=Math.min(d.y+d.h,outer.y+outer.h)-y;Object.assign(d,{y,h})}
       const base=box??{kind:'shape',prst:'rect',...outer,fill:null,line:null},over=inner.h>outer.h-num(own.borderTopWidth)*2+1,anchor=over?'t':{middle:'ctr',bottom:'b'}[b.look?.valign]??'t',pad=k=>num(s['padding'+k]);
       const ins=[inner.x-base.x+pad('Left'),anchor==='t'?inner.y-base.y+pad('Top'):pad('Top')+num(own.borderTopWidth)/2,base.x+base.w-inner.x-inner.w+pad('Right'),pad('Bottom')+num(own.borderBottomWidth)/2];let paras;
       if(b.look?.list){
@@ -239,7 +241,7 @@
       }else paras=paragraphs(t,alpha);
       const ink=inkBox(t),rows=paras.length,tight=inner.h-pad('Top')-pad('Bottom')<=paras[0].line*(rows+.3)&&ink.w>(inner.w-pad('Left')-pad('Right'))*.96&&!b.look?.list&&paras[0].align!=='justify';
       if(!tight){const slack=Math.min(2,ins[2]);ins[2]-=slack;if(paras[0].align==='center')ins[0]-=Math.min(slack,ins[0])}
-      return [...deco,{...base,text:{paras,ins,anchor,wrap:!tight,shadow:shadowOf(s,alpha,'textShadow')},level:b.level,font:b.font}];
+      return [...deco.filter(d=>d.h>.5),{...base,text:{paras,ins,anchor,wrap:!tight,shadow:shadowOf(s,alpha,'textShadow')},level:b.level,font:b.font}];
     }
     const paragraphsAlign=s=>({start:'left',end:'right'})[s.textAlign]??s.textAlign;
     function inkBlock(b,el,alpha){
