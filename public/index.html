@@ -10,18 +10,26 @@
 <div id="busy" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><button id="cancelAi">中止</button></div>
 <main>
 <aside class="panel">
- <h2>ページ構成</h2><label>資料名<input id="docTitle" maxlength="140"></label>
+ <div class="tabs" role="tablist" aria-label="左側の設定"><button id="tabPage" role="tab" aria-controls="panelPage" aria-selected="true">ページ</button><button id="tabSettings" role="tab" aria-controls="panelSettings" aria-selected="false" tabindex="-1">設定</button></div>
+ <div id="panelPage" role="tabpanel" aria-labelledby="tabPage">
+ <label>資料名<input id="docTitle" maxlength="140"></label>
  <label>ページサイズ<select id="size"><option value="794,1123">A4 縦</option><option value="1123,794">A4 横</option><option value="1056,594">16:9 横</option><option value="custom">読み込みサイズ</option></select></label>
  <ol id="outline"></ol><button id="addPage" class="full">＋ ページ</button>
  <div class="line"><button id="pageUp" aria-label="ページを前に">↑</button><button id="pageDown" aria-label="ページを後に">↓</button><button id="dupPage">複製</button><button id="delPage">削除</button></div>
  <button id="lock" class="full" aria-pressed="false">このページを固定</button>
  <label>ページ見出し<input id="pageTitle" maxlength="140"></label><label>背景色 <input id="background" type="color"></label>
+ </div>
+ <div id="panelSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
  <fieldset><legend>共通デザイン（全ページ）</legend>
  <label>デザイン<select id="designTemplate"></select></label>
  <label>フォント<select id="designFont"></select></label>
  <label>行間<select id="designLine"></select></label>
- <label>文字サイズ<select id="designSize"></select></label>
  </fieldset>
+ <fieldset id="sizes"><legend>文字サイズ（全ページ）</legend>
+ <button id="resetSizes" class="full">既定に戻す</button>
+ <p class="hint">固定したページと、PPTXや以前の資料の文字は変わりません。以前の文字は、AIで修正して採用すると5種類にそろいます。</p>
+ </fieldset>
+ </div>
 </aside>
 <article>
  <div id="toolbar" class="line">

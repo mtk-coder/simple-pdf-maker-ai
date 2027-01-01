@@ -13,8 +13,8 @@ description: PDF構成、編集可能なプレビュー、画像・文字ブロ�
 - 図形は `{"type":"shape","shape":"round","x":40,"y":60,"w":700,"h":110,"fill":"#dcecfb"}`。形は `rect`、`round`、`ellipse`。
 - 画像は `type:"image"` と `src:"data:image/png;base64,..."`。PNG、JPEG、GIF、WebPのみ。URLやパスではなくdata URL。1画像4 MiB以下。外部画像を無断取得しない。
 - 手描きは `type:"ink"` と、ブロック内の0〜1に正規化した `points:[[x,y],...]`、`color`、`stroke`（px）。既存ページを修正するときは手描きを保持する。
-- 共通デザインは、ルートの `design:{"template":"business","font":"gothic","line":"normal","size":"M"}`。`template` は business / simple / natural / pop、`font` は gothic / meiryo / mincho / ud、`line` は narrow / normal / wide / xwide、`size` は LL / L / M / S / SS。省略すると、ブロックに書いた値のまま表示する。
-- `design` を使うときは、テキストに `role`（title / heading / body / caption）と `colorTone`（text / muted / accent / onAccent）、図形とテキストの面に `fillTone`（bg / surface / accent）、ページに `"tone":"bg"` を付ける。文字サイズと色はアプリが決める。
+- 共通デザインは、ルートの `design:{"template":"business","font":"gothic","line":"normal"}`。`template` は business / simple / natural / pop、`font` は gothic / meiryo / mincho / ud、`line` は narrow / normal / wide / xwide。h1〜h5 の大きさを変えるときだけ `"sizes":{"h1":…,"h2":…,"h3":…,"h4":…,"h5":…}` を足す（8〜180の整数で、大きい順。5つとも書く）。`design` を省略すると、ブロックに書いた値のまま表示する。
+- `design` を使うときは、テキストに `level`（h1 表題 / h2 見出し / h3 本文 / h4 補足・表 / h5 注記）と `colorTone`（text / muted / accent / onAccent）、図形とテキストの面に `fillTone`（bg / surface / accent）、ページに `"tone":"bg"` を付ける。文字サイズと色はアプリが決める。
 - `note:true` の付いたテキスト・図形・手描きは、アプリ内のAIへの指示で、PDFには出ない。完成物には付けない。既存の指示は消さずに残す。
 - `"locked":true` のページは、利用者が固定したページ。`locked` とページ内の `design` を残し、内容を変えない。
 - 左右の余白はページの幅の8%（A4縦で64）にそろえる。

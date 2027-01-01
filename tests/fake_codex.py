@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def block(**values):
-    base = dict(type="text", x=48, y=48, w=690, h=60, text="", role="body", bold=False,
+    base = dict(type="text", x=48, y=48, w=690, h=60, text="", level="h3", bold=False,
                 color="text", fill="none", shape="rect", asset=0, replaces=0)
     return {**base, **values}
 
@@ -35,9 +35,10 @@ def main():
         return
     blocks = [
         block(type="shape", x=0, y=0, w=data["width"], h=140, fill="accent"),
-        block(y=40, h=70, text=f"生成した表題{data['page']}", role="title"),
+        block(y=40, h=70, text=f"生成した表題{data['page']}", level="h1"),
         block(y=180, h=20, text="日本語の本文です。漢字、ひらがな、カタカナ、全角記号「」を含み、枠の幅に合わせて折り返します。" * 2),
-        block(y=220, h=40, text="次の見出し", role="heading", color="accent"),
+        block(y=200, h=20, text="5種類以外の大きさ", level="huge", fontSize=55),
+        block(y=220, h=40, text="次の見出し", level="h2", color="accent"),
     ]
     blocks += [block(type="asset", asset=n + 1, y=500, w=200, h=100) for n in range(data["assetCount"])]
     if "空" in notes:

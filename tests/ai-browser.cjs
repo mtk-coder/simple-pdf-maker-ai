@@ -3,9 +3,10 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const run=require('./browser-helper.cjs');
+const D=require('../public/design.js');
 
 const PIXEL=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
-run('notes stay out of the PDF; page and all-page generation, failure, cancel, revert; shared design persists; Japanese PDF text in every font',async({tab,temp,requests,saved,notice,note,openPage,pen,pdf,KEY})=>{
+run('notes stay out of the PDF; page and all-page generation, failure, cancel, revert; shared design persists; Japanese PDF text in every font',async({tab,temp,requests,saved,notice,note,openPage,pen,pdf,setSize,KEY})=>{
   // 何も書いていないページは、AIを呼ばずに案内する。
   await tab.click('#generate');await notice('指示を書いてください');assert.equal(requests.length,0);
 
@@ -33,9 +34,9 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   assert.ok(first.filter(b=>b.note).every(b=>b.done));
   assert.equal(await tab.locator('#stage .note').count(),0,'反映済みの指示は紙面に重ねない');
   assert.equal(first.find(b=>b.type==='image').src,before.pages[0].blocks[3].src);
-  const body=first.find(b=>b.role==='body'),heading=first.find(b=>b.role==='heading');
+  const body=first.find(b=>b.level==='h3'),heading=first.find(b=>b.level==='h2');
   assert.ok(body.h>40&&heading.y>=body.y+body.h-1,'あふれた本文の分だけ見出しが下がる');
-  assert.equal(first.find(b=>b.role==='title').color,'#ffffff');
+  assert.equal(first.find(b=>b.level==='h1').color,'#ffffff');
 
   // 再読込の後でも生成前に戻せる。戻した操作も元に戻せる。
   await tab.reload();await tab.click('#revert');await notice('生成前に戻しました');
@@ -71,7 +72,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   await openPage(4);await tab.click('#delPage');await openPage(3);await tab.click('#delPage');
 
   // 共通デザインは全ページに効き、保存・読込・再読込で残る。全フォントで日本語がPDFに出る。
-  await tab.selectOption('#designTemplate','natural');await tab.selectOption('#designLine','wide');await tab.selectOption('#designSize','L');
+  await tab.click('#tabSettings');await tab.selectOption('#designTemplate','natural');await tab.selectOption('#designLine','wide');await setSize('h1',46);await setSize('h3',24);
   for(const font of ['meiryo','mincho','ud','gothic']){
    await tab.selectOption('#designFont',font);
    const out=await pdf(font+'.pdf');
@@ -86,18 +87,19 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
    assert.deepEqual(same[0],same[1],'プレビューと印刷の文字設定が一致する');
   }
   now=await saved();
-  assert.deepEqual(now.design,{template:'natural',font:'gothic',line:'wide',size:'L'});
+  assert.deepEqual(now.design,{template:'natural',font:'gothic',line:'wide',sizes:{...D.defaultSizes(),h1:46,h3:24}});
   assert.equal(new Set(now.pages.map(p=>p.background)).size,1);
-  assert.equal(new Set(now.pages.flatMap(p=>p.blocks.filter(b=>b.role==='body').map(b=>b.font))).size,1);
+  assert.equal(new Set(now.pages.flatMap(p=>p.blocks.filter(b=>b.level==='h3').map(b=>b.font))).size,1);
   const download=tab.waitForEvent('download');await tab.click('#save');const file=path.join(temp,'saved.json');await (await download).saveAs(file);
   const json=JSON.parse(await fs.readFile(file,'utf8'));assert.ok(json.pages.every(p=>!('before' in p)));
   tab.once('dialog',d=>d.accept());await tab.click('#new');
   await tab.setInputFiles('#open',file);await notice('JSONを読み込みました');await tab.reload();
-  assert.deepEqual((await saved()).design,now.design);assert.equal(await tab.inputValue('#designSize'),'L');
+  assert.deepEqual((await saved()).design,now.design);assert.equal(await tab.inputValue('#size-h1'),'46');
 
   // 取り込んだ資料は元の見た目を保ち、デザインを選ぶまでAIに送らない。
   requests.length=0;
   await tab.setInputFiles('#open','examples/overview.json');await tab.waitForFunction(()=>document.querySelector('#docTitle').value==='社内AIの導入案');
   assert.equal((await saved()).design.template,'original');
   await tab.click('#generate');await notice('デザインを選んでください');assert.equal(requests.length,0);
+  assert.ok(await tab.locator('#designTemplate').isVisible(),'設定タブを開いて示す');
 });

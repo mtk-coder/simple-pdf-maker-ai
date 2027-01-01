@@ -4,7 +4,7 @@ const D=require('../public/design.js'),M=require('../public/model.js'),G=require
 
 const PNG='data:image/png;base64,iVBORw0KGgo=';
 const text=(o={})=>({id:M.id(),type:'text',x:40,y:40,w:300,h:40,text:'本文',font:24,color:'#1e2230',fill:'transparent',bold:false,...o});
-const ai=(o={})=>({type:'text',x:40,y:40,w:300,h:40,text:'文',role:'body',bold:false,color:'text',fill:'none',shape:'rect',asset:0,replaces:0,...o});
+const ai=(o={})=>({type:'text',x:40,y:40,w:300,h:40,text:'文',level:'h3',bold:false,color:'text',fill:'none',shape:'rect',asset:0,replaces:0,...o});
 const withBlocks=(...blocks)=>{const d=M.fresh();d.pages[0].blocks=blocks;return d};
 const flat=blocks=>new Map(blocks.map(b=>[b.id,0]));
 const adopt=(d,result,mode='page')=>{d.pages[0].candidate=G.propose(result,d,0,mode,flat).candidate;G.adopt(d.pages[0])};
@@ -21,11 +21,63 @@ test('全テンプレートの文字と背景のコントラスト比が4.5以�
       assert.ok(contrast(c[f],c[b])>=4.5,`${name}: ${f}/${b}`);
   }
 });
-test('文字サイズはLLからSSへ小さくなり、役割の大小を保つ',()=>{
-  const size=(s,r)=>D.fontSize({size:s},r),steps=['LL','L','M','S','SS'];
-  assert.deepEqual(Object.keys(D.sizes),steps);
-  for(const r of Object.keys(D.roles))for(let i=1;i<5;i++)assert.ok(size(steps[i-1],r)>size(steps[i],r));
-  for(const s of steps)assert.ok(size(s,'title')>size(s,'heading')&&size(s,'heading')>size(s,'body')&&size(s,'body')>size(s,'caption'));
+test('文字サイズはh1からh5の5段階で、既定は大きい順に並ぶ',()=>{
+  const sizes=D.defaultSizes(),values=Object.values(sizes);
+  assert.deepEqual(Object.keys(sizes),['h1','h2','h3','h4','h5']);
+  for(let i=1;i<5;i++)assert.ok(values[i-1]>values[i]);
+  for(const k of Object.keys(sizes))assert.equal(D.sizeError(sizes,k,sizes[k]),'');
+});
+test('大きさの入力は、空、範囲外、小数、大小の逆転を断る',()=>{
+  const sizes={h1:40,h2:30,h3:20,h4:16,h5:12},{min,max}=D.sizeRange;
+  for(const bad of ['',' ','x','20.5',min-1,max+1])assert.match(D.sizeError(sizes,'h3',bad),/整数/);
+  assert.match(D.sizeError(sizes,'h3','31'),/h2（30）より大きくできません/);assert.match(D.sizeError(sizes,'h3','15'),/h4（16）より小さくできません/);
+  for(const good of ['30','16','25'])assert.equal(D.sizeError(sizes,'h3',good),'');
+  assert.equal(D.sizeError(sizes,'h1',max),'');assert.equal(D.sizeError(sizes,'h5',min),'');
+  // 保存データの不正な値は、5つとも既定に戻す。
+  assert.deepEqual(D.normalize({sizes}).sizes,sizes);
+  for(const bad of [{...sizes,h3:31},{...sizes,h1:999},{...sizes,h5:'12'},{h1:40},{...sizes,h2:null}])assert.deepEqual(D.normalize({sizes:bad}).sizes,D.defaultSizes());
+});
+test('以前のLL〜SSの資料は、保存時の大きさのまま開き、設定を変えても保存し直しても変わらない',()=>{
+  const was={LL:[53,38,28,22],L:[46,32,24,19],M:[38,27,20,16],S:[30,22,16,13],SS:[25,18,13,10]};
+  for(const [size,expected] of Object.entries(was)){
+    const blocks=['title','heading','body','caption'].map(role=>text({role,font:99}));
+    const old={version:1,design:{template:'simple',font:'gothic',line:'normal',size},pages:[{blocks,before:{blocks}},{blocks,locked:true,design:{template:'pop',size:'LL'}}]};
+    const d=D.apply(M.normalize(old)),fonts=bs=>bs.map(b=>b.font);
+    assert.deepEqual(fonts(d.pages[0].blocks),expected);assert.deepEqual(fonts(d.pages[0].before.blocks),expected);assert.deepEqual(fonts(d.pages[1].blocks),was.LL);
+    assert.ok(d.pages[0].blocks.every(b=>!b.level&&!b.role));
+    d.design.sizes={h1:90,h2:80,h3:70,h4:60,h5:50};D.apply(d);
+    const again=D.apply(M.normalize(JSON.parse(JSON.stringify(d))));
+    assert.deepEqual(fonts(again.pages[0].blocks),expected);
+    adopt(d,{blocks:[ai(),ai({level:'h1'})]});assert.deepEqual(fonts(d.pages[0].blocks),[70,90]);
+    G.revert(d.pages[0]);D.apply(d);assert.deepEqual(fonts(d.pages[0].blocks),expected);
+  }
+});
+test('以前の形式の修正案は段階に直し、範囲外の元の文字は変えない',()=>{
+  const a=text({role:'body',text:'範囲外'}),b=text({role:'title',y:200}),fixed=text({role:'title',y:200,text:'直した'});
+  const open=mode=>M.normalize({version:1,design:{size:'M'},pages:[{blocks:[a,b],candidate:{mode,blocks:[a,fixed]}}]}).pages[0];
+  const range=open('range'),{h1,h3}=D.defaultSizes();
+  assert.deepEqual(range.candidate.blocks.map(x=>[x.level,x.font]),[[undefined,20],['h1',h1]]);
+  assert.deepEqual(strip(range.candidate.blocks[0]),strip(range.blocks[0]));
+  assert.deepEqual(open('all').candidate.blocks.map(x=>[x.level,x.font]),[['h3',h3],['h1',h1]]);
+});
+test('段階の大きさは全ページと修正案に効き、固定したページと段階のない文字には効かない',()=>{
+  const levels=()=>Object.keys(D.levels).map(level=>text({level})),d=withBlocks(...levels(),text({font:31}));
+  for(const n of [2,3])d.pages.push({...M.freshPage(n),blocks:levels()});
+  d.pages[1].candidate={title:'2',background:'#ffffff',mode:'page',blocks:levels()};
+  D.apply(d);D.lock(d,d.pages[2]);const locked=strip(d.pages[2]);
+  d.design.sizes={h1:60,h2:50,h3:40,h4:30,h5:20};D.apply(d);
+  for(const blocks of [d.pages[0].blocks.slice(0,5),d.pages[1].blocks,d.pages[1].candidate.blocks])assert.deepEqual(blocks.map(b=>b.font),[60,50,40,30,20]);
+  assert.equal(d.pages[0].blocks[5].font,31);assert.deepEqual(strip(d.pages[2]),locked);
+});
+test('AIがどの段階や大きさを返しても、5種類に収まる',()=>{
+  const d=withBlocks(text({font:33})),bad=[undefined,null,7,'H1','title','__proto__','h6'].map(level=>ai({level,fontSize:55,font:55}));
+  for(const mode of ['page','all']){
+    const {candidate}=G.propose({blocks:[...bad,ai({level:'h5'})]},d,0,mode,flat),sizes=Object.values(d.design.sizes);
+    assert.ok(candidate.blocks.every(b=>b.level in D.levels&&sizes.includes(b.font)));assert.equal(candidate.blocks.at(-1).level,'h5');
+  }
+  // 範囲指定で段階が不正なときは、置き換える文字の段階を引き継ぐ。
+  const p=withBlocks(text({level:'h4'}),pen([[40,40],[340,40],[340,80],[40,80],[40,41]]));
+  assert.equal(G.propose({blocks:[ai({level:'x',replaces:1})]},p,0,'range',flat).candidate.blocks[0].level,'h4');
 });
 test('設定のない以前の資料は見た目の値が変わらない',()=>{
   const old={version:1,title:'旧',width:794,height:1123,pages:[{title:'1',background:'#abcdef',blocks:[text({font:33,color:'#123456'})]}]};
@@ -35,29 +87,29 @@ test('設定のない以前の資料は見た目の値が変わらない',()=>{
   assert.deepEqual([d.pages[0].background,d.pages[0].blocks[0].font,d.pages[0].blocks[0].color],['#abcdef',33,'#123456']);
 });
 test('デザインの変更は全ページの生成結果に効き、指示と個別設定には効かない',()=>{
-  const d=withBlocks(text({role:'title',colorTone:'accent'}),text({font:31}),text({note:true,font:20}));
-  d.pages.push({...M.freshPage(2),blocks:[text({role:'title',colorTone:'accent'})]});
-  Object.assign(d.design,{template:'pop',size:'LL'});D.apply(d);
+  const d=withBlocks(text({level:'h1',colorTone:'accent'}),text({font:31}),text({note:true,font:20}));
+  d.pages.push({...M.freshPage(2),blocks:[text({level:'h1',colorTone:'accent'})]});
+  Object.assign(d.design,{template:'pop',sizes:{...d.design.sizes,h1:77}});D.apply(d);
   for(const p of d.pages){
     assert.equal(p.background,D.templates.pop.colors.bg);
-    assert.deepEqual([p.blocks[0].color,p.blocks[0].font],[D.templates.pop.colors.accent,D.fontSize(d.design,'title')]);
+    assert.deepEqual([p.blocks[0].color,p.blocks[0].font],[D.templates.pop.colors.accent,77]);
   }
   assert.deepEqual(d.pages[0].blocks.slice(1).map(b=>b.font),[31,20]);
 });
-test('設定、指示、役割、生成前の内容が保存と読込で残る',()=>{
+test('設定、指示、段階、生成前の内容が保存と読込で残る',()=>{
   const d=withBlocks(text({note:true}),text({note:true,done:true}));
-  d.design={template:'natural',font:'mincho',line:'wide',size:'S'};
-  adopt(d,{blocks:[ai({role:'heading',fill:'surface'})]});
+  d.design={template:'natural',font:'mincho',line:'wide',sizes:{h1:40,h2:30,h3:20,h4:16,h5:12}};
+  adopt(d,{blocks:[ai({level:'h2',fill:'surface'})]});
   d.pages[0].candidate=G.propose({blocks:[ai()]},d,0,'all',flat).candidate;
-  d.pages.push(M.freshPage(2));D.lock(d,d.pages[1]);d.design.size='LL';D.apply(d);
+  d.pages.push(M.freshPage(2));D.lock(d,d.pages[1]);d.design.sizes={...d.design.sizes,h1:50};D.apply(d);
   assert.deepEqual(strip(M.normalize(JSON.parse(JSON.stringify(d)))),strip(d));
 });
 test('不正な設定と項目は取り込まない',()=>{
-  const d=M.normalize({version:1,design:{template:'__proto__',font:'constructor',line:3,size:'XL'},pages:[{tone:'x',before:{blocks:3},blocks:[text({role:'toString',colorTone:'red'}),{type:'image',src:PNG,note:true}]}]});
-  assert.deepEqual(d.design,{template:'original',font:'original',line:'original',size:'M'});
+  const d=M.normalize({version:1,design:{template:'__proto__',font:'constructor',line:3,size:'XL',sizes:{h1:1}},pages:[{tone:'x',before:{blocks:3},blocks:[text({level:'toString',role:'toString',colorTone:'red'}),{type:'image',src:PNG,note:true}]}]});
+  assert.deepEqual(d.design,{template:'original',font:'original',line:'original',sizes:D.defaultSizes()});
   const [p]=d.pages;
   assert.ok(!('tone' in p)&&!('before' in p));
-  assert.ok(!('role' in p.blocks[0])&&!('colorTone' in p.blocks[0])&&!('note' in p.blocks[1]));
+  assert.ok(!('role' in p.blocks[0])&&!('level' in p.blocks[0])&&!('colorTone' in p.blocks[0])&&!('note' in p.blocks[1]));
 });
 test('AIへ渡すのは完成物と未反映の指示で、画像データは含めない',()=>{
   const ink={...M.fromStroke(Array.from({length:500},(_,i)=>[i,i]),'#ce2545'),note:true};
@@ -66,16 +118,16 @@ test('AIへ渡すのは完成物と未反映の指示で、画像データは含
   assert.match(s,/完成/);assert.match(s,/未反映/);assert.doesNotMatch(s,/使用済み|base64/);
   assert.deepEqual([r.assetCount,r.blocks[1].asset],[1,1]);
   assert.ok(r.notes[1].points.length<=41);assert.deepEqual(r.notes[1].points.at(-1),[499,499]);
-  assert.equal(r.design.fontSizes.body,20);assert.equal(r.design.lineHeight,1.5);
+  assert.equal(r.design.levels.h3.size,d.design.sizes.h3);assert.equal(r.design.lineHeight,1.5);
 });
 test('AIの返答にある不正な値で資料が壊れない',()=>{
   const image={id:'i',type:'image',src:PNG,x:0,y:0,w:10,h:10},d=withBlocks(image);
-  const {blocks,dropped}=G.convert({blocks:[null,ai({x:NaN}),ai({text:' '}),ai({x:-50,y:5000,w:9999,color:'red',role:'huge',fill:'url(x)'}),
+  const {blocks,dropped}=G.convert({blocks:[null,ai({x:NaN}),ai({text:' '}),ai({x:-50,y:5000,w:9999,color:'red',level:'huge',fill:'url(x)'}),
     ai({type:'asset',asset:9}),ai({type:'asset',asset:1,w:200,h:100}),ai({type:'asset',asset:1})]},d,0);
   assert.equal(blocks.length,2);assert.equal(dropped,0);
   const [t,i]=blocks;
   assert.ok(t.x>=0&&t.x+t.w<=794&&t.y+t.h<=1123);
-  assert.deepEqual([t.role,t.colorTone,t.fillTone],['body','text',undefined]);
+  assert.deepEqual([t.level,t.colorTone,t.fillTone],['h3','text',undefined]);
   assert.deepEqual([i.src,i.w],[PNG,200]);
   for(const bad of [null,{},{blocks:[]},{blocks:[ai({type:'shape',fill:'accent'})]}])assert.throws(()=>G.convert(bad,d,0));
   assert.equal(G.convert({blocks:[ai()]},d,0).dropped,1);
@@ -136,9 +188,9 @@ test('内容の左右の端を共通の余白にそろえ、帯と片側に寄�
   assert.equal(D.margin(794),64);
 });
 test('固定したページは共通デザインを変えても同じで、固定を外すと反映する',()=>{
-  const d=withBlocks(text({role:'body',colorTone:'accent'}));D.apply(d);D.lock(d,d.pages[0]);
-  const before=strip(d.pages[0]);Object.assign(d.design,{template:'pop',font:'mincho',line:'wide',size:'LL'});D.apply(d);
+  const d=withBlocks(text({level:'h3',colorTone:'accent'}));D.apply(d);D.lock(d,d.pages[0]);
+  const before=strip(d.pages[0]);Object.assign(d.design,{template:'pop',font:'mincho',line:'wide',sizes:{...d.design.sizes,h1:60,h2:50,h3:44}});D.apply(d);
   assert.deepEqual(strip(d.pages[0]),before);assert.equal(D.of(d,d.pages[0]).font,'gothic');
   assert.deepEqual(strip(M.normalize(JSON.parse(JSON.stringify(d))).pages[0]),before);
-  D.unlock(d.pages[0]);D.apply(d);assert.equal(d.pages[0].blocks[0].font,28);
+  D.unlock(d.pages[0]);D.apply(d);assert.equal(d.pages[0].blocks[0].font,44);
 });

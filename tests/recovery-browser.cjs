@@ -3,19 +3,19 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const run=require('./browser-helper.cjs');
 
-const text=(y,value)=>({type:'text',x:64,y,w:500,h:44,text:value,font:20,role:'body',colorTone:'text'});
+const text=(y,value)=>({type:'text',x:64,y,w:500,h:44,text:value,font:20,level:'h3',colorTone:'text'});
 const page=n=>({title:`章${n}`,background:'#ffffff',tone:'bg',blocks:[text(100,`本文${n}`)]});
 const plain=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 const edit=(v,f)=>{const c=JSON.parse(JSON.stringify(v));f(c);return JSON.stringify(c)};
 
-run('strict import and autosave recovery keep the shared design, notes, pending proposal and page lock',async({tab,saved,notice,note,openPage,load,pdf,KEY})=>{
+run('strict import and autosave recovery keep the shared design, notes, pending proposal and page lock',async({tab,saved,notice,note,openPage,load,pdf,setSize,KEY})=>{
  const raw=()=>tab.evaluate(k=>localStorage.getItem(k),KEY);
  const restart=async value=>{await tab.evaluate(([k,v])=>localStorage.setItem(k,v),[KEY,value]);await tab.reload()};
  const upload=body=>tab.setInputFiles('#open',{name:'a.json',mimeType:'application/json',buffer:Buffer.from(body)});
  // 守るべき状態を画面で作る: 1ページ目に指示、2ページ目に修正案、3ページ目を固定。
- await load({version:1,title:'架空の資料',width:794,height:1123,design:{template:'natural',font:'mincho',line:'wide',size:'L'},pages:[1,2,3].map(page)});
+ await load({version:1,title:'架空の資料',width:794,height:1123,design:{template:'natural',font:'mincho',line:'wide',sizes:{h1:46,h2:32,h3:24,h4:20,h5:16}},pages:[1,2,3].map(page)});
  await note('見出しを大きく');
- await openPage(3);await tab.click('#lock');await tab.selectOption('#designTemplate','pop');
+ await openPage(3);await tab.click('#lock');await tab.click('#tabSettings');await tab.selectOption('#designTemplate','pop');await tab.click('#tabPage');
  await openPage(2);await tab.click('#generate');await notice('修正案ができました');
  const good=await saved(),goodRaw=await raw();
  assert.ok(good.pages[0].blocks[1].note&&good.pages[1].candidate&&good.pages[2].locked);
@@ -37,7 +37,7 @@ run('strict import and autosave recovery keep the shared design, notes, pending 
  for(const broken of [edit(good,d=>{d.pages[0].blocks[0].type='video'}),edit(good,d=>{d.pages[1].candidate.blocks=null})]){
   await restart(broken);await notice('自動保存を停止しました');
   await note('停止中の指示');await tab.click('#generate');await notice('修正案ができました');
-  await tab.click('#adopt');await notice('自動保存を停止中');await tab.click('#lock');await tab.selectOption('#designSize','SS');
+  await tab.click('#adopt');await notice('自動保存を停止中');await tab.click('#lock');await setSize('h1',50);await tab.click('#tabPage');
   assert.equal(await raw(),broken,'停止中は、生成・採用・固定・デザインの変更でも上書きしない');
   const download=tab.waitForEvent('download');await tab.getByText('復元できなかった資料を退避').click();
   assert.equal(await fs.readFile(await (await download).path(),'utf8'),broken);

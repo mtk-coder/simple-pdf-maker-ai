@@ -2,20 +2,21 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const D=require('../public/design.js'),M=require('../public/model.js');
 
+const SIZES={h1:40,h2:30,h3:24,h4:18,h5:14};
 const text=(o={})=>({type:'text',text:'本文',...o});
 const page=(blocks,o={})=>({title:'章',background:'#ffffff',blocks,...o});
-const doc=(...pages)=>({version:1,title:'資料',design:{template:'natural',font:'mincho',line:'wide',size:'L'},pages});
+const doc=(...pages)=>({version:1,title:'資料',design:{template:'natural',font:'mincho',line:'wide',sizes:SIZES},pages});
 
 test('検証を通った資料で、共通デザイン・指示・修正案・固定が残る',()=>{
-  const locked={template:'pop',font:'ud',line:'narrow',size:'SS'};
+  const locked={template:'pop',font:'ud',line:'narrow',sizes:{h1:20,h2:18,h3:16,h4:14,h5:12}};
   const d=M.normalize(doc(
     page([text({note:true}),{type:'ink',points:[[0,0],[1,1]],note:true,done:true}]),
-    page([text()],{candidate:page([text({text:'案',role:'title',colorTone:'accent'})],{tone:'bg',mode:'range'})}),
+    page([text()],{candidate:page([text({text:'案',level:'h1',colorTone:'accent'})],{tone:'bg',mode:'range'})}),
     page([text()],{locked:true,design:locked})));
-  assert.deepEqual(d.design,{template:'natural',font:'mincho',line:'wide',size:'L'});
+  assert.deepEqual(d.design,{template:'natural',font:'mincho',line:'wide',sizes:SIZES});
   assert.deepEqual(d.pages[0].blocks.map(b=>[b.note,b.done]),[[true,undefined],[true,true]]);
   const c=d.pages[1].candidate;
-  assert.deepEqual([c.mode,c.tone,c.blocks[0].text,c.blocks[0].role,c.blocks[0].colorTone],['range','bg','案','title','accent']);
+  assert.deepEqual([c.mode,c.tone,c.blocks[0].text,c.blocks[0].level,c.blocks[0].colorTone],['range','bg','案','h1','accent']);
   assert.deepEqual([d.pages[2].locked,d.pages[2].design],[true,locked]);
 });
 test('壊れた修正案は黙って捨てず、場所を知らせる',()=>{

@@ -29,6 +29,10 @@ class PromptTest(unittest.TestCase):
         self.assertNotIn('"area"', prompt)
         self.assertIn('"area"', ai.build_prompt(request(mode="range", area={"x": 1})))
 
+    def test_only_five_levels_are_offered(self):
+        self.assertEqual(["h1", "h2", "h3", "h4", "h5"], ai.SCHEMA["properties"]["blocks"]["items"]["properties"]["level"]["enum"])
+        self.assertNotIn("fontSize", ai.parse_result('{"blocks":[{"level":"h1","fontSize":55}]}')["blocks"][0])
+
     def test_rejects_invalid_and_oversized_requests(self):
         for bad in (None, {}, request(mode="other"), request(notes="x")):
             with self.assertRaises(ValueError):
