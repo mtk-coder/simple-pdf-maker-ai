@@ -1,0 +1,210 @@
+{
+ "document": {
+  "title": [],
+  "paper": [
+   "794,1123",
+   "1123,794",
+   "1056,594"
+  ],
+  "template": [
+   "original",
+   "business",
+   "simple",
+   "natural",
+   "pop"
+  ],
+  "font": [
+   "original",
+   "gothic",
+   "meiryo",
+   "mincho",
+   "ud"
+  ],
+  "line": [
+   "original",
+   "narrow",
+   "normal",
+   "wide",
+   "xwide"
+  ],
+  "h1": [],
+  "h2": [],
+  "h3": [],
+  "h4": [],
+  "h5": [],
+  "mainColor": [],
+  "accentColor": [],
+  "bgColor": [],
+  "margin": [
+   "narrow",
+   "normal",
+   "wide"
+  ],
+  "headingStyle": [
+   "underline",
+   "band",
+   "left",
+   "none"
+  ],
+  "corner": [
+   "square",
+   "round"
+  ],
+  "shadow": [],
+  "rules": [
+   "less",
+   "normal",
+   "more"
+  ],
+  "chartColors": [
+   "distinct",
+   "warm",
+   "cool"
+  ],
+  "audience": [],
+  "purpose": [],
+  "tone": [
+   "polite",
+   "plain",
+   "short"
+  ],
+  "amount": [
+   "less",
+   "normal",
+   "more"
+  ],
+  "language": [
+   "ja",
+   "en"
+  ],
+  "formality": [
+   "soft",
+   "normal",
+   "formal"
+  ],
+  "era": [
+   "western",
+   "japanese"
+  ],
+  "digits": [
+   "comma",
+   "none"
+  ],
+  "useWords": [],
+  "avoidWords": [],
+  "logo": [],
+  "logoPosition": [
+   "topLeft",
+   "topRight",
+   "bottomLeft",
+   "bottomRight"
+  ],
+  "logoPages": [
+   "all",
+   "cover"
+  ],
+  "pageNumber": [
+   "headerLeft",
+   "headerCenter",
+   "headerRight",
+   "footerLeft",
+   "footerCenter",
+   "footerRight"
+  ],
+  "docTitle": [
+   "headerLeft",
+   "headerCenter",
+   "headerRight",
+   "footerLeft",
+   "footerCenter",
+   "footerRight"
+  ],
+  "companyText": [],
+  "company": [
+   "headerLeft",
+   "headerCenter",
+   "headerRight",
+   "footerLeft",
+   "footerCenter",
+   "footerRight"
+  ],
+  "dateText": [],
+  "date": [
+   "headerLeft",
+   "headerCenter",
+   "headerRight",
+   "footerLeft",
+   "footerCenter",
+   "footerRight"
+  ],
+  "labelText": [],
+  "label": [
+   "headerLeft",
+   "headerCenter",
+   "headerRight",
+   "footerLeft",
+   "footerCenter",
+   "footerRight"
+  ],
+  "frameOnCover": []
+ },
+ "page": {
+  "slideType": [],
+  "title": [],
+  "background": [],
+  "locked": []
+ },
+ "pages": {
+  "add": [],
+  "duplicate": [],
+  "move": [],
+  "delete": []
+ },
+ "block": {
+  "x": [],
+  "y": [],
+  "w": [],
+  "h": [],
+  "text": [],
+  "level": [
+   "h1",
+   "h2",
+   "h3",
+   "h4",
+   "h5"
+  ],
+  "bold": [],
+  "shape": [
+   "rect",
+   "round",
+   "ellipse"
+  ],
+  "color": [],
+  "fill": [],
+  "surface": [],
+  "accent": [],
+  "stroke": []
+ },
+ "blocks": {
+  "left": [],
+  "center": [],
+  "right": [],
+  "top": [],
+  "middle": [],
+  "bottom": [],
+  "spaceX": [],
+  "spaceY": [],
+  "front": [],
+  "back": [],
+  "forward": [],
+  "backward": [],
+  "group": [],
+  "ungroup": [],
+  "scale": [],
+  "copyStyle": [],
+  "resetLook": [],
+  "resetColors": [],
+  "duplicate": [],
+  "delete": []
+ }
+}

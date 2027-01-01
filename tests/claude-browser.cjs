@@ -16,11 +16,11 @@ run('Claude: choice, consent, console login, subscription refused, generation, c
  const shot=async name=>{if(process.env.SHOTS)await tab.screenshot({path:path.join(process.env.SHOTS,`claude-${name}.png`),clip:{x:0,y:0,width:1100,height:1250}})};
  let asked='';const answer=ok=>tab.once('dialog',d=>{asked=d.message();return ok?d.accept():d.dismiss()});
  const settings=async()=>{await tab.click('#tabSettings');await tab.click('#setAi');await panel.waitFor()};
- const headers=[];tab.on('request',r=>{if(r.url().endsWith('/api/ai/page'))headers.push(r.headers()['x-ai-provider'])});
+ const headers=[];tab.on('request',r=>{if(/\/api\/ai\/(page|settings)$/.test(r.url()))headers.push(r.headers()['x-ai-provider'])});
 
  // 開いただけでは起動しない。初期値はCodexで、依頼に印も付かない。
  assert.equal(read('calls'),'');
- await note('表紙を作って');await tab.click('#generate');await notice('修正案ができました');assert.deepEqual(headers,[undefined]);
+ await note('表紙を作って');await tab.click('#generate');await notice('修正案ができました');assert.deepEqual(headers,[undefined,undefined]);
  assert.doesNotMatch(await tab.locator('#notice').textContent(),/費用/);await tab.click('#discard');assert.equal(read('calls'),'');
  const before=await saved();
 

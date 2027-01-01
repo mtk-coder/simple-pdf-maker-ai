@@ -31,7 +31,7 @@ async function run(name,test){
   tab.on('pageerror',e=>errors.push(e.message));
   tab.on('request',r=>{if(r.url().endsWith('/api/ai/page'))requests.push(r.postDataJSON())});
   const saved=()=>raw(tab).then(JSON.parse);
-  const notice=text=>tab.locator('#notice').filter({hasText:text}).waitFor();
+  const notice=text=>tab.locator('#notice').filter({hasText:text}).waitFor().catch(async()=>{throw Error(`「${text}」のお知らせが出ない。今のお知らせ: ${await tab.textContent('#notice')}`)});
   const note=async value=>{await tab.click('#addText');await tab.fill('#inspector textarea',value);await tab.press('#inspector textarea','Tab')};
   const openPage=n=>tab.locator('#outline li').nth(n-1).locator('button').first().click();
   const setSize=async(level,value)=>{await tab.click('#tabSettings');await tab.fill('#size-'+level,String(value));await tab.press('#size-'+level,'Tab')};

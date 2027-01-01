@@ -144,12 +144,13 @@
   }
 
   // ratioOf は、画像の元の縦横比を返す。
-  function request(doc,index,mode,ratioOf=b=>b.w/b.h){
+  // applied は、先に反映した設定の説明。同じ指示に、設定と紙面の両方が書いてあるときだけ渡す。
+  function request(doc,index,mode,ratioOf=b=>b.w/b.h,applied=[]){
     const p=doc.pages[index],typed=usesTools(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
     const marked=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
     return {mode,...(!typed?{}:p.slideType?{slideType:p.slideType,input:T.current(p,number)}:{method:p.method}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
-      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
+      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),...(applied.length?{applied}:{}),
       blocks:shown(p,typed).map(b=>{
         const style=typed||part?L.describe(b):null,mark=b=>({...marked(b),...(style?{style}:{})});
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};

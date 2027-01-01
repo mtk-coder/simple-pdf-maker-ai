@@ -72,6 +72,16 @@
     if(p.candidate)out.candidate=candidateBody(p,page,title,design,blocks);
     return out;
   }
+  // 採用前の、設定の変更案。1つずつの値は、当てるときに settings.js が確かめるので、ここでは形だけを見る。
+  function settingPlan(s,pages){
+    if(!s||typeof s!=='object')return null;
+    const simple=(v,depth=0)=>v===null||['string','boolean'].includes(typeof v)||Number.isFinite(v)||depth<5&&typeof v==='object'&&Object.values(v).every(x=>simple(x,depth+1));
+    const list=(v,max)=>(Array.isArray(v)?v:[]).slice(0,max),refs=v=>list(v,1000).filter(x=>typeof x==='string'&&/^p\d+n\d+$/.test(x)),kinds=['document','page','form','block','blocks','pages'];
+    const steps=list(s.steps,300).filter(x=>x&&typeof x==='object'&&kinds.includes(x.kind)&&simple(x)&&(x.kind!=='blocks'||Array.isArray(x.blocks)&&x.blocks.length)).map(copy);
+    const unable=list(s.unable,20).filter(x=>x&&typeof x==='object').map(x=>({note:str(x.note,'',20),what:str(x.what,'',200),reason:str(x.reason,'',300)}));if(!steps.length)return null;
+    const assets=Object.fromEntries(Object.entries(s.assets&&typeof s.assets==='object'?s.assets:{}).filter(([k,v])=>/^[\w-]{1,40}$/.test(k)&&typeof v==='string'&&v.length<=1500000&&imageShape.test(v)).slice(0,5));
+    return {mode:['page','all','range'].includes(s.mode)?s.mode:'page',page:clamp(Math.trunc(num(s.page,0)),0,pages-1),pages:list(s.pages,100).filter(Number.isInteger),steps,unable,layout:refs(s.layout),...(Object.keys(assets).length?{assets}:{})};
+  }
   // ロゴの画像。固定したページの写しと分け合えるよう、資料に1つだけ置き、設定からは番号で指す。使っていないものは残さない。
   const imageShape=/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
   function withAssets(doc,source){
@@ -94,12 +104,13 @@
       const design=p?.locked===true?p.design??m.design:m.design,body=pageBody(p,page,title,design);
       return {...body,...(p.method==='tools'?{method:'tools'}:{}),...T.normalizePage(p,page),...pageExtras(p,page,title,design,body.blocks)};
     })};
+    const plan=settingPlan(m.settingPlan,doc.pages.length);if(plan)doc.settingPlan=plan;
     return withAssets(doc,m.assets);
   }
   function fromStroke(points,color){
     const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);const x=Math.min(...xs)-4,y=Math.min(...ys)-4,w=Math.max(8,Math.max(...xs)-x+4),h=Math.max(8,Math.max(...ys)-y+4);
     return {id:id(),type:'ink',x,y,w,h,color,stroke:4,points:points.map(p=>[(p[0]-x)/w,(p[1]-y)/h])};
   }
-  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,withAssets,findings,fromStroke,hex};
+  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,settingPlan,withAssets,findings,fromStroke,hex};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfModel=exports;
 })(globalThis);
