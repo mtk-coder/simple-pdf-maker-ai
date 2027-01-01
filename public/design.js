@@ -4,16 +4,16 @@
   const T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme;
   const L=typeof module!=="undefined"?require('./look.js'):root.PdfLook;
   const A=typeof module!=="undefined"?require('./arrange.js'):root.PdfArrange;
-  // 保存データに残る識別子なので、公開後にキーを変えたり消したりしない。
+  // 保存データに残る識別子なので、公開後にキーを変えたり消したりしない。名前（label）と大きさの範囲は、document-settings.json の一覧から入れる。
   const templates={
-    original:{label:'指定なし（元の見た目）'},
-    business:{label:'ビジネス',guide:'提案書や報告書向け。濃紺の帯や見出しで要点を示し、淡い青の面で情報をまとめる。整然とした格子状の配置。',
+    original:{},
+    business:{guide:'提案書や報告書向け。濃紺の帯や見出しで要点を示し、淡い青の面で情報をまとめる。整然とした格子状の配置。',
       colors:{bg:'#ffffff',surface:'#eaf1f8',accent:'#17456e',onAccent:'#ffffff',text:'#1b2634',muted:'#4a5b6c'}},
-    simple:{label:'シンプル',guide:'文章を主役にする。面や帯は最小限にし、余白と文字の大きさの差で構成を見せる。',
+    simple:{guide:'文章を主役にする。面や帯は最小限にし、余白と文字の大きさの差で構成を見せる。',
       colors:{bg:'#ffffff',surface:'#f2f2f2',accent:'#222222',onAccent:'#ffffff',text:'#1f1f1f',muted:'#595959'}},
-    natural:{label:'ナチュラル',guide:'案内や紹介向け。生成りの背景に深い緑を合わせ、角丸の面と広めの余白で落ち着いた印象にする。',
+    natural:{guide:'案内や紹介向け。生成りの背景に深い緑を合わせ、角丸の面と広めの余白で落ち着いた印象にする。',
       colors:{bg:'#fbf8f1',surface:'#edf0e2',accent:'#3c5a36',onAccent:'#ffffff',text:'#2f2c26',muted:'#5f5a4e'}},
-    pop:{label:'ポップ',guide:'催しや告知向け。はっきりした色の面を大きく使い、短い言葉で目を引く。角丸の図形を使う。',
+    pop:{guide:'催しや告知向け。はっきりした色の面を大きく使い、短い言葉で目を引く。角丸の図形を使う。',
       colors:{bg:'#fffdf7',surface:'#ffe9d6',accent:'#b3261e',onAccent:'#ffffff',text:'#2b2230',muted:'#62525e'}},
   };
   // グラフの系列の色。この順に使う。隣り合う色を色覚の違いでも見分けられ、全テンプレートの背景と面に対して3以上の差がある。
@@ -32,22 +32,25 @@
   // 強調しない棒の色。muted を背景色に混ぜて淡くする。透かすと、後ろの目盛り線が見えてしまう。
   const restColor=colors=>'#'+[1,3,5].map(i=>Math.round(parseInt(colors.muted.slice(i,i+2),16)*.62+parseInt(colors.bg.slice(i,i+2),16)*.38).toString(16).padStart(2,'0')).join('');
   const fonts={
-    original:{label:'指定なし（元の見た目）',family:'system-ui, sans-serif'},
-    gothic:{label:'ゴシック',family:'"Yu Gothic", "YuGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
-    meiryo:{label:'メイリオ',family:'"Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
-    mincho:{label:'明朝',family:'"Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", serif'},
-    ud:{label:'UDゴシック',family:'"BIZ UDPGothic", "BIZ UDGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
+    original:{family:'system-ui, sans-serif'},
+    gothic:{family:'"Yu Gothic", "YuGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
+    meiryo:{family:'"Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
+    mincho:{family:'"Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", serif'},
+    ud:{family:'"BIZ UDPGothic", "BIZ UDGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
   };
   const lines={
-    original:{label:'指定なし（元の見た目）',value:1.18},
-    narrow:{label:'狭い',value:1.3},
-    normal:{label:'標準',value:1.5},
-    wide:{label:'広い',value:1.75},
-    xwide:{label:'とても広い',value:2},
+    original:{value:1.18},
+    narrow:{value:1.3},
+    normal:{value:1.5},
+    wide:{value:1.75},
+    xwide:{value:2},
   };
   // 文字サイズの5段階。size が既定の大きさで、既定を変えるときはここだけを直す。大きい順に並べる。
-  const levels={h1:{label:'表題',size:28},h2:{label:'見出し',size:24},h3:{label:'本文',size:20},h4:{label:'補足・表',size:16},h5:{label:'注記',size:13}};
-  const sizeRange=Object.freeze({min:8,max:180});
+  const levels={h1:{size:28},h2:{size:24},h3:{size:20},h4:{size:16},h5:{size:13}};
+  const listed=Object.fromEntries((typeof module!=="undefined"?require('./document-settings.json'):root.DocumentSettings).document.map(f=>[f.key,f]));
+  for(const [key,list] of Object.entries({template:templates,font:fonts,line:lines}))for(const id of Object.keys(list))list[id]={label:listed[key].options[id],...list[id]};
+  for(const k of Object.keys(levels))levels[k].label=listed[k].label;
+  const sizeRange=Object.freeze({min:listed.h1.min,max:listed.h1.max});
   const defaultSizes=()=>Object.fromEntries(Object.entries(levels).map(([k,l])=>[k,l.size]));
   // 以前の資料（LL〜SS と役割の倍率）を、保存時の大きさで開くためだけに使う。既定値を変えても、ここは変えない。
   const legacySizes={LL:28,L:24,M:20,S:16,SS:13};
@@ -121,10 +124,17 @@
     }
     delete b.own;delete b.colors;L.set(b,borderColor.look,undefined,fonts);
   }
+  // 色を1つだけ、選ぶ前に戻す。
+  function resetColor(b,key,design){
+    if(b.type==='part'){if(b.colors?.[key]===undefined)return;const {[key]:gone,...rest}=b.colors;if(Object.keys(rest).length)b.colors=rest;else delete b.colors;return}
+    const f=blockColors[b.type]?.find(f=>f.key===key),was=b.own?.[key];if(!f||was===undefined)return;
+    if(tones.includes(was)){b[f.tone]=was;b[key]=toneColor(colorsOf(design),key,was)}else b[key]=was;
+    const {[key]:gone,...rest}=b.own;if(Object.keys(rest).length)b.own=rest;else delete b.own;
+  }
   // テーマに従っていない、取り込んだ色や以前に直した色か。
   const isLoose=b=>!b.note&&!b.own&&(['text','ink'].includes(b.type)?!b.colorTone:b.type==='shape'&&!b.fillTone);
   function followTheme(b,blocks){
-    if(b.type==='ink'){b.colorTone='accent';return}
+    if(b.type==='ink'){b.colorTone=b.hand?'text':'accent';return}
     L.set(b,borderColor.look,undefined,fonts);
     if(b.fill!=='transparent')b.fillTone??='surface';
     if(b.type==='text')b.colorTone={accent:'onAccent',highlight:'onHighlight'}[b.fillTone??under(blocks,b)?.fillTone]??'text';
@@ -220,6 +230,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
+  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

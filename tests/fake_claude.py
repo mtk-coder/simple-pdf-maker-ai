@@ -6,7 +6,7 @@ login にはログインの種類、plan には動き、calls には呼ばれた
 import json, os, re, sys, time
 from pathlib import Path
 
-from fake_codex import assemble, reply
+from fake_codex import assemble, reply, sort_out
 
 HOME = Path(os.environ["CLAUDE_CONFIG_DIR"])
 # 本物の 2.1.358 に、ダミーの値を置いて確かめた出力。
@@ -66,7 +66,8 @@ def generate(args):
     message = json.loads(sys.stdin.buffer.readline())["message"]["content"]
     prompt = message[0]["text"]
     data = json.loads(re.search(r"<page_data>\n(.*)\n</page_data>", prompt, re.S).group(1))
-    notes = " ".join(n.get("text", "") for n in data["notes"])
+    sorting = "pages" in data  # 設定の読み分け
+    notes = "" if sorting else " ".join(n.get("text", "") for n in data["notes"])
     (HOME / "images").write_text(str(len(message) - 1))
     tools = value("--allowedTools").split(",") if "--allowedTools" in args else ["StructuredOutput"]
     emit(type="system", subtype="init", tools=tools + ["Bash"] * ("余計な道具" in notes), apiKeySource="/login managed key")
@@ -93,6 +94,9 @@ def generate(args):
         names = [t.removeprefix("mcp__slide__") for t in tools]
         kind = re.search(r"## 紙面の種類\n(?!- ).*?「(.+?)」（", prompt)
         settings = {f"mcp_servers.slide.{k}": json.dumps(v) for k, v in {"command": server["slide"]["command"], "args": server["slide"]["args"], "enabled_tools": names}.items()}
+        if sorting:
+            sort_out(settings, data)
+            finish(.01 if "費用あり" in prompt else 0, result="ok")
         assemble(settings, data, notes, kind and kind.group(1))
         if "費用なし" in notes:
             time.sleep(60)

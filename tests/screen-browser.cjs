@@ -1,6 +1,6 @@
 // 画面の配置。全部の部品に届くこと、画面の大きさごとの重なりとはみ出し、キーボードだけで最後まで通せることを、実際の画面で確かめる。Codexは模擬する。
-// 場面の名前（reach、keys、1000、1280、1440、1920）を引数に付けると、分けて走らせられる。環境変数 SHOTS にフォルダーを指定すると、画像を残す。
-const assert=require('node:assert/strict'),path=require('node:path');
+// 場面の名前（reach、keys、1000、1280、1440、1920）か「1/2」を引数に付けると、分けて走らせられる。環境変数 SHOTS にフォルダーを指定すると、画像を残す。
+const assert=require('node:assert/strict');
 const run=require('./browser-helper.cjs'),H=require('../public/theme.js');
 
 const text=(y,value,extra={})=>({type:'text',x:64,y,w:600,h:60,text:value,font:20,color:'#1b2634',fill:'transparent',level:'h3',colorTone:'text',...extra});
@@ -8,18 +8,22 @@ const memo=(y,value)=>({type:'text',note:true,x:400,y,w:300,h:60,text:value,font
 const table={type:'part',part:'table',x:64,y:200,w:600,h:160,data:{title:'',columns:[{label:'月'},{label:'売上'}],rows:[['4月','1,200'],['5月','1,500']]}};
 const page=(n,extra={})=>({title:n===2?'とても長い見出しのページでも、一覧からはみ出さないことを確かめる':`架空のページ${n}`,background:'#ffffff',tone:'bg',blocks:[text(64,'月別の売上',{level:'h1'}),table,text(420,'5月は連休があり、売上が多くなりました。'),{type:'shape',shape:'rect',x:64,y:600,w:200,h:90,fill:'#eaf1f8',fillTone:'surface'},memo(64,'5月を目立たせる'),memo(500,'短くする')],...extra});
 const doc=(count=6,extra={})=>({version:1,title:'駅前店の改装のご提案（架空）',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes:{h1:34,h2:24,h3:19,h4:16,h5:13}},pages:Array.from({length:count},(_,i)=>page(i+1,i?{}:{slideType:'compare.table'})),...extra});
+// 設定の変更と、紙面の作り直しの両方を頼む資料。
+const order='[[change_settings '+JSON.stringify({targets:['document'],changes:[['mainColor','#1d4ed8'],['accentColor','#b45309'],['pageNumber','footerRight'],['h1',36]].map(([key,value])=>({key,value}))})+']]';
+const planned=(count,layout=true)=>{const d=doc(count);d.pages[0].blocks.at(-2).text=(layout?'全体を青系にして、紙面も作り直して ':'全体を青系に ')+order;if(!layout)for(const [i,p] of d.pages.entries())p.blocks=p.blocks.filter((b,n)=>!b.note||!i&&n===p.blocks.length-2);return d};
 const choose=(tab,...at)=>tab.locator('#layers').selectOption(at.map(index=>({index})));
 
-// 部品の対応表（docs/09-screen.md）。場面ごとに、どの部品が、何回押せば使えるか。
+// 部品の対応表（docs/10-screen.md）。場面ごとに、どの部品が、何回押せば使えるか。
 const always={docTitle:0,saveState:0,eraseSaved:1,new:1,open:1,save:1,pptx:1,tabSettings:0,print:0,undo:0,redo:0,zoom:0,generateAll:0};
 const pages={addPage:0,pageUp:0,pageDown:0,dupPage:0,delPage:0,pageTitle:1,background:1,size:1};
 const PLACES={
- '何も選んでいないとき':{...always,...pages,lock:0,move:0,draw:0,drawShape:0,image:0,revert:0,chooseType:0,fillType:0,showNotes:0,noteLayers:0,addText:0,addShape:0,generate:0,generateRange:0,layers:0},
+ '何も選んでいないとき':{...always,...pages,lock:0,move:0,draw:0,drawHand:0,drawShape:0,image:0,revert:0,chooseType:0,fillType:0,showNotes:0,noteLayers:0,addText:0,addShape:0,generate:0,generateRange:0,layers:0},
  'ブロックを1つ選んだとき':{duplicate:0,delete:0,back:0,front:0,copyStyle:0,pasteStyle:0,alignTo:1,'data-align=left':1,'data-align=center':1,'data-align=right':1,'data-align=top':1,'data-align=middle':1,'data-align=bottom':1,spaceX:1,spaceY:1,backward:1,forward:1,group:1,ungroup:1},
  'ブロックを2つ選んだとき':{duplicate:0,delete:0,alignTo:0,'data-align=left':0,spaceX:0,spaceY:0,backward:0,forward:0,group:0,ungroup:0,copyStyle:0,pasteStyle:0},
- '指示ペン':{inkColor:0},'図形ペン':{shapeColor:0},
+ '指示ペン':{inkColor:0,inkStroke:0},'手描きペン':{handColor:0,handStroke:0},'図形ペン':{shapeColor:0,shapeStroke:0},
  '設定':{...always,tabPage:0,setLook:0,setText:0,setFrame:0,setAi:0,designTemplate:0,designFont:0,designLine:0,resetSizes:0,'size-h1':0,'size-h2':0,'size-h3':0,'size-h4':0,'size-h5':0},
  '案が2ページ分あるとき':{...always,...pages,adopt:0,adoptAll:0,redoAi:0,discard:0},
+ '設定と紙面の案があるとき':{docTitle:0,new:1,open:1,save:1,pptx:1,tabSettings:0,print:0,undo:0,redo:0,zoom:0,adopt:0,adoptAll:0,redoAi:0,discard:0,dropPlan:0},
  '採用した後':{revert:0,revertAll:0},
  '生成中':{cancelAi:0},
 };
@@ -46,7 +50,7 @@ async function reach({tab,load,notice,shot}){
  assert.equal(await tab.locator('#outline .page-ai:visible').count(),3);
  await choose(tab,0);await check('ブロックを1つ選んだとき');await tab.locator('#arrangeMore summary').click();
  await choose(tab,0,1);await check('ブロックを2つ選んだとき');
- await tab.click('#draw');await check('指示ペン');await tab.click('#drawShape');await check('図形ペン');await tab.click('#move');
+ await tab.click('#draw');await check('指示ペン');await tab.click('#drawHand');await check('手描きペン');await tab.click('#drawShape');await check('図形ペン');await tab.click('#move');
  // 設定。テーマの項目は、定義にあるものが全部、分類のタブと「詳しい設定」だけで開く。
  await tab.click('#tabSettings');await check('設定');const shown=new Set();
  for(const id of ['setLook','setText','setFrame']){
@@ -62,6 +66,11 @@ async function reach({tab,load,notice,shot}){
  assert.deepEqual(await tab.locator('main button.primary:visible').evaluateAll(a=>a.map(b=>b.id)),['adopt']);assert.deepEqual(await tab.locator('#review button:visible:disabled').count(),0);
  assert.deepEqual(await tab.locator('#asked li').allTextContents(),['5月を目立たせる','短くする']);
  await tab.click('#adoptAll');await notice('採用しました');await check('採用した後');
+ // 設定の変更案。変える設定、影響するページ、見本の切り替えが「案の確認」に並び、使えないページの操作は出ない。
+ await load(planned(3));await tab.click('#generateAll');await notice('設定の変更案ができました');await check('設定と紙面の案があるとき');
+ assert.equal(await tab.locator('#review #plan .plan-pages button:visible').count(),3);assert.deepEqual(await tab.locator('#review button:visible:disabled').count(),0);
+ for(const id of ['pageTools','allTools','editTools','ask'])assert.ok(await tab.locator('#'+id).isHidden(),id);assert.equal(await tab.locator('#outline .page-ai:visible').count(),0);
+ await tab.locator('#plan .plan-pages button').nth(2).click();assert.equal(await tab.evaluate(()=>document.activeElement.textContent),'3');assert.match(await tab.textContent('#compareTitle'),/3ページ目/);
  const slow=doc(1);slow.pages[0].blocks.at(-1).text='遅い処理';await load(slow);await tab.click('#generate');await tab.locator('#busy').waitFor();await check('生成中');await tab.click('#cancelAi');await notice('中止しました');
  // 番号（id）のある部品は、全部が対応表にある。部品を足したら、置き場所もここに書く。
  const all=await tab.evaluate(()=>[...document.querySelectorAll('header,main,#busy')].flatMap(r=>[...r.querySelectorAll('button[id],input[id],select[id],textarea[id],summary[id]')]).map(e=>e.id).filter(id=>!/^(theme-|themeColors$)/.test(id)));
@@ -117,12 +126,18 @@ const sizes=width=>async({tab,load,notice,shot,openPage})=>{
  const click=async(x,y,shift)=>{const r=await tab.locator('#stage').boundingBox(),k=r.width/794;if(shift)await tab.keyboard.down('Shift');await tab.mouse.click(r.x+x*k,r.y+y*k);if(shift)await tab.keyboard.up('Shift')};
  await click(100,450);await look('ブロックを選択',{fields:1});await click(100,90,true);await look('複数選択',{fields:0});
  await tab.locator('#noteLayers').selectOption({index:0});await look('指示を選択',{fields:1});
- await tab.click('#draw');await look('指示ペン');await tab.click('#drawShape');await look('図形ペン');await tab.click('#move');
+ await tab.click('#draw');await look('指示ペン');await tab.click('#drawHand');await look('手描きペン');await tab.click('#drawShape');await look('図形ペン');await tab.click('#move');
  await tab.click('#lock');await look('固定');await tab.click('#lock');
  await tab.click('#tabSettings');for(const id of ['setLook','setText','setFrame','setAi']){await tab.click('#'+id);if(id==='setAi')await tab.locator('#panelAi [data-action=status]:visible').first().waitFor();await look('設定-'+id)}await tab.click('#tabPage');
  await tab.click('#generateAll');await notice('6ページの修正案ができました');await look('見比べ');
  // 見比べの間は、左の一覧を細くして、2枚の紙面に場所を回す。
  const left=await tab.evaluate(()=>document.querySelector('.left').getBoundingClientRect().width);await tab.click('#discard');await openPage(1);assert.ok(left<115,String(left));
+ // 設定の変更案。一覧が長くても、紙面の大きさは、ふつうの見比べと同じ。
+ const plain=problems.length?0:wide.find(w=>w[0]==='見比べ')[1];
+ await load(planned(6,false));await tab.click('#generate');await notice('設定の変更案ができました');await look('設定の変更案');
+ await load(planned(6));await tab.click('#generateAll');await notice('設定の変更案ができました');await look('設定と紙面の案');
+ if(plain)for(const [scene,...sheets] of wide.filter(w=>w[0].startsWith('設定の変更案')||w[0]==='設定と紙面の案'))assert.ok(sheets.every(w=>w>=plain),`${scene}: ${sheets} は ${plain} より小さい`);
+ await tab.click('#discard');await tab.click('#discard');
  // 横長の資料でも、全体が見える。
  const flat=doc(2,{width:1123,height:794});await load(flat);await look('横長');await tab.click('#generate');await notice('修正案ができました');await look('横長の見比べ');
  assert.deepEqual([problems.length,problems.slice(0,15)],[0,[]]);
@@ -163,5 +178,4 @@ async function keys({tab,load,saved,notice,requests}){
  await go('Tab',()=>Boolean(document.activeElement.closest('#outline')),'ページの一覧',8);await tab.keyboard.press('Enter');assert.ok(await tab.evaluate(()=>Boolean(document.activeElement.closest('#outline'))));
 }
 const scenes={reach,keys,...Object.fromEntries([1000,1280,1440,1920].map(w=>[String(w),sizes(w)]))};
-const only=process.argv[2];
-(async()=>{for(const [name,scene] of Object.entries(scenes))if(!only||only===name)await run('screen: '+name,t=>scene({...t,shot:n=>process.env.SHOTS&&t.tab.screenshot({path:path.join(process.env.SHOTS,n+'.png')})}))})();
+run.scenes('screen',scenes);

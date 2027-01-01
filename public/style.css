@@ -899,6 +899,10 @@ article {
     color: var(--note)
 }
 
+#drawHand {
+    color: #226644
+}
+
 #drawShape {
     color: var(--made)
 }
@@ -909,10 +913,21 @@ article {
     color: #fff
 }
 
+#drawHand[aria-pressed=true] {
+    border-color: #226644;
+    background: #226644;
+    color: #fff
+}
+
 #drawShape[aria-pressed=true] {
     border-color: var(--made);
     background: var(--made);
     color: #fff
+}
+
+.pen-size {
+    width: 3.6em;
+    min-height: 32px
 }
 
 .pen-options {
@@ -1096,6 +1111,12 @@ article {
     cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l2-8L18 8l6 6L10 28z' fill='%231f5f99' stroke='white' stroke-width='1.5'/%3E%3Crect x='21' y='2' width='9' height='8' fill='white' stroke='%231f5f99' stroke-width='2'/%3E%3C/svg%3E") 2 30, cell
 }
 
+/* 手描きペンは、緑のペンと波線のカーソルにする */
+#stage[data-tool=hand],
+#stage[data-tool=hand] * {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l2-8L18 8l6 6L10 28z' fill='%23226644' stroke='white' stroke-width='1.5'/%3E%3Cpath d='M13 29q3-5 6 0t6 0t5-2' fill='none' stroke='%23226644' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E") 2 30, text
+}
+
 #stage:not([data-tool=move]) .handle,
 #stage:not([data-tool=move]) .turn {
     display: none
@@ -1116,6 +1137,8 @@ article {
 
 .block.tidy,
 .block.tidy svg,
+.block.hand,
+.block.hand svg,
 .block.shaded,
 .block.shaded svg {
     overflow: visible
@@ -1652,6 +1675,95 @@ article {
     border-top: 1px solid var(--line);
     background: var(--bar);
     padding-top: 12px
+}
+
+/* 設定の変更案。何を、何から何へ変えるか */
+#plan {
+    margin-top: 10px;
+    overflow-wrap: anywhere
+}
+
+#plan h3 {
+    margin: 0 0 6px
+}
+
+#plan ul {
+    margin: 2px 0 10px;
+    padding-left: 18px
+}
+
+#plan li {
+    margin-bottom: 4px
+}
+
+#plan p {
+    margin: 6px 0 2px
+}
+
+#plan small {
+    color: var(--soft)
+}
+
+#plan .quote {
+    display: block
+}
+
+#plan .plan-warn {
+    color: #8a3b00
+}
+
+#plan .swatch {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-right: 4px;
+    border: 1px solid #8a8a8a;
+    border-radius: 3px;
+    vertical-align: -2px
+}
+
+.plan-pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 4px 0 12px
+}
+
+.plan-pages button {
+    min-width: 34px;
+    padding: 4px 8px
+}
+
+.plan-pages button[data-affected=true] {
+    border-color: var(--act);
+    font-weight: 700
+}
+
+.plan-pages button[aria-pressed=true] {
+    border-color: var(--act);
+    background: var(--act);
+    color: #fff
+}
+
+.no-page {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--soft)
+}
+
+/* やり直しと、元のままにするは、横に並べる。ほかは1つずつ */
+#review .send {
+    grid-template-columns: 1fr 1fr
+}
+
+#review .send > :not(#redoAi, #discard) {
+    grid-column: 1 / -1
+}
+
+#review .send > button {
+    padding-inline: 4px
 }
 
 #findings {

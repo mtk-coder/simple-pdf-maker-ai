@@ -25,6 +25,26 @@
     if(type.assets==='required'&&!finished(p).some(b=>b.type==='image'||(b.type==='ink'&&!tidy(b))))return `「${type.label}」には画像が必要です。「＋ 画像」で追加してください。`;
     return null;
   }
+  // 描いたままの手描き。図形に整えたものは、図形ペンの図形と同じに扱う。
+  const isHand=b=>b.type==='ink'&&Boolean(b.hand)&&!tidy(b);
+  // 枠どうしが重なるか。端が触れるくらいは数えない。
+  const meets=(a,b,slack=3)=>{const p=A.bounds(a),q=A.bounds(b);return p.x+p.w>q.x+slack&&q.x+q.w>p.x+slack&&p.y+p.h>q.y+slack&&q.y+q.h>p.y+slack};
+  // 手描きが、今の文字や図に重ねて書いてあるか。下線、丸囲み、蛍光ペンなど。
+  const marked=(b,blocks)=>blocks.some(q=>!q.note&&['text','part','image'].includes(q.type)&&meets(b,q));
+  // 手描きの大きさは、大きさについての指示があるときだけ変える。そのときも縦横比は保つ。
+  // 大きさの指示を、もう設定の変更で反映していれば（applied）、ここでは変えない。
+  const asksSize=(p,applied=[])=>!applied.some(a=>/大きさ|文字サイズ|ページサイズ|拡大|幅|高さ/.test(a.split('：')[0]))&&pending(p).some(b=>/大き|小さ|拡大|縮小|サイズ|縮め|広げ|倍/.test(b.text??b.description??''));
+  // AIの示した枠の中央に、元の大きさのまま置く。場所が同じなら、元の値をそのまま使う。
+  function handBox(b,at,area,resize){
+    if(['x','y','w','h'].every(k=>Math.abs(at[k]-b[k])<=1))return {x:b.x,y:b.y,w:b.w,h:b.h};
+    const k=resize?Math.max(8/b.w,8/b.h,Math.min(at.w/b.w,at.h/b.h)):1,w=b.w*k,h=b.h*k,put=(from,size,own,low,room)=>own>room?low:M.clamp(Math.round(from+(size-own)/2),low,low+room-own);
+    return {x:put(at.x,at.w,w,area.x,area.w),y:put(at.y,at.h,h,area.y,area.h),w,h};
+  }
+  // 手描きのおおまかな形。長い線から順に12本まで、点は全体で40くらいに減らす。
+  function sketch(b){
+    const size=s=>{const q=S.boundsOf(s);return Math.hypot(q.w,q.h)},all=M.strokesOf(b),most=new Set([...all].sort((p,q)=>size(q)-size(p)).slice(0,12)),lines=all.filter(s=>most.has(s)),step=Math.max(1,Math.ceil(lines.flat().length/40));
+    return lines.map(s=>s.filter((_,i)=>i%step===0||i===s.length-1).map(p=>p.map(Math.round)));
+  }
   const box=b=>({x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w),h:Math.round(b.h)});
 
   const theme=node?require('./theme.js'):root.PdfTheme;
@@ -151,17 +171,18 @@
   }
 
   // ratioOf は、画像の元の縦横比を返す。
-  function request(doc,index,mode,ratioOf=b=>b.w/b.h){
+  // applied は、先に反映した設定の説明。同じ指示に、設定と紙面の両方が書いてあるときだけ渡す。
+  function request(doc,index,mode,ratioOf=b=>b.w/b.h,applied=[]){
     const p=doc.pages[index],typed=usesTools(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
-    const marked=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
+    const aimed=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
     return {mode,...(!typed?{}:p.slideType?{slideType:p.slideType,input:T.current(p,number)}:{method:p.method}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
-      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
+      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),...(applied.length?{applied}:{}),
       blocks:shown(p,typed).map(b=>{
-        const style=typed||part?L.describe(b):null,mark=b=>({...marked(b),...(style?{style}:{})});
+        const style=typed||part?L.describe(b):null,mark=b=>({...aimed(b),...(style?{style}:{})});
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(tidy(b)?{form:S.forms[b.form],...(b.form==='arrow'?{direction:S.facing(b)}:{})}:{}),...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(tidy(b)?{form:S.forms[b.form],...(b.form==='arrow'?{direction:S.facing(b)}:{})}:{}),...(isHand(b)?{hand:true,...(marked(b,finished(p))?{over:true}:{}),...(asksSize(p,applied)?{}:{keep:true}),strokes:sketch(b)}:{}),...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
       })};
   }
 
@@ -210,8 +231,9 @@
   // 返答の段階が5種類のどれでもないときは、置き換える文字の段階か、本文にする。
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
-  function convert(result,doc,index,part=null){
+  function convert(result,doc,index,part=null,applied=[]){
     const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),sources=new Map(),styles=new Map(),before=part?part.targets:shown(p,typed),report={changes:[],missing:[],recolored:[],restyled:[]};
+    const origin=new Map(); // 手描きなどの素材が、どれの続きか
     // 範囲の中の部品の中身。位置が返らなくても、直した部品は元の場所に残す。
     const edited=new Map();
     if(part)part.targets.forEach((b,i)=>{
@@ -238,11 +260,12 @@
       const held=s.type==='asset'?kept[s.asset-1]:before[(part?s.replaces:typed?s.source:0)-1];
       if(held?.pin)Object.assign(at,box(held));
       else if(held?.angle){const given={...box(s),angle:held.angle},r=A.bounds(given);Object.assign(at,given.w>=8&&given.h>=8&&r.x>=area.x-4&&r.y>=area.y-4&&r.x+r.w<=right+4&&r.y+r.h<=bottom+4?box(given):box(held))}
+      if(held&&isHand(held)&&!held.pin)Object.assign(at,handBox(held,box(s),area,asksSize(p,applied)));
       const fillTone=['bg','surface','accent',...extra].includes(s.fill)?s.fill:null;
       if(s.type==='asset'){
         const original=kept[s.asset-1];
         if(!original||used.has(original)||(part&&!part.targets.includes(original)))continue;
-        used.add(original);const b={...M.copy(original),...at,id:M.id()};if(edited.has(original))b.data=edited.get(original);
+        used.add(original);const b={...M.copy(original),...at,id:M.id()};origin.set(b.id,original);if(edited.has(original))b.data=edited.get(original);
         if(b.type==='image'&&s.fit==='cover')b.fit='cover';else if(s.fit==='contain'&&b.fit!=='contain')for(const k of ['fit','cropX','cropY'])delete b[k];
         add(b,s);
       }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
@@ -262,7 +285,13 @@
     for(const [original,data] of edited)if(!used.has(original)){used.add(original);const b={...M.copy(original),id:M.id(),data};blocks.push(b);slots.set(b.id,original)}
     // 図形ペンの図形と手描きの線は完成物。指示で消すと返答に書かれたもののほかは、返答から漏れても元の場所に残す。
     const gone=pending(p).length&&Array.isArray(result?.removed)?result.removed:[];
-    kept.forEach((b,i)=>{if(b.type!=='ink'||used.has(b)||gone.includes(i+1)||(part&&!part.targets.includes(b)))return;used.add(b);const same={...M.copy(b),id:M.id()};blocks.push(same);slots.set(same.id,b)});
+    kept.forEach((b,i)=>{if(b.type!=='ink'||used.has(b)||gone.includes(i+1)||(part&&!part.targets.includes(b)))return;used.add(b);const same={...M.copy(b),id:M.id()};origin.set(same.id,b);blocks.push(same);slots.set(same.id,b)});
+    // 手描きは、AIが後から面を敷いても隠れないように、いちばん前に置く。利用者が文字や図の後ろに回していたものは、面のすぐ前に置く。
+    if(!part){
+      const was=finished(p),behind=b=>was.slice(was.indexOf(b)+1).some(q=>q.type!=='ink'&&meets(b,q)),hands=was.filter(isHand).flatMap(b=>{const n=blocks.find(n=>origin.get(n.id)===b);return n?[[n,behind(b)]]:[]});
+      const low=hands.filter(([,back])=>back).map(([n])=>n),top=hands.filter(([,back])=>!back).map(([n])=>n),rest=blocks.filter(b=>!low.includes(b)&&!top.includes(b)),first=rest.findIndex(b=>b.type!=='shape'),at=first<0?rest.length:first;
+      blocks.splice(0,blocks.length,...rest.slice(0,at),...low,...rest.slice(at),...top);
+    }
     // 今のカードを残したときは、載せてある画像も一緒に残す。
     if(!part){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]),more=finished(p).filter(b=>inside(b)&&!used.has(b));more.forEach(b=>used.add(b));blocks.push(...more.map(b=>({...M.copy(b),id:M.id()})))}
     if(!part&&!answered)throw new Error('AIの返答に紙面の内容がありませんでした。');
@@ -289,7 +318,7 @@
   // 内容の左右の端を、共通の余白にそろえる。端まで伸ばした帯や画像と、意図して片側に寄せた配置は動かさない。
   function align(blocks,width,design){
     // 傾けたものと、位置を固定したものも動かさない。
-    const m=D.margin(width,design),bleeds=b=>b.angle||b.pin||!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
+    const m=D.margin(width,design),bleeds=b=>b.angle||b.pin||isHand(b)||!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
     const pad=b=>b.type==='text'&&!b.fillTone?5:0; // 面のない文字は、枠の内側の余白の分だけ外に出す
     const left=b=>b.x+pad(b),right=b=>b.x+b.w-pad(b),body=blocks.filter(b=>!bleeds(b));
     if(!body.length)return blocks;
@@ -311,11 +340,11 @@
   }
 
   // 返答から、ページの修正案を作る。measure は、各文章に必要な高さを返す。
-  function propose(result,doc,index,mode,measure){
+  function propose(result,doc,index,mode,measure,applied=[]){
     const p=doc.pages[index],part=mode==='range'?range(doc,p):null,findings=M.findings(result);
     // 作れる部分がなく、足りない情報だけが返った。修正案は作らない。
     if(findings.missing&&!result.blocks?.length)return {candidate:null,dropped:0,missing:findings.missing};
-    const {blocks,merge,dropped,report}=convert(result,doc,index,part);
+    const {blocks,merge,dropped,report}=convert(result,doc,index,part,applied);
     if(part){
       // 置き換えた文章も、フォームの値と照らし合わせる。
       const texts=(result.blocks??[]).flatMap(s=>{const old=part.targets[s?.replaces-1];return old?.type==='text'&&s.type==='text'&&typeof s.text==='string'?[{before:old.text,now:s.text}]:[]});
@@ -329,7 +358,9 @@
     const aligned=part?blocks:align(blocks,doc.width,doc.design);
     const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height-(D.frame(doc,p)?.bottom??0));
     const look=part?{background:p.background,...(p.tone?{tone:p.tone}:{})}:{background:p.background,tone:'bg'};
-    return {candidate:{title:p.title,...look,blocks:M.copy(merge(fitted)),mode,...findings},dropped};
+    // 元は離れていた手描きに、文字や図の枠が重なったか。
+    const all=merge(fitted),apart=finished(p).filter(b=>isHand(b)&&!marked(b,finished(p))).map(b=>JSON.stringify(b.points)),covered=all.some(b=>isHand(b)&&apart.includes(JSON.stringify(b.points))&&marked(b,all));
+    return {candidate:{title:p.title,...look,blocks:M.copy(all),mode,...findings},dropped,...(covered?{covered}:{})};
   }
 
   // 枠からあふれる文字や表の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。

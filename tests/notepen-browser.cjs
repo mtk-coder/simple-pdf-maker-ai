@@ -11,7 +11,7 @@ const doc=()=>({version:1,title:'架空の資料',width:794,height:1123,design:{
  {title:'三',background:'#ffffff',tone:'bg',slideType:'message.bullets',blocks:[text(60,'三ページ目の本文')]}]});
 const plain=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 
-run('pen drawings group by nearness, take a description, and carry it through every kind of request',async({tab,requests,saved,notice,openPage,load,pdf})=>{
+run('pen drawings group by nearness, take a description, and carry it through every kind of request',async({tab,requests,saved,notice,idle,openPage,load,pdf})=>{
  const shot=name=>process.env.SHOTS&&tab.screenshot({path:path.join(process.env.SHOTS,name+'.png')});
  const notes=async(n=0)=>(await saved()).pages[n].blocks.filter(b=>b.note),count=async n=>(await notes(n)).map(b=>1+(b.starts?.length??0));
  const options=id=>tab.locator(`#${id} option`).allTextContents();
@@ -74,7 +74,7 @@ run('pen drawings group by nearness, take a description, and carry it through ev
  requests.length=0;await tab.click('#generateRange');await notice('修正案ができました');assert.equal(requests[0].mode,'range');check(requests[0]);await tab.click('#discard');
  // 残りのページにも同じ指示を置き、全ページで確かめる。
  const all=await saved();for(const p of all.pages.slice(1))p.blocks.push(...all.pages[0].blocks.filter(b=>b.note));await load(all);
- requests.length=0;await tab.click('#generateAll');await tab.locator('#busy').waitFor();await tab.waitForFunction(()=>document.querySelector('#busy').hidden);
+ requests.length=0;await tab.click('#generateAll');await idle();
  assert.equal(requests.length,3);requests.forEach(check);assert.ok(requests.some(r=>r.method==='tools')&&requests.some(r=>r.slideType));
  // 採用すると、絵のまとまりごと反映済みになる。次の線は加わらない。
  await openPage(1);await tab.click('#adopt');await openPage(1);const done=await notes();assert.ok(done.length===2&&done.every(b=>b.done&&b.description));

@@ -157,6 +157,32 @@ def untyped(tools, data, notes):
         tools("finish_page")
 
 
+def sort_out(settings, data):
+    """設定の読み分け。指示の「[[change_settings {…}]]」を、そのままツールの呼び出しにする。
+
+    ほかの指示は、紙面を作る作業へ回す。「紙面も」があれば両方。失敗の言葉は、紙面を作るときの模擬と分けるため「読み分けで…」と書く。
+    """
+    notes = [n for p in data["pages"] for n in p.get("notes", []) if n.get("text")]
+    text = " ".join(n["text"] for n in notes)
+    if "読み分けで遅い" in text:
+        time.sleep(60)
+    if "読み分けで失敗" in text:
+        sys.exit("stream error at C:/private/path")
+    tools, layout = Tools(settings), []
+    for n in notes:
+        calls = re.findall(r"\[\[(\w+) (\{.*?\})\]\]", n["text"])
+        for name, args in calls:
+            args = {"note": n["ref"], **({} if name == "report_unable" else {"quote": n["text"][:20]}), **json.loads(args)}
+            answer = tools(name, **args)
+            if not answer["ok"]:
+                print(answer, file=sys.stderr)
+                tools("report_unable", note=n["ref"], what=name, reason=answer.get("error", "断られました"))
+        if not calls or "紙面も" in n["text"]:
+            layout.append(n["ref"])
+    if "読み分けで終わらない" not in text:
+        tools("finish", layout=layout)
+
+
 def home(name):
     """FAKE_CODEX_HOME のファイルで、ログインの状態と動きを決める。認証情報の代わりに、方法の名前だけを置く。"""
     folder = os.environ.get("FAKE_CODEX_HOME")
@@ -246,6 +272,11 @@ def main():
     prompt = sys.stdin.buffer.read().decode("utf-8")
     args = sys.argv[1:]
     data = json.loads(re.search(r"<page_data>\n(.*)\n</page_data>", prompt, re.S).group(1))
+    settings = dict(v.split("=", 1) for flag, v in zip(args, args[1:]) if flag == "-c")
+    if "pages" in data:
+        if home("auth") and not home("auth").exists():
+            sys.exit("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.")
+        return sort_out(settings, data)
     notes = " ".join(n.get("text") or n.get("description", "") for n in data["notes"])
     if "未ログイン" in notes or (home("auth") and not home("auth").exists()):
         sys.exit("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.")
@@ -255,7 +286,6 @@ def main():
         sys.exit("stream error at C:/private/path")
     if "遅い" in notes:
         time.sleep(60)
-    settings = dict(v.split("=", 1) for flag, v in zip(args, args[1:]) if flag == "-c")
     if "mcp_servers.slide.command" in settings:
         kind = re.search(r"## 紙面の種類\n(?!- ).*?「(.+?)」（", prompt)
         return assemble(settings, data, notes, kind and kind.group(1))

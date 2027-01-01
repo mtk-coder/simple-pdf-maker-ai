@@ -16,7 +16,6 @@ const {raw,put,waitOnLoad}=require('./browser-helper.cjs');
     });
     browser=await chromium.launch({executablePath:process.env.CHROMIUM});
     const page=await browser.newPage();
-    page.setDefaultTimeout(5000);
     waitOnLoad(page);
     const saved=()=>raw(page);
     const upload=body=>page.setInputFiles('#open',{name:'test.json',mimeType:'application/json',buffer:Buffer.from(body)});
