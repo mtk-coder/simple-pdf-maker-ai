@@ -126,7 +126,17 @@ def main():
         # 範囲外への書き込みも混ぜ、アプリ側で防げることを確かめる。
         blocks = [block(**{k: b[k] for k in "xywh"}, text=f"直した文章{b['number']}", replaces=b["number"]) for b in targets]
         blocks.insert(0, block(type="shape", x=0, y=0, w=2000, h=2000, fill="surface", replaces=99))
-        out.write_text(json.dumps({"blocks": [] if "消して" in notes else blocks}, ensure_ascii=False), encoding="utf-8")
+        # 表や図の中身は、指示の「r0.v0=1600」「+r0」「-r1」をそのまま変更にする。範囲外への変更も混ぜる。
+        part = next((b for b in targets if b.get("fields")), None)
+        more = {}
+        if part:
+            edits = [dict(target=99, op="set", key="r0.c0", value="範囲外")]
+            edits += [dict(target=part["number"], op="add", key=k, value="") for k in re.findall(r"\+(r\d+|head)", notes)]
+            edits += [dict(target=part["number"], op="set", key=k, value=v) for k, v in re.findall(r"((?:r|new|head)\d*\.\w+)=(\S+)", notes)]
+            edits += [dict(target=part["number"], op="remove", key=k, value="") for k in re.findall(r"-(r\d+)", notes)]
+            blocks = [b for b in blocks if b["replaces"] != part["number"]] + [block(type="asset", asset=part["asset"], replaces=part["number"], **{k: part[k] for k in "xywh"})]
+            more = {"edits": edits, "unable": ["折れ線に変える"] if "折れ線" in notes else []}
+        out.write_text(json.dumps({"blocks": [] if "消して" in notes and not part else blocks, **more}, ensure_ascii=False), encoding="utf-8")
         return
     blocks = [
         block(type="shape", x=0, y=0, w=data["width"], h=140, fill="accent"),

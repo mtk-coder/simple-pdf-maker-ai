@@ -77,6 +77,69 @@
     return {outlines:outlines.length,targets,area:{x,y,w,h},limit:Math.min(doc.height,...below)};
   }
 
+  // 範囲指定で直せる、部品の中身の一覧。key は右パネルの欄と同じ。
+  const fieldsOf=b=>P.editable(b).sections.flatMap(s=>s.fields.map(f=>({key:`${s.key}.${f.key}`,label:`${s.label(b.data)} / ${f.label}`,value:f.get(b.data)})));
+  // AIの返した変更を、1つずつ確かめながら当てる。使えない変更は当てずに、理由を返す。
+  function applyEdits(b,edits){
+    let data=M.copy(b.data);const list=()=>P.editable({part:b.part,data}).sections,changed=[],rejected=[],fresh=[],given=[],name=P.labels[b.part],quote=v=>v.trim()?`「${v.replace(/\s+/g,' ').slice(0,60)}」`:'空欄';
+    const attempt=f=>{const next=M.copy(data);f(next);data=P.normalize({part:b.part,data:next}).data};
+    // 足した行は new1、new2 と呼ぶ。今の場所は fresh に持つ。
+    const rowOf=key=>{const m=/^new(\d+)$/.exec(key);return m?fresh[m[1]-1]===undefined?null:'r'+fresh[m[1]-1]:/^r\d+$/.test(key)?'r'+origin[key.slice(1)]:key};
+    const origin=Object.fromEntries(list().filter(s=>/^r\d+$/.test(s.key)).map(s=>[s.key.slice(1),Number(s.key.slice(1))]));
+    const add=e=>{
+      const count=list().filter(s=>/^r\d+$/.test(s.key)).length,after=e.key==='head'?-1:/^r\d+$/.test(e.key)?origin[e.key.slice(1)]:count-1,to=(after??count-1)+1;
+      attempt(d=>{P.editable({part:b.part,data}).add.run(d);if(to<count)P.move({part:b.part,data:d},count,to)});
+      for(const k of Object.keys(origin))if(origin[k]>=to)origin[k]++;
+      fresh.forEach((n,i)=>{if(n>=to)fresh[i]++});fresh.push(to);given.push(new Set());
+      // 仮の名前は残さない。中身は、続く set で入れる。
+      changed.push({add:true,at:fresh.length-1,key:`new${fresh.length}`});
+    };
+    const set=e=>{
+      const [row,...rest]=e.key.split('.'),section=list().find(s=>s.key===rowOf(row)),field=section?.fields.find(f=>f.key===rest.join('.'));if(!field)throw new Error('その欄がないため');
+      const made=/^new(\d+)$/.exec(row);
+      // 同じ欄のほかの値に桁区切りがあれば、書き方をそろえる。
+      const peers=list().flatMap(s=>s.fields.filter(f=>f.key===field.key).map(f=>f.get(data))),commas=peers.some(v=>/^[+-]?\d{1,3}(,\d{3})+/.test(v.trim()));
+      const before=field.get(data),value=(commas?e.value.trim().replace(/^([+-]?)(\d{4,})(?=(\.\d+)?$)/,(m,sign,n)=>sign+n.replace(/\B(?=(\d{3})+$)/g,',')):e.value).slice(0,field.max),where=`${name} ${section.label(data)} / ${field.label}`;if(before===value){if(made)given[made[1]-1].add(field.key);return}
+      attempt(d=>field.set(d,value));const now=list().find(s=>s.key===rowOf(row)).fields.find(f=>f.key===field.key).get(data);
+      if(made)given[made[1]-1].add(field.key);
+      if(now!==before)changed.push({text:made?`${name} 足した行 / ${field.label}: ${quote(now)}`:`${where}: ${quote(before)}→${quote(now)}`,label:`${name} ${field.label}`,before:made?'':before,now,...(made?{made:Number(made[1])}:{})});
+    };
+    for(const e of edits.filter(e=>e.op==='add'))try{add(e)}catch(error){rejected.push([e,error.message])}
+    // 開始と終了のように、片方だけでは決まりに合わないものがあるので、残りをもう一度試す。
+    let left=edits.filter(e=>e.op==='set');for(let pass=0;left.length&&pass<3;pass++){const failed=[];for(const e of left)try{set(e)}catch(error){failed.push([e,error.message])}if(pass===2)rejected.push(...failed);left=failed.map(([e])=>e)}
+    // 足した行で中身が決まらなかったものは、仮の名前や前の行の日付が紙面に出ないように外す。
+    const needs={chart:['name'],flow:['head'],timeline:['date','head',...(data.items?.some(s=>s.end)?['end']:[]),...(data.form==='lanes'?['lane']:[])]}[b.part]??[];
+    fresh.forEach((at,i)=>{
+      if(given[i].size&&needs.every(k=>given[i].has(k))){const drop=b.part==='cards'?'head':b.part==='timeline'?'lane':null;if(drop&&!given[i].has(drop))attempt(d=>{delete (d.cards??d.items)[at][drop]});return}
+      const lacks=P.editable({part:b.part,data}).sections.find(s=>s.key==='r'+at).fields.filter(f=>needs.includes(f.key)&&!given[i].has(f.key)).map(f=>f.label).join('、');
+      attempt(d=>P.editable({part:b.part,data}).sections.find(s=>s.key==='r'+at).remove.run(d));changed.splice(changed.findIndex(c=>c.add&&c.at===i),1);
+      for(let k=changed.length-1;k>=0;k--)if(changed[k].made===i+1)changed.splice(k,1);
+      fresh.forEach((n,k)=>{if(n>at)fresh[k]--});for(const k of Object.keys(origin))if(origin[k]>at)origin[k]--;
+      rejected.push([{key:'行の追加'},`足す行の${lacks||'中身'}が指示から決まらないため`]);
+    });
+    const gone=[...new Set(edits.filter(e=>e.op==='remove').map(e=>e.key))].map(key=>[key,rowOf(key)]).sort((x,y)=>Number(y[1]?.slice(1))-Number(x[1]?.slice(1)));
+    for(const [key,row] of gone)try{
+      const s=list().find(s=>s.key===row);if(!s?.remove)throw new Error('その行がないため');const values=s.fields.map(f=>f.get(data)).filter(v=>v.trim()),text=`${name} ${s.label(data)}: 削除`;attempt(s.remove.run);changed.push({text,label:name,removed:values});
+    }catch(error){rejected.push([{key},error.message])}
+    return {data,changed:changed.map(c=>c.add?{...c,text:`${name}: 行を追加`}:c),rejected:rejected.map(([e,reason])=>({what:`${name}の変更（${e.key}${e.value?`: ${quote(e.value)}`:''}）`,reason,handling:'この変更は使わず、元のままにしました'}))};
+  }
+  // フォームの値が、直した結果に残っているか。残らないものは、次の生成で元に戻ると知らせる。
+  function formConflicts(p,changes){
+    if(!T.ready(p.slideType)||!p.input)return [];
+    const plain=v=>{const s=String(v).normalize('NFKC').trim(),date=P.readDate(s);return date??(P.cellNumber(s)??s)},leaves=new Map(),out=new Map();let rows=false;
+    const walk=(v,label)=>{if(typeof v==='string'){if(v.trim())leaves.set(plain(v),{label,text:v})}else if(Array.isArray(v))v.forEach(x=>walk(x,label));else if(v&&typeof v==='object')Object.values(v).forEach(x=>walk(x,label))};
+    const now=T.current(p);for(const l of T.layers(T.find(p.slideType)))for(const f of l.fields){const v=now[l.layer]?.[f.key];if(v===undefined||['choice','image','boolean','multi'].includes(f.type))continue;if(['rows','table','numberTable'].includes(f.type))rows=true;walk(v,f.label)}
+    const say=(field,detail)=>out.set(field+detail,{field,detail:detail+'。フォームも直さないと、次のAI生成で元に戻ります'});
+    for(const c of changes){
+      if(c.add){if(rows)say('行の数','フォームにない行を足しました');continue}
+      if(c.removed){const hit=c.removed.map(v=>leaves.get(plain(v))).find(Boolean);if(hit)say(hit.label,`フォームにある「${hit.text.slice(0,60)}」の行を消しました`);continue}
+      const before=plain(c.before),after=plain(c.now),exact=leaves.get(before);
+      if(exact&&before!==after){say(exact.label,`フォームは「${exact.text.slice(0,60)}」、この修正案は${c.now.trim()?`「${c.now.slice(0,60)}」`:'空欄'}です`);continue}
+      for(const [value,leaf] of leaves)if(value.length>1&&!/^[-\d.]+$/.test(value)&&before.includes(value)&&!after.includes(value))say(leaf.label,`フォームの「${leaf.text.slice(0,60)}」が、この修正案では変わっています`);
+    }
+    return [...out.values()];
+  }
+
   // ratioOf は、画像の元の縦横比を返す。
   function request(doc,index,mode,ratioOf=b=>b.w/b.h){
     const p=doc.pages[index],typed=isTyped(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
@@ -87,7 +150,7 @@
       blocks:shown(p,typed).map(b=>{
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{})};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
       })};
   }
 
@@ -103,7 +166,13 @@
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null){
-    const p=doc.pages[index],typed=isTyped(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map();
+    const p=doc.pages[index],typed=isTyped(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),report={changes:[],missing:[]};
+    // 範囲の中の部品の中身。位置が返らなくても、直した部品は元の場所に残す。
+    const edited=new Map();
+    if(part)part.targets.forEach((b,i)=>{
+      const edits=(Array.isArray(result?.edits)?result.edits:[]).filter(e=>e&&e.target===i+1&&typeof e.key==='string'&&typeof e.value==='string');if(b.type!=='part'||!edits.length)return;
+      const {data,changed,rejected}=applyEdits(b,edits);edited.set(b,data);report.changes.push(...changed);report.missing.push(...rejected);
+    });
     // アクセントの色は、テーマで選んだ資料だけで使える。
     const extra=doc.design.theme?.accentColor?['highlight','onHighlight']:[];
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
@@ -122,7 +191,7 @@
       if(s.type==='asset'){
         const original=kept[s.asset-1];
         if(!original||used.has(original)||(part&&!part.targets.includes(original)))continue;
-        used.add(original);const b={...M.copy(original),...at,id:M.id()};
+        used.add(original);const b={...M.copy(original),...at,id:M.id()};if(edited.has(original))b.data=edited.get(original);
         if(b.type==='image'&&s.fit==='cover')b.fit='cover';else if(s.fit==='contain')delete b.fit;
         add(b,s);
       }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
@@ -136,6 +205,7 @@
         add(b,s);
       }
     }
+    for(const [original,data] of edited)if(!used.has(original)){used.add(original);const b={...M.copy(original),id:M.id(),data};blocks.push(b);slots.set(b.id,original)}
     // 今のカードを残したときは、載せてある画像も一緒に残す。
     if(!part){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]),more=finished(p).filter(b=>inside(b)&&!used.has(b));more.forEach(b=>used.add(b));blocks.push(...more.map(b=>({...M.copy(b),id:M.id()})))}
     if(!part&&!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
@@ -147,7 +217,7 @@
     }
     // 新しい表やグラフに置き換わった古い部品は、外れた素材に数えない。
     const replaced=b=>b.type==='part'&&blocks.some(n=>n.type==='part'&&n.part===b.part);
-    return {blocks,merge,dropped:(part?kept.filter(b=>part.targets.includes(b)):kept).filter(b=>!used.has(b)&&!replaced(b)).length};
+    return {blocks,merge,report,dropped:(part?kept.filter(b=>part.targets.includes(b)):kept).filter(b=>!used.has(b)&&!replaced(b)).length};
   }
   // 直した要素を、置き換える要素があった重なり順に入れる。新しい面は対象の背面、新しい文字は前面に置く。
   function place(p,part,fresh,slots){
@@ -184,7 +254,14 @@
     const p=doc.pages[index],part=mode==='range'?range(doc,p):null,findings=M.findings(result);
     // 作れる部分がなく、足りない情報だけが返った。修正案は作らない。
     if(findings.missing&&!result.blocks?.length)return {candidate:null,dropped:0,missing:findings.missing};
-    const {blocks,merge,dropped}=convert(result,doc,index,part);
+    const {blocks,merge,dropped,report}=convert(result,doc,index,part);
+    if(part){
+      // 置き換えた文章も、フォームの値と照らし合わせる。
+      const texts=(result.blocks??[]).flatMap(s=>{const old=part.targets[s?.replaces-1];return old?.type==='text'&&s.type==='text'&&typeof s.text==='string'?[{before:old.text,now:s.text}]:[]});
+      const lines=report.changes.map(c=>c.text),more=M.findings({changed:lines.length>20?[...lines.slice(0,19),`ほか${lines.length-19}件`]:lines,conflicts:formConflicts(p,[...report.changes,...texts]),
+        missing:[...report.missing,...(Array.isArray(result.rejected)?result.rejected:[]),...(Array.isArray(result.unable)?result.unable:[]).filter(t=>typeof t==='string'&&t.trim()).map(what=>({what,reason:'範囲指定では直せないため',handling:'この部分は元のままです'}))]});
+      Object.assign(findings,more);
+    }
     D.apply({design:doc.design,pages:[{blocks}]});
     const aligned=part?blocks:align(blocks,doc.width,doc.design);
     const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height-(D.frame(doc,p)?.bottom??0));

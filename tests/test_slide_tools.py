@@ -645,6 +645,39 @@ class FlowTest(unittest.TestCase):
         self.refuses(p, "枠が高すぎ", "put_flow", **{**BOX, "h": 700}, title="", data_ref="f1")
 
 
+class PartEditTest(unittest.TestCase):
+    """範囲指定での部品の修正は、指示にある数値だけを使う。"""
+    FIELDS = [("head.title", "題", "見積もり"), ("r0.c0", "1行目 内装 / 項目", "内装"), ("r0.c1", "1行目 内装 / 数量", "1"), ("r0.c2", "1行目 内装 / 金額（万円）", "1,200"), ("r1.c0", "2行目 照明 / 項目", "照明"), ("r1.c1", "2行目 照明 / 数量", "2")]
+
+    def check(self, note, *edits, english=False, fields=None):
+        block = {"number": 2, "target": True, "kind": "表", "fields": [dict(zip(("key", "label", "value"), f)) for f in fields or self.FIELDS]}
+        good, bad = tools.check_edits([{"number": 1, "type": "text"}, block], [{"kind": "text", "text": note}], [dict(target=t, op=op, key=key, value=value) for t, op, key, value in edits], english)
+        return [(e["key"], e["value"]) for e in good], [b["reason"] for b in bad]
+
+    def test_only_told_numbers_are_used(self):
+        good, bad = self.check("内装の数量を4に", (2, "set", "r0.c1", "4"), (2, "set", "r1.c1", "5"), (2, "set", "r0.c0", "内装工事"))
+        self.assertEqual([("r0.c1", "4"), ("r0.c0", "内装工事")], good)
+        self.assertIn("5 は指示にないため", bad[0])
+        for note, value, kept in (("金額を1500万円に", "1,500", True), ("金額を1,500万円に", "1,500", True), ("金額を1500円に", "1,500", True), ("金額を1割増やして", "1,320", False), ("金額を1.5億円に", "15,000", True)):
+            self.assertEqual(kept, bool(self.check(note, (2, "set", "r0.c2", value))[0]), note)
+
+    def test_numbers_and_rows_are_removed_only_when_told(self):
+        self.assertEqual([], self.check("言い方をやさしく", (2, "set", "r0.c1", ""), (2, "remove", "r1", ""))[0])
+        self.assertEqual([("r0.c1", ""), ("r1", "")], self.check("照明を消して、数量も空欄に", (2, "set", "r0.c1", ""), (2, "remove", "r1", ""))[0])
+
+    def test_new_rows_use_the_same_units(self):
+        good, bad = self.check("塗装、数量3、300万円の行を足して", (2, "add", "r0", ""), (2, "set", "new1.c0", "塗装"), (2, "set", "new1.c1", "3"), (2, "set", "new1.c2", "300"), (2, "set", "new1.c2", "900"))
+        self.assertEqual((4, 1), (len(good), len(bad)))
+
+    def test_dates(self):
+        fields = [("r0.date", "項目1 設計 / 開始", "2027年4月1日"), ("r0.end", "項目1 設計 / 終了", "2027年4月10日")]
+        self.assertEqual([("r0.end", "2027年4月20日")], self.check("設計の終了を4月20日に", (2, "set", "r0.end", "2027年4月20日"), (2, "set", "r0.date", "2027年4月3日"), fields=fields)[0])
+        self.assertTrue(self.check("設計の終了を4/20に", (2, "set", "r0.end", "2027-04-20"), fields=fields)[0])
+
+    def test_other_targets_are_ignored(self):
+        self.assertEqual(([], []), self.check("4に", (1, "set", "r0.c1", "4"), (99, "remove", "r0", "")))
+
+
 class CommaTest(unittest.TestCase):
     def test_new_tables_and_cards_ask_for_commas_unless_the_theme_decides(self):
         content = {"items": [{"name": "内装", "quantity": "1", "unitPrice": "1200000"}]}

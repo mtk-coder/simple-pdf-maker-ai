@@ -117,6 +117,31 @@ class GenerateTest(unittest.TestCase):
             self.assertIsNotNone(started[0].poll())
 
 
+class PartEditTest(unittest.TestCase):
+    """範囲の中に部品があるときだけ、中身を直すための項目と決まりが付く。"""
+    def asked(self, note, mode="range", target=True):
+        part = {"number": 1, "type": "asset", "asset": 1, "kind": "表", "target": target, "x": 64, "y": 80, "w": 600, "h": 200, "text": "", **({"fields": [{"key": "r0.c1", "label": "1行目 / 数量", "value": "1"}]} if target else {})}
+        return request(note, mode=mode, area={"x": 64, "y": 80, "w": 600, "h": 200}, blocks=[part], assetCount=1)
+
+    def test_prompt_changes_only_for_targeted_parts(self):
+        self.assertIn("edits", ai.build_prompt(self.asked("直して")))
+        self.assertIn("fields のない表とグラフ", ai.build_prompt(self.asked("直して")))
+        for other in (self.asked("直して", target=False), self.asked("直して", mode="page")):
+            self.assertNotIn("edits", ai.build_prompt(other))
+
+    def test_untold_numbers_are_reported(self):
+        with mock.patch.object(ai, "codex_command", return_value=FAKE):
+            out = ai.generate(self.asked("数量を3に r0.c1=3 折れ線に"))
+            self.assertEqual([("r0.c1", "3")], [(e["key"], e["value"]) for e in out["edits"]])
+            self.assertEqual(["折れ線に変える"], out["unable"])
+
+    def test_broken_edits_are_refused(self):
+        blocks = {"blocks": []}
+        for edits in (None, [{"target": "1", "op": "set", "key": "a", "value": "b"}], [{"target": 1, "op": "set", "key": "a"}]):
+            with self.assertRaises(ai.AIError):
+                ai.parse_result(json.dumps({**blocks, "edits": edits, "unable": []}), True, self.asked("直して"))
+
+
 class EndpointTest(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

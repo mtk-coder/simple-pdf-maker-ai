@@ -204,6 +204,14 @@
       add:{label:'カードを追加',key:d=>'r'+d.cards.length,run:d=>{d.cards.push({head:`見出し${d.cards.length+1}`})}}};
   }
 
+  // 行、項目、カード、段の並び。1つを別の場所へ移し、強調と今の段も一緒に動かす。
+  function move({part,data},from,to){
+    const shift=list=>list.splice(to,0,list.splice(from,1)[0]),at=i=>i===from?to:i>from&&i<=to?i-1:i<from&&i>=to?i+1:i;
+    if(part==='chart'){shift(data.categories);data.series.forEach(s=>shift(s.values))}else shift(data[{table:'rows',cards:'cards',flow:'steps',timeline:'items'}[part]]);
+    if(['chart','cards'].includes(part))data.emphasis=data.emphasis.map(at);
+    if(data.current!==undefined)data.current=at(data.current);
+  }
+
   // ---- 計算。画面に依存しない ----
   const formatNumber=(n,digits)=>n.toLocaleString('ja-JP',{maximumFractionDigits:12,useGrouping:digits!=='none'});
   // 文字の幅の見積もり。全角は文字の大きさと同じ、半角は0.62倍とみなす。
@@ -510,6 +518,6 @@
     out.append(el);if(!fits)out.dataset.fits='false';
     return out;
   }
-  const exports={limits,labels,normalize,editable,cellNumber,totals,withComputed,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element};
+  const exports={limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfParts=exports;
 })(globalThis);
