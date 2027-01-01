@@ -53,6 +53,8 @@
           if(!Array.isArray(s.starts)||!s.starts.every((n,k)=>Number.isInteger(n)&&n>(k?s.starts[k-1]:0)&&n<s.points.length))throw new Error(where+'手描きの線の区切りが不正です。');
           if(s.starts.length)b.starts=[...s.starts];
         }
+        // 手描きペンで描いた印。なめらかな曲線で描き、続けて書いた線を加える。
+        if(s.note!==true&&s.hand===true)b.hand=true;
         // 図形ペンの図形。form は整えた形、corners は線の両端か三角の角、asDrawn は描いた線のまま見せる印。
         if(s.note!==true&&S.has(s.form)){
           b.form=s.form;if(s.asDrawn===true)b.asDrawn=true;
@@ -130,6 +132,12 @@
     return {id:id(),type:'ink',x,y,w,h,color,stroke,points:strokes.flat().map(p=>[(p[0]-x)/w,(p[1]-y)/h]),...(starts.length?{starts}:{})};
   }
   const fromStroke=(points,color)=>fromStrokes([points],color);
+  // 手描きペンの線のまとまり。太い線でも枠に収まるようにし、座標は紙面の約0.01pxまでに丸めて、保存する量を減らす。
+  function fromHand(strokes,color,stroke){
+    const box=S.boundsOf(strokes.flat()),pad=Math.max(4,stroke/2),round=(v,k)=>Math.round(v*k)/k,x=round(box.x-pad,100),y=round(box.y-pad,100),w=round(Math.max(8,box.w+pad*2),100),h=round(Math.max(8,box.h+pad*2),100);
+    let n=0;const starts=strokes.slice(0,-1).map(s=>n+=s.length);
+    return {id:id(),type:'ink',x,y,w,h,color,stroke,hand:true,points:strokes.flat().map(p=>[clamp(round((p[0]-x)/w,1e5),0,1),clamp(round((p[1]-y)/h,1e5),0,1)]),...(starts.length?{starts}:{})};
+  }
   // 絵を、線ごとの点の並びに分ける。反転と角度も当てた、見えている位置にする。place が false なら、枠の中の0〜1の位置のまま返す。
   function strokesOf(b,place=true){
     const t=(b.angle??0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t),side=(v,axis,size)=>(v-.5)*size*(b.flip?.includes(axis)?-1:1);
@@ -144,6 +152,6 @@
     if(found){b.form=found.form;if(found.corners)b.corners=found.corners.map(([x,y])=>[clamp((x-b.x)/b.w,0,1),clamp((y-b.y)/b.h,0,1)])}
     return b;
   }
-  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,settingPlan,withAssets,findings,fromStroke,fromStrokes,fromDrawing,strokesOf,hex};
+  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,settingPlan,withAssets,findings,fromStroke,fromStrokes,fromHand,fromDrawing,strokesOf,hex};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfModel=exports;
 })(globalThis);

@@ -73,6 +73,17 @@ class PromptTest(unittest.TestCase):
                 self.assertNotIn("{look}", after)
                 self.assertEqual(mode == "range" or bool(extra), ai.DRAWN_LOOK in after)
 
+    def test_handwriting_is_explained_only_when_present(self):
+        design = {"template": "ビジネス", "lineHeight": 1.5, "margin": 64, "levels": {k: {"use": k, "size": n} for k, n in zip(ai.LEVELS, (28, 24, 20, 16, 13))}}
+        drawn = {"type": "asset", "asset": 1, "kind": "手描き", "x": 400, "y": 300, "w": 200, "h": 48}
+        hand = {**drawn, "hand": True, "keep": True, "strokes": [[[400, 300], [600, 348]]]}
+        for mode, extra in (("page", {}), ("range", {}), ("page", {"method": "tools"}), ("all", {"slideType": "message.bullets"})):
+            for block, count in ((drawn, 0), (hand, 1)):
+                with self.subTest(mode, **extra):
+                    r = request(mode=mode, design=design, blocks=[block], **extra)
+                    prompt = ai.build_tool_prompt(r, slide_tools.context(r, ai.slide_types())) if extra else ai.build_prompt(r)
+                    self.assertEqual(count, prompt.count(ai.HAND))
+
     def test_arrows_are_offered_only_for_described_drawings(self):
         seen, same = [], []
 

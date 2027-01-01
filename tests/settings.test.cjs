@@ -5,6 +5,8 @@ const own=require('../public/block-settings.json'),{PHOTO}=require('./look-sampl
 const text=(t,y,more={})=>({type:'text',x:60,y,w:300,h:60,text:t,font:20,level:'h3',bold:false,color:'#1b2634',fill:'transparent',...more});
 const samples=()=>[text('見出し',60,{level:'h2'}),{type:'shape',shape:'rect',x:60,y:200,w:120,h:80,fill:'#eaf1f8'},{type:'image',src:PHOTO,x:60,y:320,w:200,h:120},{type:'ink',x:60,y:500,w:200,h:60,points:[[0,0],[1,0],[1,1],[0,1]],starts:[2],form:'rect',color:'#ce2545',stroke:4},
  {type:'part',part:'table',x:60,y:600,w:400,h:140,data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}},text('全体を青系に',800,{note:true}),text('見やすくして',880,{note:true})];
+// 手描きペンで書いた、折れ線と点のまとまり。
+const hand=(y,lines=[[[500,y],[520,y+30],[540,y]],[[560,y]]])=>({...M.fromHand(lines,'#1b2634',4),colorTone:'text'}),signed=(...more)=>doc({title:'一',background:'#ffffff',tone:'bg',blocks:[text('本文',60),hand(300),hand(360),...more]});
 const doc=(...pages)=>M.normalize({version:1,title:'架空の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes:{h1:28,h2:24,h3:20,h4:16,h5:13}},pages:pages.length?pages:[{title:'一',background:'#ffffff',tone:'bg',blocks:samples()},{title:'二',background:'#ffffff',tone:'bg',blocks:samples()},{title:'三',background:'#ffffff',tone:'bg',blocks:[text('三つ目',60)]}]});
 const plan=(steps,more={})=>({mode:'page',page:0,pages:[1],unable:[],layout:[],steps:steps.map(s=>({note:'p1n6',quote:'全体を青系に',...s})),...more});
 const run=(d,...steps)=>S.apply(d,plan(steps));
@@ -41,14 +43,32 @@ test('ブロックの全項目を、使える種類のすべてで変えられ�
  });
 });
 test('ブロックの並べ方と操作を、すべて当てられる',()=>{
- const d=doc(),more={copyStyle:{from:'p1b1'},scale:{value:150}},now=(r,i)=>r.doc.pages[0].blocks[i];
+ const d=doc({title:'一',background:'#ffffff',tone:'bg',blocks:[...samples(),hand(300),hand(360)]}),more={copyStyle:{from:'p1b1'},scale:{value:150}},now=(r,i)=>r.doc.pages[0].blocks[i];
  const first=run(d,{kind:'block',block:'p1b2',key:'corner',value:20},{kind:'block',block:'p1b2',key:'fill',value:'#aa3366'}).doc;
- for(const o of S.blockOps.values()){const from=o.op.startsWith('reset')?first:d,r=run(from,{kind:'blocks',page:1,op:o.op,blocks:['p1b2','p1b3','p1b4'],to:o.to?'page':undefined,...more[o.op]});assert.deepEqual(r.failed,[],o.op);assert.equal(r.lines.at(-1).label,o.label)}
+ for(const o of S.blockOps.values()){const from=o.op.startsWith('reset')?first:d,r=run(from,{kind:'blocks',page:1,op:o.op,blocks:o.op==='join'?['p1b8','p1b9']:['p1b2','p1b3','p1b4'],to:o.to?'page':undefined,...more[o.op]});assert.deepEqual(r.failed,[],o.op);assert.equal(r.lines.at(-1).label,o.label)}
  const one=(op,...b)=>run(d,{kind:'blocks',page:1,op,blocks:b,to:'page',value:150,from:'p1b1'});
  assert.equal(now(one('center','p1b3'),2).x,297);assert.equal(now(one('left','p1b3'),2).x,0);assert.equal(now(one('bottom','p1b3'),2).y,1003);assert.equal(now(one('scale','p1b3'),2).w,300);
  assert.equal(one('delete','p1b3').doc.pages[0].blocks.length,d.pages[0].blocks.length-1);assert.equal(one('duplicate','p1b3').doc.pages[0].blocks.length,d.pages[0].blocks.length+1);
  assert.equal(one('group','p1b1','p1b2').doc.pages[0].blocks.filter(b=>b.group).length,2);assert.equal(now(one('back','p1b3'),0).type,'image');assert.ok(!now(run(first,{kind:'blocks',page:1,op:'resetLook',blocks:['p1b2']}),1).look);
  assert.equal(one('spaceX','p1b1','p1b2').failed.length,1);
+});
+test('手描きペンの線も、ペン線の全項目を変えられ、線そのものは変わらない',()=>{
+ const d=signed(),ink=r=>r.doc.pages[0].blocks.filter(b=>b.type==='ink'),was=d.pages[0].blocks[1];
+ for(const f of S.blocks.values())if(f.types.includes('ink')&&!['corner','asDrawn'].includes(f.key)){
+  const base=f.needs==='shadow'?[{kind:'block',block:'p1b2',key:'shadow',value:20}]:[],r=run(d,...base,{kind:'block',block:'p1b2',key:f.key,value:wanted(f)}),b=ink(r)[0];assert.deepEqual(r.failed,[],f.key);assert.match(r.lines.at(-1).block,/^(手描き（2本）|図形)/);
+  assert.deepEqual(own.settings.some(s=>s.key===f.key)?L.get(b,f.key):b[f.key],wanted(f),f.key);assert.deepEqual([b.points,b.starts,b.hand],[was.points,was.starts,true],f.key);assert.deepEqual(strip(ink(r)[1]),strip(d.pages[0].blocks[2]));
+  assert.ok(M.normalize(JSON.parse(JSON.stringify(r.doc))).pages[0].blocks[1].hand);
+ }
+});
+test('手描きを、分ける、まとめる、整える、消す。位置と点は変わらない',()=>{
+ const d=signed(text('別の文字',600)),all=r=>r.doc.pages[0].blocks.filter(b=>b.type==='ink'),places=list=>list.flatMap(b=>M.strokesOf(b)).flat(),near=(a,b)=>{assert.equal(a.length,b.length);a.forEach((p,i)=>assert.ok(Math.hypot(p[0]-b[i][0],p[1]-b[i][1])<.05))},before=places(d.pages[0].blocks.filter(b=>b.type==='ink'));
+ const split=run(d,{kind:'blocks',page:1,op:'split',blocks:['p1b2']});assert.deepEqual(split.failed,[]);assert.equal(all(split).length,3);assert.ok(all(split).every(b=>b.hand&&!b.form&&b.colorTone==='text'));near(places(all(split)),before);
+ const join=run(d,{kind:'blocks',page:1,op:'join',blocks:['p1b2','p1b3']});assert.deepEqual(join.failed,[]);assert.equal(all(join).length,1);assert.equal(all(join)[0].starts.length,3);assert.equal(all(join)[0].id,d.pages[0].blocks[1].id);near(places(all(join)),before);
+ for(const blocks of [['p1b2'],['p1b1','p1b2']]){const r=run(d,{kind:'blocks',page:1,op:'join',blocks});assert.equal(r.failed.length,1);assert.deepEqual(strip(r.doc.pages[0].blocks),strip(d.pages[0].blocks))}
+ const box=[[[450,420],[600,421],[601,500],[450,500],[450,423]]],e=signed(hand(0,box));e.pages[0].blocks.splice(1,2);const tidy=run(e,{kind:'block',block:'p1b2',key:'asDrawn',value:false});
+ assert.deepEqual(tidy.failed,[]);assert.deepEqual([tidy.lines[0].from,tidy.lines[0].to],['オン','オフ']);assert.equal(all(tidy)[0].form,'rect');assert.deepEqual(all(tidy)[0].points,e.pages[0].blocks[1].points);
+ const same=run(e,{kind:'block',block:'p1b2',key:'asDrawn',value:true});assert.deepEqual([same.lines,same.failed],[[],[]]);assert.equal(run(d,{kind:'block',block:'p1b2',key:'asDrawn',value:false}).failed.length,1);
+ assert.equal(all(run(d,{kind:'blocks',page:1,op:'delete',blocks:['p1b2']})).length,1);assert.deepEqual(S.request(d,[0],'page').pages[0].blocks.map(b=>b.hand),[undefined,true,true,undefined]);
 });
 test('消すブロックや並べ替えがあっても、番号は元の並びのものを指す',()=>{
  const r=run(doc(),{kind:'blocks',page:1,op:'delete',blocks:['p1b1']},{kind:'block',block:'p1b3',key:'x',value:111},{kind:'blocks',page:1,op:'front',blocks:['p1b2']});

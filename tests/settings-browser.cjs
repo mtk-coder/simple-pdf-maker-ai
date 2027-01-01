@@ -1,7 +1,7 @@
 // 設定の変更案（docs/09-ai-settings.md）。指示から、比較、採用、1回の「元に戻す」まで。AIは模擬。
 const run=require('./browser-helper.cjs'),assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs/promises');
 const defs=require('../public/document-settings.json'),own=require('../public/block-settings.json');
-const {PHOTO}=require('./look-sample.cjs');
+const {PHOTO}=require('./look-sample.cjs'),M=require('../public/model.js');
 const text=(y,t,more={})=>({type:'text',x:60,y,w:670,h:60,text:t,font:20,level:'h3',bold:false,color:'#1b2634',fill:'transparent',...more});
 const sheet=(title,...blocks)=>({title,background:'#ffffff',blocks});
 const doc=(...pages)=>({version:1,title:'架空の製品の案内',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes:{h1:28,h2:24,h3:20,h4:16,h5:13}},pages});
@@ -83,9 +83,26 @@ const scenes={
   await note('この画像をロゴにして、横向きに '+change('document',{logo:'p1b3',paper:'A4 横'}));await tab.click('#generate');await notice('設定の変更案');assert.match(await tab.textContent('#plan'),/ロゴ.*→.*あり/);await tab.click('#adopt');
   const now=await saved();assert.deepEqual([now.width,now.height],[1123,794]);assert.ok(now.assets[now.design.theme.logo.id].startsWith('data:image/'));assert.ok(await tab.locator('#stage .frame-item img').count());await tab.reload();assert.ok((await saved()).assets[now.design.theme.logo.id]);
  },
+ // 手描きペンの線。指示した設定だけが変わり、指示がなければ、ほかの設定や紙面を変えても描いたまま残る。
+ async hand({tab,saved,load,note,notice,requests,shot}){
+  const sign=M.fromHand([[[450,700],[470,740],[490,700]],[[510,705]],[[530,700],[530,740]]],'#1b2634',4),d=three();d.pages[0].blocks.push({...sign,colorTone:'text'});await load(d);
+  const ink=p=>p.blocks.filter(b=>b.type==='ink'),was=ink((await saved()).pages[0])[0],shape=b=>['points','starts','x','y','w','h','hand','stroke'].map(k=>b[k]);
+  // 「全部の文字」には、手で書いた字を含めない。
+  await note('全部の文字を赤く '+change(['p1b1','p1b2','p1b3'],{color:'#dd0000'}));await tab.click('#generate');await notice('手描きを指していない');assert.deepEqual(ink((await saved()).pages[0]),[was]);await tab.click('#undo');await tab.click('#undo');
+  // 色、太さ、透明度。蛍光ペンのようにできる。紙面を作るAIは呼ばない。
+  await note('このサインを黄色の蛍光ペンのように '+change('p1b3',{color:'#ffcc00',stroke:16,clear:60}));await tab.click('#generate');await notice('設定だけの指示なので');assert.equal(requests.length,0);
+  const plan=await tab.textContent('#plan');assert.match(plan,/手描き（3本） の線の太さ.*4.*→.*16/);assert.match(plan,/透明度（％）.*→.*60/);await shot('settings-hand');
+  await tab.click('#adopt');let b=ink((await saved()).pages[0])[0];assert.deepEqual([b.color,b.stroke,b.look],['#ffcc00',16,{clear:60}]);assert.deepEqual([b.points,b.starts,b.hand],[was.points,was.starts,true]);await tab.click('#undo');await tab.click('#discard');assert.deepEqual(shape(ink((await saved()).pages[0])[0]),shape(was));
+  // 設定と紙面の両方を変えても、手描きの形と大きさは変わらない。大きさの指示は設定で済んでいるので、もう一度は変えさせない。
+  await load(d);await note('本文を大きくして、紙面も作り直して '+change('document',{h3:22}));await tab.click('#generate');await notice('紙面の修正案と一緒に採用します');
+  const sent=requests[0].blocks.filter(q=>q.hand);assert.deepEqual(sent.map(q=>q.keep),[true]);assert.match(requests[0].applied.join(),/文字サイズ（本文）/);
+  const made=ink((await saved()).pages[0].candidate)[0];for(const k of ['points','starts','w','h','hand','stroke','color'])assert.deepEqual(made[k],was[k],k);await tab.click('#adopt');assert.equal(ink((await saved()).pages[0]).length,1);
+  // 消すのは、消す指示があるときだけ。1回で戻る。
+  await load(d);await note('サインを消して '+call('arrange_blocks',{op:'delete',blocks:['p1b3']}));await tab.click('#generate');await notice('設定の変更案');await tab.click('#adopt');assert.equal(ink((await saved()).pages[0]).length,0);await tab.click('#undo');assert.deepEqual(shape(ink((await saved()).pages[0])[0]),shape(was));
+ },
  // 画面にある欄と、設定の一覧の対応。欄を足して一覧に書かないと、ここで失敗する。
  async coverage({tab,load}){
-  const d=doc(sheet('見本',text(60,'見本の文章',{look:{border:2,shadow:20}}),{type:'shape',shape:'rect',x:60,y:200,w:100,h:60,fill:'#eeeeee'},{type:'image',x:200,y:200,w:100,h:50,src:PHOTO,fit:'cover'},{type:'ink',x:60,y:400,w:100,h:50,points:[[0,0],[1,0],[1,1],[0,1]],starts:[2],form:'rect',look:{shadow:20},color:'#1b2634',stroke:4},
+  const d=doc(sheet('見本',text(60,'見本の文章',{look:{border:2,shadow:20}}),{type:'shape',shape:'rect',x:60,y:200,w:100,h:60,fill:'#eeeeee'},{type:'image',x:200,y:200,w:100,h:50,src:PHOTO,fit:'cover'},{type:'ink',x:60,y:400,w:100,h:50,points:[[0,0],[1,0],[1,1],[0,1]],starts:[2],form:'rect',look:{shadow:20},color:'#1b2634',stroke:4},...[[200,400],[240,400]].map(([x,y])=>({...M.fromHand([[[x,y],[x+30,y+20]],[[x,y+40]]],'#1b2634',4),colorTone:'text'})),
    {type:'part',part:'table',x:60,y:500,w:600,h:200,data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}},{type:'part',part:'chart',x:60,y:720,w:600,h:200,data:{kind:'bar',title:'',categories:['甲'],series:[{name:'乙',values:[1]}]}}),sheet('次'));
   await load(d);const settings=new Map(),find=(list,at)=>{for(const f of list)settings.set(at+(f.key??f.op),f.control??`[data-setting=${f.key}]`)};
   find(defs.document,'document.');find(defs.page,'page.');find(defs.operations,'pages.');find([...own.basic,...own.settings],'block.');find(own.operations,'blocks.');settings.set('form',defs.form.control);
@@ -97,7 +114,9 @@ const scenes={
    return {hit,stray};
   },[[...settings],excluded]);r.hit.forEach(k=>seen.add(k));r.stray.forEach(s=>stray.add(s))};
   await look();await tab.click('#tabSettings');for(const t of await tab.locator('#panelSettings [role=tab]').all()){await t.click();await look()}await tab.click('#tabPage');
-  for(let i=0;i<6;i++){await tab.locator('#layers').selectOption({index:i});await look()}
+  const count=await tab.locator('#layers option').count();assert.equal(count,8);for(let i=0;i<count;i++){await tab.locator('#layers').selectOption({index:i});await look()}
+  // 手描きは、複数を選んだときと、手描きペンを使っているときにも、専用のボタンが出る。
+  await tab.locator('#layers').selectOption([{index:2},{index:3}]);await look();await tab.locator('#layers').selectOption({index:2});await tab.evaluate(()=>document.querySelectorAll('header details').forEach(d=>d.open=false));await tab.click('#drawHand');assert.equal(await tab.locator('#inspector [data-pen]').count(),1);await look();await tab.keyboard.press('Escape');assert.equal(await tab.locator('#move').getAttribute('aria-pressed'),'true');
   await tab.click('#addText');await look();await tab.click('#addShape');await look();
   await tab.click('#chooseType');await tab.locator('dialog[open]').waitFor();
   assert.deepEqual([...stray],[]);assert.deepEqual([...settings.keys()].filter(k=>!seen.has(k)),[]);

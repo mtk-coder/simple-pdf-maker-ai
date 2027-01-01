@@ -44,7 +44,7 @@
     {"key": "fill", "label": "背景か塗りの色", "kind": "color", "types": ["text", "shape", "part"], "clear": true, "control": "[data-color=fill], [data-clear=fill]"},
     {"key": "surface", "label": "部品の面の色", "kind": "color", "types": ["part"], "clear": true, "control": "[data-color=surface], [data-clear=surface]"},
     {"key": "accent", "label": "部品の主な色", "kind": "color", "types": ["part"], "control": "[data-color=accent]"},
-    {"key": "form", "label": "図形ペンの形", "kind": "choice", "types": ["ink"], "options": {"line": "線", "arrow": "矢印", "rect": "四角", "round": "角丸の四角", "ellipse": "円・楕円", "triangle": "三角", "diamond": "ひし形"}},
+    {"key": "form", "label": "線を整える形", "kind": "choice", "types": ["ink"], "options": {"line": "線", "arrow": "矢印", "rect": "四角", "round": "角丸の四角", "ellipse": "円・楕円", "triangle": "三角", "diamond": "ひし形"}},
     {"key": "asDrawn", "label": "描いたままの線で見せる", "kind": "flag", "types": ["ink"]}
   ],
   "operations": [
@@ -67,7 +67,8 @@
     {"op": "resetLook", "label": "見た目をテーマに戻す", "control": "[data-setting=reset]"},
     {"op": "resetColors", "label": "色をテーマに戻す", "control": "#themeColors"},
     {"op": "duplicate", "label": "ブロックの複製", "control": "#duplicate"},
-    {"op": "split", "label": "図形ペンの線ごとに分ける", "control": "[data-setting=split]"},
+    {"op": "split", "label": "図形や手描きを線ごとに分ける", "control": "[data-setting=split]"},
+    {"op": "join", "label": "手描きを1つのまとまりにする", "control": "[data-setting=join]"},
     {"op": "delete", "label": "ブロックの削除", "control": "#delete"}
   ]
 }

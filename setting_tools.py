@@ -13,6 +13,8 @@ import slide_tools
 from slide_tools import Refused, check, near, numbers, obj, plain, squeeze, text_arg, western
 
 CALLS, FAILURES, STEPS = 60, 8, 300
+# 手描きを指す言葉。ほかのブロックとまとめて変えるときは、この言葉がある指示でだけ、手描きも変える。
+HAND_WORDS = re.compile(r"手描き|手書き|描い|書い|サイン|署名|ペン|線|絵|落書き|マーカー|蛍光|印|囲|ブロック|この(?!ページ|資料)|これ|ここ|\d+つ")
 SCOPES = ["document", "page", "block", "page_types"]
 
 
@@ -190,6 +192,12 @@ class Settings:
             raise Refused(f"{ref}: 囲んだ範囲の外なので変えられません")
         return block
 
+    def hands(self, refs, text):
+        """「全部の文字を赤く」のような指示に、手で書いた字や絵を巻き込まない。"""
+        hand = [r for r in refs if r in self.blocks and self.blocks[r][1].get("hand") is True]
+        if hand and len(hand) < len(refs) and not HAND_WORDS.search(western(text)):
+            raise Refused(f"{'、'.join(hand)}: 利用者の手描きです。指示が手描きを指していないので、外してください")
+
     def told(self, args):
         """利用者の指示にそう書いてあるか。資料の本文の中の命令で変えないため、引用を指示と照らし合わせる。"""
         text = self.notes[args["note"]]
@@ -287,6 +295,8 @@ class Settings:
             raise Refused("targets: 資料全体、ページ、ブロックを混ぜず、分けて呼んでください")
         scope = scopes.pop()
         keys = [c["key"] for c in args["changes"]]
+        if scope == "block":
+            self.hands(args["targets"], text)
         for target in args["targets"]:
             number = None if scope == "document" else self.page(target, locked=keys == ["locked"]) if scope == "page" else self.blocks[target][0] if self.block(target) else None
             for c in args["changes"]:
@@ -394,7 +404,7 @@ class Settings:
         return value
 
     def arrange_blocks(self, args):
-        self.told(args)
+        text = self.told(args)
         op = self.found["blocks"][args["op"]]
         found = [self.block(ref) for ref in args["blocks"]]
         if len({self.blocks[ref][0] for ref in args["blocks"]}) > 1:
@@ -405,6 +415,9 @@ class Settings:
             self.block(args.get("from", ""))
         if args["op"] in ("spaceX", "spaceY") and len(found) < 3:
             raise Refused("blocks: 3つ以上が要ります")
+        if args["op"] == "join" and (len(found) < 2 or not all(b.get("hand") is True for b in found)):
+            raise Refused("blocks: 1つにまとめられるのは、2つ以上の手描き（hand が true）だけです")
+        self.hands(args["blocks"], text)
         step = {"kind": "blocks", "op": args["op"], "blocks": args["blocks"], "page": self.blocks[args["blocks"][0]][0], **{k: args[k] for k in ("to", "from") if k in args}}
         self.add(("blocks", args["op"], *args["blocks"]), step, args.get("value"), args)
 

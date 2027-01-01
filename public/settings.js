@@ -10,9 +10,11 @@
   const finished=p=>p.blocks.filter(b=>!b.note),pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // 言葉で書いた指示。囲みや矢印だけの指示には、設定の指示が入らない。
   const words=b=>b.type==='text'?b.text:b.description??'',spoken=b=>words(b).trim()!=='';
-  const nameOf=b=>b.type==='text'?`文字「${b.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:b.type==='part'?P.labels[b.part]+(b.data.title?`「${b.data.title.slice(0,20)}」`:''):b.type==='ink'&&!b.note?(tidy(b)?`図形（${S.forms[b.form]}）`:'描いた線'):({shape:'図形',image:'画像',ink:'ペン線'})[b.type];
+  const nameOf=b=>b.type==='text'?`文字「${b.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:b.type==='part'?P.labels[b.part]+(b.data.title?`「${b.data.title.slice(0,20)}」`:''):b.type==='ink'&&!b.note?(tidy(b)?`図形（${S.forms[b.form]}）`:b.hand?`手描き（${(b.starts?.length??0)+1}本）`:'描いた線'):({shape:'図形',image:'画像',ink:'ペン線'})[b.type];
   // 図形ペンの線のうち、整えた形で見せているもの。
   const tidy=b=>b.type==='ink'&&Boolean(b.form)&&!b.asDrawn;
+  // 手描きペンで描いたままの線。図形に整えたものは含まない。
+  const isHand=b=>b.type==='ink'&&!b.note&&Boolean(b.hand)&&!b.form;
 
   // ---- 画面と、AIの案の、両方で使う操作 ----
   // 用紙の大きさを変え、位置と大きさを同じ割合で直す。
@@ -44,9 +46,21 @@
   // 図形ペンの形を変える。形が変わって効かなくなった設定は外す。
   const fitLook=b=>{if(b.look?.corner!==undefined&&!L.supports(b,'corner')){delete b.look.corner;if(!Object.keys(b.look).length)delete b.look}};
   function reshape(b,form){const pair=f=>['line','arrow'].includes(f);if(form!==b.form&&!(pair(form)&&pair(b.form)))delete b.corners;b.form=form;delete b.asDrawn;fitLook(b)}
-  // 図形ペンの線を、線ごとに分ける。見えている位置のまま、見た目、グループ、固定を引き継ぐ。
+  // 手描きペンの線を、図形ペンと同じ見分け方で整える。見分けられなければ null。描いた線と枠は変えない。
+  const formOf=b=>S.recognize(M.strokesOf({...b,angle:0,flip:undefined}));
+  function tidyUp(b,found){b.form=found.form;if(found.corners)b.corners=found.corners.map(([x,y])=>[M.clamp((x-b.x)/b.w,0,1),M.clamp((y-b.y)/b.h,0,1)])}
+  // 手描きを1つのまとまりにする。見えている位置のまま、色、太さ、見た目は list の最初のものに合わせる。
+  function cannotJoin(list){
+    if(list.length<2||!list.every(isHand))return '2つ以上の、描いたままの手描きが要ります。';
+    return list.reduce((n,b)=>n+b.points.length,0)>M.limits.points?'線が長すぎるため、1つにまとめられません。':'';
+  }
+  function join(p,list){
+    const b=list[0],{id,...rest}=M.fromHand(p.blocks.filter(q=>list.includes(q)).flatMap(q=>M.strokesOf(q)),b.color,b.stroke);
+    for(const k of ['starts','angle','flip'])delete b[k];Object.assign(b,rest);p.blocks=p.blocks.filter(q=>q===b||!list.includes(q));
+  }
+  // 図形ペンと手描きペンの線を、線ごとに分ける。見えている位置のまま、見た目、グループ、固定を引き継ぐ。
   function split(p,b){
-    const [first,...more]=M.strokesOf(b),made=more.map(s=>({...M.fromDrawing([s],b.color,b.stroke),...Object.fromEntries(['colorTone','own','look','group','pin','ratio'].filter(k=>b[k]!==undefined).map(k=>[k,M.copy(b[k])]))})),{id,...rest}=M.fromDrawing([first],b.color,b.stroke);
+    const remake=s=>(b.hand?M.fromHand:M.fromDrawing)([s],b.color,b.stroke),[first,...more]=M.strokesOf(b),made=more.map(s=>({...remake(s),...Object.fromEntries(['colorTone','own','look','group','pin','ratio'].filter(k=>b[k]!==undefined).map(k=>[k,M.copy(b[k])]))})),{id,...rest}=remake(first);
     for(const k of ['starts','form','corners','asDrawn','angle','flip'])delete b[k];Object.assign(b,rest);for(const q of [b,...made])fitLook(q);
     p.blocks.splice(p.blocks.indexOf(b)+1,0,...made);
   }
@@ -84,6 +98,7 @@
   // 色は、選んでいないときも、今見えている色を返す。
   const colorKey=(b,f)=>b.type==='part'?f.part??f.key:f.key;
   function ofBlock(b,f){
+    if(f.key==='asDrawn'&&isHand(b))return true;
     if(own.settings.some(s=>s.key===f.key))return L.get(b,f.key);
     return b.type==='part'&&f.kind==='color'?b.colors?.[colorKey(b,f)]:b[f.key];
   }
@@ -101,7 +116,7 @@
         const seen=new Set(P.visible(finished(p)));
         return {...out,input:T.current(p),
           notes:p.blocks.flatMap((b,k)=>b.note&&!b.done?[{ref:`p${i+1}n${k+1}`,kind:b.type==='ink'?'pen':b.type,...round(b),...(spoken(b)?{text:words(b)}:{})}]:[]),
-          blocks:p.blocks.flatMap((b,k)=>!seen.has(b)?[]:[{ref:`p${i+1}b${k+1}`,type:b.type,name:nameOf(b),...round(b),...(b.pin?{pin:true}:{}),...(b.group?{group:b.group}:{}),...(part?{target:part.includes(b)}:{}),
+          blocks:p.blocks.flatMap((b,k)=>!seen.has(b)?[]:[{ref:`p${i+1}b${k+1}`,type:b.type,name:nameOf(b),...round(b),...(isHand(b)?{hand:true}:{}),...(b.pin?{pin:true}:{}),...(b.group?{group:b.group}:{}),...(part?{target:part.includes(b)}:{}),
             values:Object.fromEntries([...blocks.values()].flatMap(f=>{const v=['x','y','w','h','text'].includes(f.key)||!can(b,f)?undefined:ofBlock(b,f);return v===undefined||v===false?[]:[[f.key,v]]}))}])};
       })};
   }
@@ -162,7 +177,8 @@
     }
     if(v===null||!valid(f,v))throw new No('使えない値のため');
     if(f.key==='form'){reshape(b,v);return}
-    if(f.key==='asDrawn'){if(!b.form)throw new No('形を見分けられなかった線のため。先に「図形ペンの形」を選びます');if(v)b.asDrawn=true;else delete b.asDrawn;return}
+    if(f.key==='asDrawn'&&isHand(b)){if(v)return;const found=formOf(b);if(!found)throw new No('図形として見分けられないため。形の名前を指示すると整えます');tidyUp(b,found);return}
+    if(f.key==='asDrawn'){if(!b.form)throw new No('形を見分けられなかった線のため。先に「線を整える形」を選びます');if(v)b.asDrawn=true;else delete b.asDrawn;return}
     const other=f.key==='w'?'h':f.key==='h'?'w':null;if(b.ratio&&other)b[other]=M.clamp(Math.round(b[other]*v/b[f.key]),8,4800);
     b[f.key]=v;
   }
@@ -178,7 +194,8 @@
     else if(s.op==='resetLook')for(const b of list)delete b.look;
     else if(s.op==='resetColors')for(const b of list)D.isLoose(b)?D.followTheme(b,P.visible(finished(p))):D.resetColors(b,D.of(doc,p));
     else if(s.op==='duplicate'){const no=cannotCopy(p,list);if(no)throw new No(no);duplicate(p,list)}
-    else if(s.op==='split'){const many=list.filter(b=>b.type==='ink'&&b.starts);if(!many.length)throw new No('何本かの線でできた図形ではないため');if(p.blocks.length+many.reduce((n,b)=>n+b.starts.length,0)>M.limits.blocks)throw new No(`1ページにつき${M.limits.blocks}ブロックまでのため`);for(const b of many)split(p,b)}
+    else if(s.op==='split'){const many=list.filter(b=>b.type==='ink'&&b.starts);if(!many.length)throw new No('何本かの線でできた図形や手描きではないため');if(p.blocks.length+many.reduce((n,b)=>n+b.starts.length,0)>M.limits.blocks)throw new No(`1ページにつき${M.limits.blocks}ブロックまでのため`);for(const b of many)split(p,b)}
+    else if(s.op==='join'){const no=cannotJoin(list);if(no)throw new No(no);join(p,list)}
     else if(s.op==='delete')p.blocks=p.blocks.filter(b=>!list.includes(b));
   }
   // 大きさは5つの大小の決まりがあるので、まとめて確かめる。
@@ -254,6 +271,6 @@
   }
   // 採用の前に、もう一度確かめる変更。消すものと、守りを外すもの。
   const dangers=result=>result.lines.filter(l=>l.danger||l.label==='ページの固定'&&l.to==='オフ').map(l=>`・${l.page}ページ目: ${l.danger?l.to:'固定を外す'}`);
-  const exports={defs,document,pages,pageOps,blocks,blockOps,UNSET,spoken,nameOf,label,show,resize,align,copyStyle,cannotCopy,duplicate,copyPage,reshape,fitLook,split,request,apply,dangers};
+  const exports={defs,document,pages,pageOps,blocks,blockOps,UNSET,spoken,nameOf,label,show,resize,align,copyStyle,cannotCopy,duplicate,copyPage,reshape,fitLook,isHand,formOf,tidyUp,cannotJoin,join,split,request,apply,dangers};
   if(node)module.exports=exports;else root.PdfSettings=exports;
 })(globalThis);

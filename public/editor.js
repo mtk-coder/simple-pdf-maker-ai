@@ -3,14 +3,29 @@
  const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,T=PdfTypes,H=PdfTheme,S=PdfShapes,L=PdfLook,A=PdfArrange,V=PdfSettings,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
  const SVG="http://www.w3.org/2000/svg",stage=$('stage');let doc=M.fresh(),pi=0,sel=null,more={of:null,ids:[]},tool='move',scale=1,drag=null,undo=[],redo=[];
  let restoreFailed=false;
- // 編集の道具。カーソル、ドラッグの動き、ボタンの表示は、すべて tool から決める。'move' は選ぶ・動かす・大きさを変える、'pen' はAIへの指示を書く、'shape' はPDFに残る図形を描く。
- const tools={move:'move',pen:'draw',shape:'drawShape'};
- function setTool(next){if(next!==tool)recent=[];tool=next;render()}
+ // 編集の道具。カーソル、ドラッグの動き、ボタンの表示は、すべて tool から決める。'move' は選ぶ・動かす・大きさを変える、'pen' はAIへの指示を書く、'hand' は描いたままPDFに残す、'shape' はPDFに残る図形を描く。
+ const tools={move:'move',pen:'draw',hand:'drawHand',shape:'drawShape'};
+ function setTool(next){if(next!==tool){recent=[];writing=null}tool=next;render()}
  // 図形ペンで続けて描いた線。矢印の軸と矢じりのように、分けて描いた線を1つの図形にまとめるために使う。
  let recent=[];
- // 図形ペンの色。選ぶまでは、テーマの主な色に従う。
- let penColor=null;
- const themeInk=()=>{const c=D.colorsOf(D.of(doc,page()));return c.accentText??c.accent},shapeColor=()=>penColor??themeInk(),paint=b=>penColor?{...b,own:{color:'accent'}}:{...b,colorTone:'accent'};
+ // 手描きペンで書いている途中のまとまり。lines は紙面の座標の線、floor は1本ずつ戻せる下限、undone は戻した線。
+ // 書いている間は、線ごとに資料全体の控えを取らず、ここだけで戻す。書き終えると、まとまりが1回で戻る。
+ let writing=null;
+ // ペンごとの、最後に使った色と太さ。このブラウザーに覚える。色が null なら、テーマの色（手描きペンは文字の色、図形ペンは主な色）に従う。
+ const PENS='simple-pdf-maker-pens',penFields={pen:['inkColor','inkStroke'],hand:['handColor','handStroke'],shape:['shapeColor','shapeStroke']},penTone={hand:'text',shape:'accent'};
+ const pens=Object.fromEntries(Object.keys(penFields).map(k=>[k,{color:k==='pen'?'#ce2545':null,stroke:L.fields.stroke.default}]));
+ try{const kept=JSON.parse(localStorage.getItem(PENS))??{};for(const [k,pen] of Object.entries(pens)){pen.color=M.hex(kept[k]?.color,pen.color);pen.stroke=L.value('stroke',kept[k]?.stroke)??pen.stroke}}catch{}
+ const themeInk=k=>{const c=D.colorsOf(D.of(doc,page())),tone=penTone[k];return c[tone+'Text']??c[tone]},penColor=k=>pens[k].color??themeInk(k);
+ const paint=(b,k)=>pens[k].color?{...b,own:{color:penTone[k]}}:{...b,colorTone:penTone[k]};
+ const inkedBy=(b,k)=>b.color===penColor(k)&&b.stroke===pens[k].stroke&&Boolean(b.own)===Boolean(pens[k].color);
+ function setPen(k,more){
+  Object.assign(pens[k],more);if(penTone[k]&&pens[k].color===themeInk(k))pens[k].color=null;
+  try{localStorage.setItem(PENS,JSON.stringify(pens))}catch{}
+  showPens();
+ }
+ function showPens(){for(const [k,[color,stroke]] of Object.entries(penFields)){$(color).value=penColor(k);$(stroke).value=pens[k].stroke}}
+ // ペンを使っている間に、右パネルで色か太さを変えたら、次の線にも使う。
+ function keepPen(b){const k=b.type!=='ink'?null:b.note?'pen':b.hand?'hand':'shape';if(k&&k===tool)setPen(k,{color:b.note||b.own?b.color:null,stroke:b.stroke})}
  const notify=(text='',error=false)=>{$('notice').textContent=text;$('notice').dataset.error=String(error)};
  // 保存するJSONには、生成前の内容と採用前の修正案を含めない。
  const without=(...keys)=>(k,v)=>keys.includes(k)?undefined:v;
@@ -116,11 +131,21 @@
  }
  let edits=0;
  function remember(){
-  edits++;undo.push({doc:M.copy(doc),pi,sel,more});if(undo.length>20)undo.shift();redo=[];
+  writing=null;edits++;undo.push({doc:M.copy(doc),pi,sel,more});if(undo.length>20)undo.shift();redo=[];
  }
  function history(to,from){
   if(!from.length)return;
-  edits++;to.push({doc:M.copy(doc),pi,sel,more});({doc,pi,sel,more}=from.pop());autosave();render()
+  edits++;to.push({doc:M.copy(doc),pi,sel,more,writing});({doc,pi,sel,more,writing=null}=from.pop());autosave();render()
+ }
+ // 手描きペンで書いている途中だけは、最後の1本を戻す。
+ const current=()=>writing&&sel===writing.id?selected():null;
+ function stepBack(){
+  const b=current();if(!b||writing.lines.length<=writing.floor)return history(redo,undo);
+  edits++;writing.undone.push(writing.lines.pop());redrawHand(b,writing.lines);autosave();render();
+ }
+ function stepForward(){
+  const b=current();if(!b||!writing.undone.length)return history(undo,redo);
+  edits++;writing.lines.push(writing.undone.pop());redrawHand(b,writing.lines);autosave();render();
  }
  function change(f){remember();f();D.apply(doc);autosave();render()}
  // 資料の写しを、いまの資料と同じ方法で描くか測る。設定の変更案の見本に使う。
@@ -136,10 +161,18 @@
   const add=(tag,attrs)=>{const el=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries({...attrs,'stroke-linecap':'round','stroke-linejoin':'round',fill:'none'}))el.setAttribute(k,v);svg.append(el)};
   // 破線と点線の矢印も、矢じりは切れ目なく描く。選ぶための線（touch）にも、切れ目を作らない。
   const dash=L.dash(b)?{'stroke-dasharray':L.dash(b)}:{},parts=b.form==='arrow'&&L.dash(b)?S.path(b).split(/(?=M)/):null;
-  const lines=tidy(b)?(parts??[S.path(b)]).map((d,i)=>['path',{d},i?{}:dash]):M.strokesOf(b,false).map(s=>{const points=s.map(([x,y])=>`${x*b.w},${y*b.h}`);if(points.length===1)points.push(points[0]);return ['polyline',{points:points.join(' ')},dash]});
+  const lines=b.hand&&!tidy(b)?handPaths(b).map(([d,dots])=>['path',{d},dots?{}:dash]):tidy(b)?(parts??[S.path(b)]).map((d,i)=>['path',{d},i?{}:dash]):M.strokesOf(b,false).map(s=>{const points=s.map(([x,y])=>`${x*b.w},${y*b.h}`);if(points.length===1)points.push(points[0]);return ['polyline',{points:points.join(' ')},dash]});
   for(const s of L.lineShadow(b))for(const [tag,attrs,dash] of lines)add(tag,{...attrs,...dash,stroke:'#000000','stroke-opacity':s.alpha,'stroke-width':s.width,transform:`translate(${s.x} ${s.y})`});
   for(const [tag,attrs,dash] of lines){add(tag,{...attrs,...dash,stroke:b.color,'stroke-width':b.stroke});if(touch)add(tag,{...attrs,class:'touch',stroke:'transparent','stroke-width':Math.max(16,b.stroke+6)})}
   return svg;
+ }
+ // 手描きペンの線。何本あっても、線と点の2つの path にまとめる。点は、破線でも消えないように分ける。
+ const handCache=new WeakMap();
+ function handPaths(b){
+  const had=handCache.get(b.points),key=`${b.w},${b.h},${b.starts}`;if(had?.key===key)return had.paths;
+  const all=M.strokesOf(b,false).map(s=>s.map(([x,y])=>[x*b.w,y*b.h])),join=(list,dots)=>list.length?[[list.map(s=>S.curve(s)).join(''),dots]]:[];
+  const paths=[...join(all.filter(s=>s.length>1),false),...join(all.filter(s=>s.length<2),true)];
+  handCache.set(b.points,{key,paths});return paths;
  }
  // p は要素のあるページ。表とグラフ、見出しの飾りは、元データと共通デザインからここで描く。
  function blockEl(b,interactive,p,images){
@@ -162,7 +195,7 @@
    el.style.background=b.fill;el.classList.add(b.shape)
   }else if(b.type==='image'){
    const img=make('img');img.src=b.src;img.alt='';img.draggable=false;Object.assign(img.style,look.inner);el.append(img)
-  }else if(b.type==='ink'){if(!b.note)el.classList.add('drawn');if(tidy(b))el.classList.add('tidy');if(b.look?.shadow)el.classList.add('shaded');const line=svgLine(b,interactive&&!b.note);Object.assign(line.style,look.inner);el.append(line)}
+  }else if(b.type==='ink'){if(!b.note)el.classList.add('drawn');if(b.hand)el.classList.add('hand');if(tidy(b))el.classList.add('tidy');if(b.look?.shadow)el.classList.add('shaded');const line=svgLine(b,interactive&&!b.note);Object.assign(line.style,look.inner);el.append(line)}
   else if(b.type==='part'){if(b.colors?.fill)el.style.background=b.colors.fill;const room=2*L.inset(b);el.append(P.element(room?{...b,w:Math.max(8,b.w-room),h:Math.max(8,b.h-room)}:b,design,images))}
   Object.assign(el.style,look.box);return el;
  }
@@ -281,7 +314,7 @@
   const b=selected(),box=$('inspector');box.replaceChildren();
   const rows={layers:[],noteLayers:[]},all=picked(),ids=all.map(b=>b.id);
   for(const q of [...page().blocks].reverse()){
-   const o=make('option');o.value=q.id;o.textContent=(q.done?'［反映済み］':'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):q.note&&q.description?q.description.trim().split('\n')[0].slice(0,24):q.type==='ink'&&!q.note?(tidy(q)?`図形（${S.forms[q.form]}）`:'描いた線'):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);rows[q.note?'noteLayers':'layers'].push(o);
+   const o=make('option');o.value=q.id;o.textContent=(q.done?'［反映済み］':'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):q.note&&q.description?q.description.trim().split('\n')[0].slice(0,24):q.type==='ink'&&!q.note?(tidy(q)?`図形（${S.forms[q.form]}）`:q.hand?`手描き（${(q.starts?.length??0)+1}本）`:'描いた線'):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);rows[q.note?'noteLayers':'layers'].push(o);
   }
   // 並びが同じなら作り直さない。Shiftキーや矢印キーで続けて選べるようにするため。
   for(const k of Object.keys(rows)){
@@ -293,7 +326,7 @@
   if(!b){const hint=make('p');hint.textContent='ページ上か一覧で選ぶと、編集と削除ができます。削除はDeleteキーでもできます。';box.append(hint);return}
   const head=make('strong');head.textContent=all.length>1?`${all.length}個を選択中`:b.note?'選んだ指示':'選んだブロック';box.append(head);
   if(all.length>1){
-   if(all.some(q=>q.note)){const hint=make('p');hint.textContent='まとめて動かすか、削除できます。';box.append(hint);if(all.every(q=>q.type==='ink'&&q.note&&!q.done)){const line=make('div','line');press('1つの絵にまとめる',()=>joinNotes(b,all.filter(q=>q!==b)),line);box.append(line)}}else lookPanel(box,all);
+   if(all.some(q=>q.note)){const hint=make('p');hint.textContent='まとめて動かすか、削除できます。';box.append(hint);if(all.every(q=>q.type==='ink'&&q.note&&!q.done)){const line=make('div','line');press('1つの絵にまとめる',()=>joinNotes(b,all.filter(q=>q!==b)),line);box.append(line)}}else{if(all.every(V.isHand)){const line=make('div','line');press('1つのまとまりにする',()=>joinHand([b,...all.filter(q=>q!==b)]),line).dataset.setting='join';box.append(line)}lookPanel(box,all)}
    return;
   }
   if(b.note&&['ink','shape'].includes(b.type))describer(b,box);
@@ -326,7 +359,7 @@
   if(b.note)input('反映済み（次の生成に使わない）',b.done===true,'checkbox',v=>change(()=>{if(v)b.done=true;else delete b.done}),box,{note:true});
   if(b.type==='ink'){
    // 完成物の線の色は「色」の欄、太さは線の種類と並べて出す。
-   const f=L.fields.stroke;if(b.note){input('ペンの色',b.color,'color',v=>set('color',v),box,{note:true});input(f.label,b.stroke,'number',v=>set('stroke',L.value('stroke',M.num(v,b.stroke))),box,{min:f.min,max:f.max,note:true})}
+   const f=L.fields.stroke;if(b.note){input('ペンの色',b.color,'color',v=>{set('color',v);keepPen(b)},box,{note:true});input(f.label,b.stroke,'number',v=>{set('stroke',L.value('stroke',M.num(v,b.stroke)));keepPen(b)},box,{min:f.min,max:f.max,note:true})}
   }
  }
  const say=(text,box)=>{const p=make('p','hint');p.textContent=text;box.append(p)};
@@ -347,14 +380,24 @@
  function shaper(b,box){
   const line=make('div','line');line.setAttribute('role','group');line.setAttribute('aria-label','見せ方');
   const show=f=>{recent=[];change(f)};
-  const drawn=press('描いたまま',()=>show(()=>{b.asDrawn=true}),line,!tidy(b)),neat=
-  press('整えた形',()=>show(()=>{delete b.asDrawn}),line,tidy(b));for(const el of [drawn,neat]){el.disabled=!b.form;el.dataset.setting='asDrawn'}box.append(line);
-  if(!b.form)say('図形として見分けられなかったので、描いた線のまま置きました。下の「形」で選ぶと整えます。',box);
+  const drawn=press('描いたまま',()=>show(()=>{b.asDrawn=true}),line,!tidy(b)),neat=press('整えた形',()=>b.form?show(()=>{delete b.asDrawn}):tidyHand(b),line,tidy(b));
+  drawn.disabled=!b.form;neat.disabled=!b.form&&!b.hand;for(const el of [drawn,neat])el.dataset.setting='asDrawn';box.append(line);
+  if(b.hand&&!b.form)say('描いたままPDFに残ります。四角や矢印などは、「整えた形」か下の「形」で、図形に直せます。',box);
+  else if(!b.form)say('図形として見分けられなかったので、描いた線のまま置きました。下の「形」で選ぶと整えます。',box);
   input('形',b.form??'','select',v=>{if(v)show(()=>V.reshape(b,v))},box,{setting:'form',options:[...(b.form?[]:[['','選んでください']]),...Object.entries(S.forms)]});
-  if(b.starts){const more=make('div','line');press('線ごとに分ける',()=>splitInk(b),more).dataset.setting='split';box.append(more)}
+  const more=make('div','line'),others=V.isHand(b)?page().blocks.filter(q=>q!==b&&V.isHand(q)&&nearBox(q,b,HAND_NEAR)):[];
+  if(tool==='hand'&&V.isHand(b)){say('続けて近くに書いた線は、このまとまりに加わります。',box);press('次の線から新しいまとまり',()=>{sel=null;writing=null;render()},more).dataset.pen=''}
+  if(b.starts)press('線ごとに分ける',()=>splitInk(b),more).dataset.setting='split';
+  if(others.length)press('近くの手描きとまとめる',()=>joinHand([b,...others]),more).dataset.setting='join';
+  if(more.children.length)box.append(more);
+ }
+ // 手描きペンの線を、図形ペンと同じ見分け方で整える。描いた線と枠は変えない。
+ function tidyHand(b){
+  const found=V.formOf(b);if(!found){notify('図形として見分けられませんでした。描いたままです。下の「形」で選ぶと整えます。',true);return}
+  change(()=>V.tidyUp(b,found));
  }
  // 説明のない、まだ送っていない絵のうち、離れていても NEAR まで近いもの。
- const NEAR=24,nearBox=(a,b)=>a.x<b.x+b.w+NEAR&&b.x<a.x+a.w+NEAR&&a.y<b.y+b.h+NEAR&&b.y<a.y+a.h+NEAR;
+ const NEAR=24,nearBox=(a,b,near=NEAR)=>a.x<b.x+b.w+near&&b.x<a.x+a.w+near&&a.y<b.y+b.h+near&&b.y<a.y+a.h+near;
  const nearNotes=b=>b.done?[]:page().blocks.filter(q=>q!==b&&q.type==='ink'&&q.note&&!q.done&&nearBox(q,b));
  // 絵の線を入れ替える。番号、説明、重なり順は変えない。
  function redraw(b,strokes){const {id,...rest}=M.fromStrokes(strokes,b.color,b.stroke);delete b.starts;Object.assign(b,rest)}
@@ -369,33 +412,69 @@
  function joinNotes(b,others){
   const all=page().blocks.filter(q=>q===b||others.includes(q)),text=all.map(q=>q.description?.trim()).filter(Boolean).join('\n');
   if(all.reduce((n,q)=>n+q.points.length,0)>M.limits.points||text.length>M.limits.description){notify('線か説明が長すぎるため、1つにまとめられません。元のままです。',true);return}
-  change(()=>{redraw(b,all.flatMap(q=>M.strokesOf(q)));if(text)b.description=text;page().blocks=page().blocks.filter(q=>!others.includes(q));pick([b.id])});
+  change(()=>{const lines=all.flatMap(q=>M.strokesOf(q));redraw(b,lines);if(text)b.description=text;page().blocks=page().blocks.filter(q=>!others.includes(q));pick([b.id])});
  }
+ // 手描きを1つのまとまりにする。色、太さ、見た目は、最初のものに合わせる。
+ function joinHand(list){const no=V.cannotJoin(list);if(no){notify(no+'元のままです。',true);return}change(()=>{V.join(page(),list);pick([list[0].id])})}
  // 指示ペンの線。選んでいる絵のそばに、同じ色で続けて書けば、その絵に加える。説明を書いた絵には加えない。
  function addNote(points){
-  const b=picked().length===1?selected():null,line=M.fromStroke(points,$('inkColor').value);$('showNotes').checked=true;
-  if(b?.type==='ink'&&b.note&&!b.done&&!b.description&&b.color===line.color&&nearBox(b,line)&&b.points.length+points.length<=M.limits.points)change(()=>redraw(b,[...M.strokesOf(b),points]));
+  const b=picked().length===1?selected():null,line=M.fromStrokes([points],pens.pen.color,pens.pen.stroke);$('showNotes').checked=true;
+  if(b?.type==='ink'&&b.note&&!b.done&&!b.description&&b.color===line.color&&b.stroke===line.stroke&&nearBox(b,line)&&b.points.length+points.length<=M.limits.points)change(()=>redraw(b,[...M.strokesOf(b),points]));
   else put(note(line));
+ }
+ // 字の間や行の間も1つのまとまりになるよう、指示ペンより広く見る。
+ const HAND_NEAR=48;
+ function redrawHand(b,lines){const {id,...rest}=M.fromHand(lines,b.color,b.stroke);delete b.starts;Object.assign(b,rest)}
+ // 書き足せる手描き。1つだけ選んでいて、ペンと同じ色と太さで、傾きも固定もないもの。
+ const writable=()=>{const all=picked(),b=all[0];return all.length===1&&V.isHand(b)&&!b.angle&&!b.flip&&!b.pin&&inkedBy(b,'hand')?b:null};
+ // 書いている途中の線。長くても重くならないよう、CHUNK 点ごとにならして確定し、後ろだけを描き直す。
+ function handLine(){
+  const CHUNK=300,el=make('div','block hand'),svg=document.createElementNS(SVG,'svg'),pen={fill:'none',stroke:penColor('hand'),'stroke-width':pens.hand.stroke,'stroke-linecap':'round','stroke-linejoin':'round'};let done=[],tail=[],path=null;
+  geom(el,{x:0,y:0,w:doc.width,h:doc.height});svg.setAttribute('viewBox',`0 0 ${doc.width} ${doc.height}`);el.append(svg);
+  const draw=points=>{if(!path){path=document.createElementNS(SVG,'path');for(const [k,v] of Object.entries(pen))path.setAttribute(k,v);svg.append(path)}path.setAttribute('d',S.curve(points))};
+  const join=points=>done.length?[...done,...points.slice(1)]:points;
+  return {el,points:()=>join(S.steady(tail)),add(p){
+   const last=tail.at(-1);if(last&&Math.hypot(p[0]-last[0],p[1]-last[1])<.5)return;
+   tail.push(p);if(tail.length<CHUNK){draw(tail);return}
+   const s=S.steady(tail);draw(s);done=join(s);tail=[p];path=null;
+  }};
+ }
+ // 手描きペンの線。選んでいるまとまりの近くなら書き足す。1つに入る点の数を超えたら、続きを同じグループの新しいブロックにして、線を捨てない。
+ function addHand(points){
+  const {blocks,points:most}=M.limits,b=writable(),full=page().blocks.length>=blocks,close=b&&(full||nearBox(b,S.boundsOf(points),HAND_NEAR));
+  if(close&&b.points.length+points.length<=most){
+   if(current()===b){edits++;writing.lines.push(points);writing.undone=[];redo=[]}
+   else{const lines=[...M.strokesOf(b),points];remember();writing={id:b.id,lines,floor:lines.length,undone:[]}}
+   redrawHand(b,writing.lines);autosave();render();return;
+  }
+  const parts=[];for(let i=0;!i||i<points.length-1;i+=most-1)parts.push(points.slice(i,i+most));
+  if(page().blocks.length+parts.length>blocks){notify(`1ページにつき${blocks}ブロックまでなので、今の線は置けませんでした。前に書いた線は残っています。要らないブロックを消すか、ページを分けてください。`,true);return}
+  change(()=>{
+   const made=parts.map(s=>paint(M.fromHand([s],penColor('hand'),pens.hand.stroke),'hand')),group=close?b.group??=M.id():made.length>1?M.id():null;
+   if(group)for(const q of made)q.group=group;
+   page().blocks.push(...made);sel=made.at(-1).id;
+  });
+  writing={id:sel,lines:[parts.at(-1)],floor:1,undone:[]};
  }
  // 図形ペンの線。続けて描いた線と合わせて1つの図形に見えれば、まとめて置き直す。
  function addShape(points){
-  const color=shapeColor(),box=S.boundsOf(points);if(Math.hypot(box.w,box.h)<3)return;
-  let b=M.fromDrawing([points],color),used=[];
+  const color=penColor('shape'),stroke=pens.shape.stroke,box=S.boundsOf(points);if(Math.hypot(box.w,box.h)<3)return;
+  let b=M.fromDrawing([points],color,stroke),used=[];
   if(!b.form||b.form==='line'){
-   const before=recent.map(id=>page().blocks.find(q=>q.id===id)),from=before.findLastIndex(q=>!q||q.look||q.angle||q.flip||q.group||q.pin||q.color!==color||Boolean(q.own)!==Boolean(penColor)||q.stroke!==L.fields.stroke.default||(tidy(q)&&q.form!=='line'))+1;
+   const before=recent.map(id=>page().blocks.find(q=>q.id===id)),from=before.findLastIndex(q=>!q||q.look||q.angle||q.flip||q.group||q.pin||!inkedBy(q,'shape')||(tidy(q)&&q.form!=='line'))+1;
    for(let i=Math.max(from,before.length-3);i<before.length;i++){
     const strokes=[...before.slice(i).flatMap(q=>M.strokesOf(q)),points];if(strokes.length>4||strokes.flat().length>M.limits.points)continue;
-    const whole=M.fromDrawing(strokes,color);if(whole.form&&whole.form!=='line'){b=whole;used=before.slice(i);break}
+    const whole=M.fromDrawing(strokes,color,stroke);if(whole.form&&whole.form!=='line'){b=whole;used=before.slice(i);break}
    }
   }
-  b=paint(b);recent=[...recent.filter(id=>!used.some(q=>q.id===id)),b.id].slice(-4);
+  b=paint(b,'shape');recent=[...recent.filter(id=>!used.some(q=>q.id===id)),b.id].slice(-4);
   if(used.length)change(()=>{page().blocks=[...page().blocks.filter(q=>!used.includes(q)),b];sel=b.id});else put(b);
  }
  // ブロックごとの設定の欄。文字の入る量が変わる項目は、あふれたら知らせる。
  function lookPanel(box,blocks){
   const run=(keys,f)=>keys.some(k=>L.fields[k]?.flow)?restyle(f):change(f);
   PdfLookPanel.render(box,blocks,{fonts:D.fonts,colors:D.colorsOf(D.of(doc,page())),scale:k=>change(()=>A.scale(blocks,k)),
-   apply:(key,v)=>run([key],()=>{for(const b of blocks)L.set(b,key,v,D.fonts)}),reset:()=>run(blocks.flatMap(b=>Object.keys(b.look??{})),()=>{for(const b of blocks)delete b.look})});
+   apply:(key,v)=>{run([key],()=>{for(const b of blocks)L.set(b,key,v,D.fonts)});if(key==='stroke'&&blocks.length===1)keepPen(blocks[0])},reset:()=>run(blocks.flatMap(b=>Object.keys(b.look??{})),()=>{for(const b of blocks)delete b.look})});
  }
  // そろえる、重なり、グループ、スタイルのボタン。
  let alignTo=null,style=null;
@@ -414,7 +493,7 @@
   const p=page(),design=D.of(doc,p),images=P.imagesOf(p.blocks),fields=b.type==='part'?P.colorFields(b,design,images):D.colorFields(b);if(!fields.length)return;
   const group=make('fieldset','colors'),legend=make('legend'),theme=D.colorsOf(design),now=b.type==='part'?D.colorsFor(design,b):null,trouble=()=>D.colorTrouble(doc,p,P.visible(G.finished(p)),b);legend.textContent='色';group.append(legend);
   const say=(text,cls='hint')=>{const el=make('p',cls);el.textContent=text;group.append(el)};
-  const pick=(key,value)=>{change(()=>D.setColor(b,key,value));notify(trouble(),true)};
+  const pick=(key,value)=>{change(()=>D.setColor(b,key,value));keepPen(b);notify(trouble(),true)};
   for(const f of fields){
    const value=f.look?L.borderColor(b,theme):now?b.colors?.[f.key]??(f.key==='fill'?'transparent':now[f.from]):b[f.key],clear=value==='transparent';
    input(f.label,clear?theme.surface:value,'color',v=>pick(f.key,v),group);group.lastChild.className='color-row';group.lastChild.lastChild.dataset.color=f.key;
@@ -423,7 +502,7 @@
   const text=trouble();if(text)say(text,'color-trouble');
   const chosen=D.hasOwnColors(b),own=chosen||Boolean(b.look?.borderColor),loose=D.isLoose(b),linked=!chosen||b.type==='part'||Object.values(b.own).some(v=>D.tones.includes(v)),back=make('button','full');back.type='button';back.id='themeColors';
   back.textContent=loose?'テーマの色に合わせる':linked?'テーマの色に戻す':'元の色に戻す';back.disabled=!own&&!(loose&&D.palette(design));
-  back.onclick=()=>{change(()=>loose?D.followTheme(b,P.visible(G.finished(p))):D.resetColors(b,design));notify();($('themeColors')?.disabled?$('inspector').querySelector('.colors input'):$('themeColors'))?.focus()};
+  back.onclick=()=>{change(()=>loose?D.followTheme(b,P.visible(G.finished(p))):D.resetColors(b,design));keepPen(b);notify();($('themeColors')?.disabled?$('inspector').querySelector('.colors input'):$('themeColors'))?.focus()};
   say(own?'選んだ色は、テーマを変えても変わりません。AIが中身を作り直すと、テーマの色に戻ります。':loose?'元の資料の色のままです。テーマを変えても変わりません。':'テーマの色に合わせています。');
   group.append(back);box.append(group);
  }
@@ -465,7 +544,7 @@
  function render(){
   const plan=Boolean(doc.settingPlan),comparing=plan||Boolean(page().candidate),locked=page().locked===true,waiting=plan||doc.pages.some(p=>p.candidate);
   if(comparing){sel=null;tool='move'}
-  $('shapeColor').value=shapeColor();$('docTitle').value=doc.title;$('pageTitle').value=page().title;$('background').value=page().background;
+  showPens();$('docTitle').value=doc.title;$('pageTitle').value=page().title;$('background').value=page().background;
   const ds=`${doc.width},${doc.height}`;$('size').value=[...$('size').options].some(o=>o.value===ds)?ds:'custom';
   for(const k of Object.keys(designFields))$(designFields[k][0]).value=doc.design[k];
   renderTheme();
@@ -473,7 +552,7 @@
   $('resetSizes').disabled=Object.entries(D.defaultSizes()).every(([k,n])=>doc.design.sizes[k]===n);
   $('revert').disabled=comparing||locked||!page().before;$('revertAll').disabled=plan||!doc.pages.some(canRevert);
   $('lock').textContent=locked?'固定を外す':'このページを固定';$('lock').setAttribute('aria-pressed',String(locked));$('lock').disabled=comparing;
-  for(const k of ['addText','addShape','move','draw','drawShape','image','layers','noteLayers','background'])$(k).disabled=comparing;
+  for(const k of ['addText','addShape','move','draw','drawHand','drawShape','image','layers','noteLayers','background'])$(k).disabled=comparing;
   $('image').parentElement.classList.toggle('disabled',comparing);
   $('generate').disabled=$('generateRange').disabled=comparing||locked;$('size').disabled=waiting;
   const kind=page().slideType;
@@ -483,7 +562,7 @@
   doc.pages.forEach((p,i)=>{const li=make('li'),b=make('button',i===pi?'active':'');b.textContent=`${i+1}. ${p.locked?'［固定］':''}${p.candidate?'［未採用］':''}${p.title}`;b.title=p.title;if(p.slideType){const kind=make('small','page-type');kind.textContent=T.label(p.slideType);b.append(kind)}b.addEventListener('click',()=>{pi=i;sel=null;render()}); const ai=make('button','page-ai');ai.textContent='AI生成';ai.disabled=Boolean(plan||p.locked||p.candidate);ai.setAttribute('aria-label',`${i+1}ページ目をAIで生成`);ai.addEventListener('click',()=>{pi=i;sel=null;render();generate([i],'page')});li.append(b,ai);outline.append(li)});
   $('pageUp').disabled=plan||pi===0;$('pageDown').disabled=plan||pi===doc.pages.length-1;$('delPage').disabled=plan||doc.pages.length===1;
   $('addPage').disabled=$('dupPage').disabled=plan||doc.pages.length>=M.limits.pages;
-  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;for(const [name,id] of Object.entries(tools))$(id).setAttribute('aria-pressed',String(tool===name));renderStage();renderInspector();
+  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length&&!(current()&&writing.undone.length);for(const [name,id] of Object.entries(tools))$(id).setAttribute('aria-pressed',String(tool===name));renderStage();renderInspector();
  }
  // 置いたものは、すぐ動かせるように移動の道具に戻す。ペンの線は、続けて書けるように戻さない。
  function put(b){if(page().blocks.length>=M.limits.blocks){notify('1ページにつき'+M.limits.blocks+'ブロックまでです。',true);return}change(()=>{page().blocks.push(b);sel=b.id;if(b.type!=='ink')tool='move'})}
@@ -492,13 +571,16 @@
  function pos(e){const r=stage.getBoundingClientRect();return [M.clamp((e.clientX-r.left)/scale,0,doc.width),M.clamp((e.clientY-r.top)/scale,0,doc.height)]}
  let pressed={};
  stage.addEventListener('pointerdown',e=>{
-  if(e.button!==0||drag)return;
+  if(e.button!==0)return;
+  // 手のひらが先に触れていても、ペンで書き始められるようにする。
+  if(drag){if(drag.temp&&drag.touch&&e.pointerType==='pen')end({pointerId:drag.pointer},true);else return}
   // 入力中の文字を確定し、続けてDeleteキーを使えるように、ボタンや入力欄から離れる。
   document.activeElement?.blur();
   if(tool!=='move'){
-   if(page().blocks.length>=M.limits.blocks)return;
-   const color=tool==='shape'?shapeColor():$('inkColor').value,points=[pos(e)],temp=blockEl(M.fromStroke(points,color),false);
-   stage.append(temp);drag={mode:'ink',pointer:e.pointerId,points,temp,color};
+   if(page().blocks.length>=M.limits.blocks&&!(tool==='hand'&&writable())){notify(`1ページにつき${M.limits.blocks}ブロックまでなので、新しい線は置けません。要らないブロックを消すか、ページを分けてください。`,true);return}
+   const touch=e.pointerType==='touch';
+   if(tool==='hand'){const line=handLine();line.add(pos(e));stage.append(line.el);drag={mode:'hand',pointer:e.pointerId,line,temp:line.el,touch}}
+   else{const color=penColor(tool),stroke=pens[tool].stroke,points=[pos(e)],temp=blockEl(M.fromStrokes([points],color,stroke),false);stage.append(temp);drag={mode:'ink',pointer:e.pointerId,points,temp,color,stroke,touch}}
   }else{
    const more=e.shiftKey||e.ctrlKey||e.metaKey,turning=e.target.classList.contains('turn'),mode=turning?'turn':e.target.classList.contains('handle')?'resize':'move';
    // 押すたびに紙面を描き直すので、ダブルクリックは自分で見分ける。グループの中の1つを選び、文章なら入力欄へ移る。
@@ -522,11 +604,13 @@
  });
  stage.addEventListener('pointermove',e=>{
   if(!drag||drag.pointer!==e.pointerId)return;
+  // 速く書いた線が角ばらないよう、まとめて届いた途中の点も使う。
+  if(drag.mode==='hand'){const all=e.getCoalescedEvents?.()??[];for(const q of all.length?all:[e])drag.line.add(pos(q));return}
   const p=pos(e);
   if(drag.mode==='ink'){
    if(drag.points.length>=M.limits.points)return;
    const last=drag.points.at(-1);if(Math.hypot(p[0]-last[0],p[1]-last[1])<1)return;
-   drag.points.push(p);const b=M.fromStroke(drag.points,drag.color);geom(drag.temp,b);drag.temp.replaceChildren(svgLine(b));return;
+   drag.points.push(p);const b=M.fromStrokes([drag.points],drag.color,drag.stroke);geom(drag.temp,b);drag.temp.replaceChildren(svgLine(b));return;
   }
   const [dx,dy]=p.map((v,i)=>v-drag.origin[i]);
   if(!drag.changed){if(Math.hypot(dx,dy)<2)return;if(drag.mode!=='area')remember();drag.changed=true}
@@ -562,6 +646,7 @@
  function end(e,cancel=false){
   if(!drag||drag.pointer!==e.pointerId)return;
   const d=drag;drag=null;
+  if(d.mode==='hand'){d.temp.remove();if(!cancel){d.line.add(pos(e));addHand(d.line.points())}return}
   if(d.mode==='ink'){d.temp.remove();if(!cancel)(tool==='shape'?addShape:addNote)(d.points);return}
   if(d.mode==='area'){
    d.el?.remove();if(!d.changed||cancel)return;
@@ -574,6 +659,8 @@
  }
  stage.addEventListener('pointerup', e=>end(e));
  stage.addEventListener('pointercancel',e=>end(e,true));
+ // 指やペンの長押しで、書いている途中にメニューを出さない。
+ stage.addEventListener('contextmenu',e=>{if(tool!=='move')e.preventDefault()});
  const on=(k,fn)=>$(k).addEventListener('click',fn),field=(k,fn)=>$(k).addEventListener('change',e=>fn(e.target.value));
  field('docTitle',v=>change(()=>doc.title=v.trim()||'無題の資料'));
  field('pageTitle',v=>change(()=>page().title=v.trim()||'無題のページ'));
@@ -604,8 +691,11 @@
  on('addShape',()=>{$('showNotes').checked=true;put(note({...base('shape'),shape:'rect',fill:'#dcecfb'}))});
  $('showNotes').addEventListener('change',()=>{if(selected()?.note)sel=null;render()});
  for(const [name,id] of Object.entries(tools))on(id,()=>setTool(name));
- field('shapeColor',v=>{penColor=v===themeInk()?null:v});
- on('undo',()=>history(redo,undo));on('redo',()=>history(undo,redo));
+ for(const [k,[color,stroke]] of Object.entries(penFields)){
+  const {min,max,step}=L.fields.stroke;Object.assign($(stroke),{min,max,step});
+  field(color,v=>setPen(k,{color:v}));field(stroke,v=>setPen(k,{stroke:v.trim()?L.value('stroke',M.num(v,pens[k].stroke)):pens[k].stroke}));
+ }
+ on('undo',stepBack);on('redo',stepForward);
  on('delete',()=>{const all=picked();if(all.length)change(()=>{page().blocks=page().blocks.filter(b=>!all.includes(b));sel=null})});
  for(const to of ['back','front','backward','forward'])on(to,()=>{const all=picked();if(all.length)change(()=>page().blocks=A.order(page().blocks,all,to))});
  function duplicate(){
@@ -875,7 +965,7 @@
   const ratios=new Map(await Promise.all(G.finished(base.pages[i]).filter(b=>b.type==='image').map(async b=>{const img=new Image();img.src=b.src;try{await img.decode();return [b.id,img.naturalWidth/img.naturalHeight]}catch{return [b.id,b.w/b.h]}})));
   const body=JSON.stringify({...G.request(base,i,mode,b=>ratios.get(b.id)||b.w/b.h,applied),...(share?{spent:share}:{}),snapshot:await inDoc(base,()=>snapshot(base.pages[i]))});
   const result=await post('page',body,signal,provider,spent);
-  return G.propose(result,base,i,mode,blocks=>inDoc(base,()=>textHeights(blocks,base.pages[i])));
+  return G.propose(result,base,i,mode,blocks=>inDoc(base,()=>textHeights(blocks,base.pages[i])),applied);
  }
  function setBusy(next){
   busy=next;$('busy').hidden=!busy;
@@ -961,6 +1051,8 @@
   for(const [i,r] of lacking)messages.push(`${i+1}ページ目は、情報が足りないため作りませんでした。元の内容は変わっていません。\n${r.missing.map(m=>`・${[m.what,m.reason].filter(Boolean).join(' — ')}`).join('\n')}`);
   const dropped=[...results].filter(([,r])=>r.dropped).map(([i])=>i+1);
   if(dropped.length)messages.push(`${dropped.join('、')}ページ目で、画像、手描き、表、グラフのどれかが外されました。意図と違うときは「やり直し」を使ってください。`);
+  const covered=[...results].filter(([,r])=>r.covered).map(([i])=>i+1);
+  if(covered.length)messages.push(`${covered.join('、')}ページ目で、手描きに文字や図の枠が重なっています。読みにくいときは、採用した後に動かすか、「やり直し」を使ってください。`);
   // 設定の案があるときは、比較画面の一覧が、収まらないページを知らせる。
   if(!doc.settingPlan){const over=overflowing().filter(n=>results.has(n-1));if(over.length)messages.push(overflowMessage(over));messages.push(...frameMessages(i=>results.has(i)))}
   if(paid?.spent.length||paid?.extra?.length){const total=[...paid.spent,...paid.extra].reduce((a,b)=>a+b,0);messages.push(`今回の費用の目安: 約${connection.money(total)}${paid.spent.length<paid.count?'（分かった分だけ）':''}。実際の請求は、Claude Consoleで確かめてください。`)}
@@ -1026,7 +1118,7 @@
   // Escキーは移動に戻す。書きかけの線は捨てる。文字の入力中だけは、入力を優先する。
   if(e.key==='Escape'&&tool!=='move'&&!e.isComposing&&!busy&&!document.querySelector('dialog[open]')&&!at.matches('textarea,input:not([type=color],[type=checkbox])')){if(drag)end({pointerId:drag.pointer},true);setTool('move');return}
   if((at.matches('input,select,textarea')&&!list)||e.isComposing||drag||busy||document.querySelector('dialog[open]'))return;
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?history(undo,redo):history(redo,undo)}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?stepForward():stepBack()}
   if(e.key==='Delete'&&selected()&&(list||at===document.body||at.closest('#work,#toolbar,#arrange,#inspector'))){e.preventDefault();$('delete').click()}
   if(!selected()||!(at===document.body||at.closest('#work,#toolbar,#arrange')))return;
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();return}
