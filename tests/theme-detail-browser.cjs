@@ -37,6 +37,7 @@ run('theme details: margins, heading decoration, shapes, tables and charts, nota
  // 表とグラフ: 罫線、系列の色、桁区切り、年。元の値は変わらない。
  const lines=()=>tab.locator('#stage .part svg line').count(),grid=await lines();
  await pick('rules','less');assert.equal(await css('td >> nth=0','borderBottomWidth'),'0px');assert.equal(await lines(),1);await pick('rules','more');assert.equal(await css('td >> nth=0','borderLeftWidth'),'1px');assert.equal(await lines(),grid);
+ assert.ok(await tab.locator('#stage table').evaluate(e=>e.offsetWidth<e.closest('.block').clientWidth),'右端の罫線が切れない');
  await pick('chartColors','cool');assert.deepEqual(await bars(),D.chartSets.cool.light.slice(0,3));await shot('settings-look-detail');
  await tab.click('#setText');await tab.locator('#panelText summary').click();assert.equal(await tab.locator('#theme-language option:checked').textContent(),'AIに任せる');
  await pick('digits','comma');assert.deepEqual(await cells(),['2027年4月','1,200,000','2027年5月','980,000','合計','2,180,000']);

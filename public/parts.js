@@ -189,7 +189,8 @@
   const svg=(tag,attributes,text)=>{const e=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attributes))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
   const px=n=>n+'px';
   function tableEl(source,width,design,colors){
-    const {digits,rules}=design.theme??{},data=T.tableText(source,design.theme),{widths,numeric,sum,fits}=columnWidths(data,width,design.sizes,digits),out=html('table',{width:px(rules==='more'?width-1:width),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
+    // 右端の罫線が枠で切れないよう、格子のときは線の分だけ狭くする。
+    const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(source,design.theme),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
     for(const w of widths)group.append(html('col',{width:px(w)}));
     const row=(cells,tag,style)=>{
       const tr=html('tr',style);
