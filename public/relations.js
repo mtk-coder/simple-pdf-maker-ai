@@ -85,10 +85,16 @@
       settle(list.map(()=>({across:0})),list.map(want),list.map(([,o])=>o.node===undefined?1:3),()=>gap,lo,hi).forEach((x,i)=>ports.set(key(it,side,list[i][0]),x));
     }};
     assign('down');assign('up');
-    // 線の名前と折れ目を、近い口の真下へ寄せる。
-    for(const [e,c] of chains.entries())for(const [it,x] of c.length>2?[[c[1],ports.get(key(c[0],'down',e))],[c.at(-2),ports.get(key(c.at(-1),'up',e))]]:[]){
-      const r=rows.find(r=>r.includes(it)),i=r.indexOf(it),[lo,hi]=bound(it.lane);
-      if(Math.abs(x-it.x)<=26&&x-it.across/2>=lo&&x+it.across/2<=hi&&(!r[i-1]||x-r[i-1].x>=sep(r[i-1],it)-.01)&&(!r[i+1]||r[i+1].x-x>=sep(it,r[i+1])-.01))it.x=x;
+    // 何段も通り抜ける線は、ほかの箱に当たらない限りまっすぐにそろえ、折れる回数を減らす。できれば口の真下に置く。
+    for(const [e,c] of chains.entries()){
+      const mid=c.slice(1,-1);if(!mid.length)continue;
+      const free=it=>{const r=rows.find(r=>r.includes(it)),i=r.indexOf(it),[lo,hi]=bound(it.lane);return [Math.max(lo+it.across/2,r[i-1]?r[i-1].x+sep(r[i-1],it):-Infinity),Math.min(hi-it.across/2,r[i+1]?r[i+1].x-sep(it,r[i+1]):Infinity)]};
+      for(let i=0;i<mid.length;){
+        let [lo,hi]=free(mid[i]),j=i+1;if(lo>hi){i++;continue}
+        for(;j<mid.length;j++){const [l,h]=free(mid[j]);if(Math.max(lo,l)>Math.min(hi,h))break;lo=Math.max(lo,l);hi=Math.min(hi,h)}
+        const now=sum(mid.slice(i,j).map(it=>it.x))/(j-i),near=[...(i===0?[ports.get(key(c[0],'down',e))]:[]),...(j===mid.length?[ports.get(key(c.at(-1),'up',e))]:[])],x=near.find(x=>x>=lo&&x<=hi&&Math.abs(x-now)<=60)??clamp(now,lo,hi);
+        for(const it of mid.slice(i,j))it.x=x;i=j;
+      }
     }
     assign('down');assign('up');assign('down');
     const portAt=(it,side,e)=>it.node===undefined?it.x:ports.get(key(it,side,e));
@@ -178,7 +184,7 @@
         const wide=turned||lanes?null:d.paths.flatMap(p=>[...p.points.map(q=>q[0]),...(p.label?[p.label.x-tags[p.link].across/2,p.label.x+tags[p.link].across/2]:[])]);if(wide?.length){off[0]=clamp(off[0],-Math.min(...wide),Math.max(-Math.min(...wide),width-Math.max(...wide)))}
         for(const p of d.paths)out.shapes.push({kind:'line',points:p.points.map(move),arrow:data.arrows!==false,tone:'accent',link:p.link,thin:true});
         inside.forEach((v,i)=>{const [x,y]=move([d.boxes[i].x,d.boxes[i].y]),h=heightOf(cells[v]);put(out,cells[v],{x:x-w/2,y:y-h/2,w,h},v,{tone:lanes&&data.nodes[v].group?'none':'surface',kind:data.nodes[v].ask?'hex':'box',thin:true})});
-        for(const p of d.paths)if(p.label){const [x,y]=move([p.label.x,p.label.y]),lines=tags[p.link].lines;lines.forEach((text,k)=>out.texts.push({x,y:y+(k-(lines.length-1)/2)*lineOf(small),text,size:small,anchor:'middle',halo:true,on:lanes?undefined:'bg',link:p.link}))}
+        for(const p of d.paths)if(p.label){const [x,y]=move([p.label.x,p.label.y]),lines=tags[p.link].lines;lines.forEach((text,k)=>out.texts.push({x,y:y+(k-(lines.length-1)/2)*lineOf(small),text,size:small,anchor:'middle',halo:true,...(lines.length>1?{tall:lineOf(small)+2}:{}),on:out.shapes.some(s=>s.kind==='region'&&x>s.x&&x<s.x+s.w&&y>s.y&&y<s.y+s.h)?undefined:'bg',link:p.link}))}
         const all=[...out.shapes.flatMap(s=>s.points?s.points.map(q=>q[1]):[s.y+s.h]),...out.texts.map(s=>s.y+s.size*.6)];needed=Math.max(...all)+1;
       }
       // つながりのない箱は、下に格子で並べる。
@@ -343,7 +349,7 @@
       };
       const bodies=data.nodes.some(s=>s.body),sizesR=[];for(let r=Math.min(two?width/3.3:width/3.4,210);r>=60;r-=6)sizesR.push(r);
       const fitting=(inside,space)=>sizesR.map(r=>tryIn(r,inside)).filter(l=>l.ok&&l.h<=Math.max(space,0)).at(0),least=inside=>[...sizesR].reverse().map(r=>tryIn(r,inside)).find(l=>l.ok);
-      let inside=true,shared=true,l=fitting(true,height);if(!l){inside=false;l=fitting(false,height*.7)}if(!l){const whole=least(true);l=whole??least(false);inside=Boolean(whole)}if(!l){inside=false;shared=false;l=sizesR.map(r=>tryIn(r,false,false)).filter(l=>l.ok&&l.h<=height*.7).at(0)??tryIn(sizesR[0],false,false)}
+      let inside=true,shared=true,l=fitting(true,height);if(!l){inside=false;l=fitting(false,height*.7)}if(!l){const whole=least(true),bare=least(false),list=sum(data.nodes.map(s=>s.body?fold(`${s.head??''}：${s.body}`,small,width).length*lineOf(small)+3:0))+8;inside=Boolean(whole)&&!(bare&&bare.h+list<whole.h);l=inside?whole:bare}if(!l){inside=false;shared=false;l=sizesR.map(r=>tryIn(r,false,false)).filter(l=>l.ok&&l.h<=height*.7).at(0)??tryIn(sizesR[0],false,false)}
       l.centers.forEach(([x,y],i)=>out.shapes.push({kind:'circle',series:i,node:i,x,y,r:l.r}));
       l.text.forEach((x,i)=>{let y=l.spots[i][1]-x.h/2;for(const [s,size,bold] of [...x.head.map(s=>[s,big,true]),...x.body.map(s=>[s,small,false])]){out.texts.push({x:l.spots[i][0],y:y+lineOf(size)/2,text:s,size,bold,anchor:'middle',node:i});y+=lineOf(size)}});
       l.over.forEach((s,i)=>out.texts.push({x:l.core[0],y:l.core[1]+(i-(l.over.length-1)/2)*lineOf(small),text:s,size:small,bold:true,anchor:'middle',overlap:true}));

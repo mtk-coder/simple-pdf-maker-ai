@@ -71,3 +71,17 @@ test('フォームの値と違う結果、行の増減を、食い違いとし�
   assert.equal(propose(d,[edit('','','add'),edit('new1.date','2027-05-01'),edit('new1.end','2027-05-02'),edit('new1.head','追加')]).conflicts[0].field,'行の数');
   assert.ok(propose(d,[edit('r0','','remove')]).conflicts[0].detail.includes('消しました'));
 });
+test('段階4の部品も、範囲指定で中身を直せる。線を足す指示は、直せないと知らせる',()=>{
+  const edits=(name,value,list)=>{const c=propose(live(part(name,value)),list);return [data(c),c.missing??[]]};
+  const tree={form:'tree',title:'',source:'',nodes:[{head:'店長'},{head:'調理',parent:0},{head:'接客',parent:0}],direction:'down'};
+  // 足した要素の親は、名前で書く。まとめて足しても、番号はずれない。
+  let [d,lost]=edits('relation',tree,[edit('r0','','add'),edit('new1.parent','接客'),edit('new1.name','案内'),edit('r1.name','厨房')]);
+  assert.deepEqual(d.nodes,[{head:'店長'},{head:'案内',parent:3},{head:'厨房',parent:0},{head:'接客',parent:0}]);assert.equal(lost.length,0);
+  [d,lost]=edits('relation',tree,[edit('r1.parent','接客'),edit('r2.parent','調理')]);assert.deepEqual([d.nodes[1].parent,d.nodes[2].parent,lost.length],[2,0,1]);
+  [d]=edits('relation',tree,[edit('r0','','remove')]);assert.deepEqual(d.nodes,[{head:'調理'},{head:'接客'}]);
+  const graph={form:'graph',title:'',source:'',nodes:[{head:'店'},{head:'農家'},{head:'客'}],links:[{from:0,to:1,label:'注文'},{from:1,to:0},{from:0,to:2}]};
+  [d,lost]=edits('relation',graph,[edit('k0.label','電話で注文'),edit('k2.to','農家'),edit('k1','','remove'),edit('k9.label','x')]);assert.deepEqual(d.links,[{from:0,to:1,label:'電話で注文'},{from:0,to:1}]);assert.equal(lost.length,1);
+  [d,lost]=edits('frame',{form:'swot',title:'',source:'',cells:[{body:'駅に近い'},{},{},{}]},[edit('r0.body','駅に近い\n常連が多い'),edit('r1.body','席が少ない'),edit('r0','','add')]);assert.deepEqual(d.cells.slice(0,2),[{body:'駅に近い\n常連が多い'},{body:'席が少ない'}]);assert.equal(lost.length,1);
+  [d,lost]=edits('frame',{form:'map',title:'',source:'',xAxis:'価格',yAxis:'席',points:[{head:'当店',x:900,y:40},{head:'A店',x:700,y:20}]},[edit('r0.x','950'),edit('','','add'),edit('new1.name','B店')]);assert.deepEqual([d.points.length,d.points[0].x,lost.length],[2,950,1]);
+  [d]=edits('chart',{kind:'scatter',title:'',unit:'',source:'',categories:['あ','い'],series:[{name:'横',values:[1,2]},{name:'縦',values:[3,4]}]},[edit('r1.v1','6')]);assert.deepEqual(d.series[1].values,[3,6]);
+});

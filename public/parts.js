@@ -629,7 +629,7 @@
         if(s.arrow)out.append(svg('path',{class:'arrow',d:`M${x} ${y}L${z(x-Math.cos(angle-.5)*12)} ${z(y-Math.sin(angle-.5)*12)}L${z(x-Math.cos(angle+.5)*12)} ${z(y-Math.sin(angle+.5)*12)}Z`,fill}));
       }
     }
-    for(const s of l.texts){const w=textWidth(s.text,s.size);if(s.halo)out.append(svg('rect',{class:'halo',x:z(s.x-(s.anchor==='middle'?w/2:s.anchor==='end'?w:0)-2),y:z(s.y-s.size*.6),width:z(w+4),height:z(s.size*1.2),fill:s.on==='bg'?colors.bg:colors.surface}));out.append(svg('text',{x:z(s.x),y:z(s.y),'font-size':s.size,'font-weight':s.bold?700:400,'text-anchor':s.anchor,'dominant-baseline':'central',fill:s.tone?tones[s.tone]:colors.text},say(s.text)))}
+    for(const s of l.texts){const w=textWidth(s.text,s.size);if(s.halo)out.append(svg('rect',{class:'halo',x:z(s.x-(s.anchor==='middle'?w/2:s.anchor==='end'?w:0)-2),y:z(s.y-(s.tall??s.size*1.2)/2),width:z(w+4),height:z(s.tall??s.size*1.2),fill:s.on==='bg'?colors.bg:colors.surface}));out.append(svg('text',{x:z(s.x),y:z(s.y),'font-size':s.size,'font-weight':s.bold?700:400,'text-anchor':s.anchor,'dominant-baseline':'central',fill:s.tone?tones[s.tone]:colors.text},say(s.text)))}
     return {el:out,fits:l.fits};
   }
   // カードに載せる画像は、ページの画像のブロックを番号で指す。載せた画像は、単独では描かない。

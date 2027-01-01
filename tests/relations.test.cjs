@@ -91,6 +91,11 @@ test('ピラミッドとベン図は、文字を自分の場所に収める',()=
     for(const t of l.texts.filter(t=>!t.below)){const b=textBox(t);circles.forEach((c,i)=>{const all=[[b.x0,b.y0],[b.x1,b.y0],[b.x0,b.y1],[b.x1,b.y1]].map(([x,y])=>Math.hypot(x-c.x,y-c.y)<=c.r+1);if(t.overlap||t.node===i)assert.ok(all.every(Boolean),`${n} ${w} ${t.text} が円の外`);else assert.ok(!Math.hypot((b.x0+b.x1)/2-c.x,t.y-c.y)<c.r)})}
   }
 });
+test('線の名前の下地は、置いた場所の色に合わせ、行の間に線を見せない',()=>{
+  const l=layout({form:'graph',direction:'right',nodes:[{head:'お客様'},{head:'サイト',group:'店'},{head:'台帳',group:'店'}],links:[{from:0,to:1,label:'スマートフォンからの予約の申し込み'},{from:1,to:2,label:'記録'}]}),of=k=>l.texts.filter(t=>t.link===k),regions=l.shapes.filter(s=>s.kind==='region');
+  assert.ok(of(0).length>1);of(0).slice(1).forEach((t,i)=>assert.ok(t.y-t.tall/2<=of(0)[i].y+of(0)[i].tall/2));
+  for(const t of [...of(0),...of(1)])assert.equal(t.on!=='bg',regions.some(r=>t.x>r.x&&t.x<r.x+r.w&&t.y>r.y&&t.y<r.y+r.h),t.text);assert.ok(of(1).every(t=>t.on===undefined));
+});
 test('不正な関係図は、場所を付けて断る',()=>{
   const ok={form:'graph',nodes:[{head:'a'},{head:'b'}],links:[{from:0,to:1}]};
   for(const [more,reason] of [[{form:'ring'},/形/],[{nodes:[]},/要素/],[{nodes:[{head:' '},{head:'b'}]},/1番目の要素の名前/],[{links:[{from:0,to:2}]},/1番目のつながり/],[{links:[{from:0,to:0}]},/1番目のつながり/],[{links:[{from:0,to:'1'}]},/1番目のつながり/],[{form:'tree',nodes:[{head:'a',parent:1},{head:'b',parent:0}]},/輪/],[{form:'tree',nodes:[{head:'a',parent:5},{head:'b'}]},/親の番号/],[{form:'venn',nodes:[{head:'a'}]},/2個か3個/],[{direction:'up'},/向き/],[{nodes:range(partLimits.nodes+1).map(()=>({head:'a'}))},new RegExp(partLimits.nodes)]])assert.throws(()=>normal({...ok,...more}),reason,JSON.stringify(more));
