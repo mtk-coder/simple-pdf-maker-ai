@@ -437,7 +437,8 @@ def context(request, definitions):
         "sizes": {k: v["size"] for k, v in design["levels"].items()}, "lineHeight": design["lineHeight"],
         "form": form, "texts": texts, "theme": theme, "english": in_english, "era": era, "contentArea": design.get("contentArea"), "headingInset": design.get("headingInset", 0),
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
-        "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind"), **({"form": b["form"]} if b.get("form") else {})} for b in assets],
+        "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind"), **({"form": b["form"]} if b.get("form") else {}),
+                    **({"hand": {**{k: b[k] for k in "xywh"}, "keep": b.get("keep") is True, "over": b.get("over") is True}} if b.get("hand") is True else {})} for b in assets],
         "noteCount": len(request["notes"]), "arrows": any(n.get("description") for n in request["notes"]),
         "origins": {kind: [f"b{i}" for i, b in enumerate(request["blocks"], 1) if b.get("type") == kind] for kind in ("text", "shape")},
         "limits": definitions["partLimits"], "frames": definitions["frames"],
@@ -795,6 +796,32 @@ class Page:
         """図の上に重ねてよいもの。利用者が図形ペンで描いた矢印や囲み。"""
         return part["type"] == "asset" and "form" in self.data["assets"][part["asset"] - 1]
 
+    def hands(self):
+        """何も重ねない手描きの、番号と今の枠。まだ置いていなければ、元の枠を使う。紙面の多くを覆う絵は、避けようがないので数えない。"""
+        placed = {p["asset"]: p for p in self.parts if p["type"] == "asset"}
+        for i, asset in enumerate(self.data["assets"], 1):
+            hand = asset.get("hand")
+            if hand and not hand["over"] and i not in self.removed and hand["w"] * hand["h"] < self.data["width"] * self.data["height"] * .35:
+                yield i, placed.get(i, hand), i in placed
+
+    def avoid_hands(self, box):
+        """手描きの上に、文字や図を重ねさせない。続けて断ると生成が止まるので、3回まで。残った重なりは画面で知らせる。"""
+        hit = next(((i, h, done) for i, h, done in self.hands() if overlaps(h, box)), None)
+        if hit and self.failures < 3:
+            i, h, done = hit
+            raise Refused(f"x、y、w、h: 利用者の手描き（asset {i}、x {h['x']}、y {h['y']}、w {h['w']}、h {h['h']}）に重なっています。その枠を避けて置いてください"
+                          + "。どうしても場所が足りないときは、先に put_asset で手描きを空いた所へ置いてください" * (not done))
+        return box
+
+    def hand_box(self, box, hand):
+        """手描きは、元の大きさか、元の縦横比のまま、枠の中央に置く。generation.js の handBox と同じ。"""
+        if all(abs(box[k] - hand[k]) <= 1 for k in "xywh"):
+            return {k: hand[k] for k in "xywh"}
+        k = 1 if hand["keep"] else max(8 / hand["w"], 8 / hand["h"], min(box["w"] / hand["w"], box["h"] / hand["h"]))
+        w, h = round(hand["w"] * k), round(hand["h"] * k)
+        place = lambda at, size, own, room: 0 if own > room else max(0, min(room - own, round(at + (size - own) / 2)))
+        return {"x": place(box["x"], box["w"], w, self.data["width"]), "y": place(box["y"], box["h"], h, self.data["height"]), "w": w, "h": h}
+
     def remove_asset(self, args):
         if args["asset"] in self.placed:
             raise Refused(f"asset: {args['asset']} はもう置いてあります")
@@ -819,7 +846,7 @@ class Page:
     def put_text(self, args):
         if not args["text"].strip():
             raise Refused("text: 文章がありません")
-        box, size = self.keep_clear(self.box(args)), self.data["sizes"][args["level"]]
+        box, size = self.avoid_hands(self.keep_clear(self.box(args))), self.data["sizes"][args["level"]]
         inset = self.data["headingInset"] if args["level"] in ("h1", "h2") and args.get("fill", "none") == "none" and not args.get("color", "text").startswith("on") else 0
         room = max(size, box["w"] - 10 - inset)
         lines = sum(max(1, math.ceil(char_width(line, size) / room)) for line in args["text"].split("\n"))
@@ -851,6 +878,12 @@ class Page:
                 box = {"x": round(box["x"] + (box["w"] - w) / 2), "y": round(box["y"] + (box["h"] - h) / 2), "w": max(8, round(w)), "h": max(8, round(h))}
             if clear and any(p["type"] != "shape" and not self.over(p) and overlaps(p, box) for p in self.parts):
                 raise Refused("x、y、w、h: 先に置いた文章やカードに重なっています。図に何も重ならない場所に置いてください")
+        if asset.get("hand"):
+            box = self.hand_box(box, asset["hand"])
+            if not asset["hand"]["over"] and self.failures < 3 and any(p["type"] in ("text", "part") or p["type"] == "asset" and self.data["assets"][p["asset"] - 1]["kind"] != "手描き" for p in self.parts if overlaps(p, box)):
+                raise Refused(f"x、y、w、h: 手描きの大きさは w {box['w']}、h {box['h']} で、先に置いた文章や図に重なります。空いた場所に置いてください")
+        elif asset["kind"] != "手描き":
+            self.avoid_hands(box)
         self.placed.add(args["asset"])
         self.parts.append({**part, **box, **self.styled(args)})
         return {"box": box}
@@ -870,7 +903,7 @@ class Page:
     def add_part(self, kind, args, data):
         if sum(p["type"] == "part" for p in self.parts) >= self.limits["perPage"]:
             raise Refused(f"表、グラフ、カード、図は、合わせて1ページに{self.limits['perPage']}個までです")
-        box = self.keep_clear(self.box(args))
+        box = self.avoid_hands(self.keep_clear(self.box(args)))
         if self.data["english"]:
             data = {**(data if kind in ("cards", *SCENES) else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
         elif args.get("labels"):

@@ -13,7 +13,8 @@ FAKE = [sys.executable, str(Path(__file__).with_name("fake_codex.py"))]
 TYPES = ai.slide_types()
 CATALOG = tools.catalog()
 DOCUMENT = {"title": "架空の資料", "paper": "794,1123", "template": "business", "font": "gothic", "line": "normal", "h1": 28, "h2": 24, "h3": 20, "h4": 16, "h5": 13}
-BLOCKS = [("text", {"level": "h2"}), ("shape", {"shape": "rect"}), ("image", {}), ("ink", {"form": "rect", "stroke": 4}), ("part", {}), ("text", {})]
+BLOCKS = [("text", {"level": "h2"}), ("shape", {"shape": "rect"}), ("image", {}), ("ink", {"form": "rect", "stroke": 4}), ("part", {}), ("text", {}), ("ink", {"stroke": 4}), ("ink", {"stroke": 4})]
+HANDS = (7, 8)  # 手描きペンの線
 
 
 def block(page, at, kind, values, **extra):
@@ -24,7 +25,7 @@ def request(*notes, mode="page", first=None, **extra):
     """1ページ目に指示を書いた、3ページの資料。"""
     pages = [{"page": n, "title": f"{n}ページ目", "background": "#ffffff"} for n in (1, 2, 3)]
     pages[0].update(notes=[{"ref": f"p1n{20 + i}", "kind": "text", "x": 60, "y": 40, "w": 200, "h": 40, "text": t} for i, t in enumerate(notes)],
-                    blocks=[block(1, i, k, v) for i, (k, v) in enumerate(BLOCKS, 1)], **(first or {}))
+                    blocks=[block(1, i, k, v, **({"hand": True} if i in HANDS else {})) for i, (k, v) in enumerate(BLOCKS, 1)], **(first or {}))
     return {"mode": "settings", "for": mode, "width": 794, "height": 1123, "margin": 64, "colors": {"accent": "#17456e"}, "document": DOCUMENT, "pages": pages, **extra}
 
 
@@ -72,7 +73,7 @@ class EverySettingTest(unittest.TestCase):
         for op in CATALOG["blocks"]:
             with self.subTest(op=op):
                 s = board("並べて")
-                self.assertTrue(attempt(s, "arrange_blocks", op=op, blocks=["p1b1", "p1b2", "p1b4"], note="p1n20", quote="並べて", value=150, **{"from": "p1b3"})["ok"])
+                self.assertTrue(attempt(s, "arrange_blocks", op=op, blocks=["p1b7", "p1b8"] if op == "join" else ["p1b1", "p1b2", "p1b4"], note="p1n20", quote="並べて", value=150, **{"from": "p1b3"})["ok"])
         for op in CATALOG["pages"]:
             s = board("ページを直して")
             self.assertTrue(attempt(s, "edit_pages", op=op, page=2, to=1, note="p1n20", quote="ページを直して")["ok"])
@@ -152,6 +153,26 @@ class RefuseTest(unittest.TestCase):
         # 固定を外す指示があれば、続けて変えられる。
         self.assertTrue(change(s, "p2", locked=False)["ok"])
         self.assertTrue(change(s, "p2", background="#eeeeee")["ok"])
+
+    def test_handwriting_changes_only_when_the_instruction_means_it(self):
+        for words in ("全部の文字を赤く", "このページの文字を全部赤く"):
+            s = board(words)
+            self.refused(change(s, ["p1b1", "p1b7"], color="#dd0000"), "手描きを指していない")
+            self.refused(attempt(s, "arrange_blocks", op="delete", blocks=["p1b1", "p1b7"], note="p1n20", quote=words[:6]), "手描きを指していない")
+            self.assertTrue(change(s, "p1b1", color="#dd0000")["ok"])
+        for words in ("文字と手描きを赤く", "この2つを赤く", "ブロックを全部赤く"):
+            self.assertTrue(change(board(words), ["p1b1", "p1b7"], color="#dd0000")["ok"], words)
+        s = board("サインを黄色の太い蛍光ペンに")
+        self.assertTrue(change(s, "p1b7", color="#ffcc00", stroke=16, clear=60)["ok"])
+        self.refused(attempt(s, "arrange_blocks", op="join", blocks=["p1b4", "p1b7"], note="p1n20", quote="サイン"), "2つ以上の手描き")
+
+    def test_the_prompt_protects_handwriting_only_on_pages_that_have_it(self):
+        given = request("全体を青系に")
+        self.assertIn(ai.SETTING_HAND, ai.build_setting_prompt(given, tools.context(given)))
+        given["pages"][0]["blocks"] = given["pages"][0]["blocks"][:6]
+        prompt = ai.build_setting_prompt(given, tools.context(given))
+        self.assertNotIn("利用者が手で書いた", prompt)
+        self.assertNotIn("{hand}", prompt)
 
     def test_form_numbers_win_unless_the_instruction_names_the_form(self):
         first = {"slideType": "chart.bar", "input": {"content": {}}}
