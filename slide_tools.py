@@ -111,7 +111,7 @@ def unverified(text, sources):
         raw, scale = float(re.match(r"-?[\d.]+", m[0])[0]), SCALES.get(m[1], 1)
         before, after = text[:m.start()], text[m.end():]
         counting = raw <= 20 and raw.is_integer() and scale == 1 and (
-            re.match(r"つ|点|章|番|項目|[.)]\s", after) or (not before.strip() and re.fullmatch(r"[.)]?\s*", after)))
+            re.match(r"つ|点|章|番|項目|[.)]\s", after) or (not before.split("\n")[-1].strip() and re.match(r"[.)]?(\s|$)", after)))
         # 表の 1,500 と単位の 万円 のように分かれて入力されたものは、数値だけで比べる。
         known = any(near(v * scale, r * s) or (s == 1 and near(v, r)) for r, s in sources for v in (raw, abs(raw)))
         if not counting and not known:
@@ -201,14 +201,21 @@ def context(request, definitions):
              **{f"b{i}": b.get("text") or json.dumps(b["data"], ensure_ascii=False)
                 for i, b in enumerate(request["blocks"], 1) if b.get("text") or b.get("data")}}
     design = request["design"]
+    theme = dict(design.get("theme") or {})
+    # ページごとの設定に値がある項目は、テーマより優先する。
+    overridden = [f["theme"] for layer, fields in (("group", group["fields"]), ("content", fields_of(definitions, kind)))
+                  for f in fields if "theme" in f and f["key"] in layers[layer] and f["theme"] in theme.get("writing", {})]
+    if overridden:
+        theme["overridden"] = overridden
     return {
         "type": kind["id"], "tools": kind.get("tools", {}), "width": request["width"], "height": request["height"],
         "sizes": {k: v["size"] for k, v in design["levels"].items()}, "lineHeight": design["lineHeight"],
-        "form": form, "texts": texts, "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
+        "form": form, "texts": texts, "theme": theme, "contentArea": design.get("contentArea"),
+        "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
         "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind")} for b in assets],
         "limits": definitions["partLimits"],
         "answer": {"theme": {"template": design.get("template"), "levels": {k: v["size"] for k, v in design["levels"].items()},
-                             "lineHeight": design["lineHeight"]},
+                             "lineHeight": design["lineHeight"], **theme},
                    "common": layers["common"], "group": {"id": group["id"], "label": group["label"], "values": layers["group"]},
                    "content": {"id": kind["id"], "label": kind["label"], "values": layers["content"]}, "empty": empty},
     }
@@ -259,8 +266,9 @@ def check(schema, value, where="引数"):
 class Page:
     def __init__(self, data):
         self.data, self.form, self.limits = data, data["form"], data["limits"]
+        self.reads = bool(self.form or data["theme"])  # 読むものがあるときだけ、読み取り用のツールを見せる
         self.parts, self.missing, self.conflicts, self.unverified = [], [], [], []
-        self.read = not self.form
+        self.read = not self.reads
         self.calls = self.failures = 0
         self.finished = self.stopped = self.warned = False
         self.used, self.tight, self.placed = set(), set(), set()
@@ -273,13 +281,15 @@ class Page:
     def definitions(self):
         lim, refs = self.limits, sorted(self.data["texts"])
         number_note = "入力にない数値は置けない。合計や比率を自分で計算しない。"
-        tools = [(READ, "このページのフォームの入力を、テーマ、グループの設定、内容の3層で返す。読み取りだけ。", obj({}))] if self.form else []
+        tools = [(READ, "このページのフォームの入力を、テーマ、グループの設定、内容の3層で返す。読み取りだけ。", obj({}))] if self.reads else []
+        extra = ["highlight", "onHighlight"] if self.data["highlight"] else []
+        fills = ["bg", "surface", "accent", *extra[:1]]
         tools += [
             ("put_text", "文章を1つ置く。x、y、w、h は枠（CSSピクセル）。", obj({**BOX, "text": text_arg(16000), "level": {"type": "string", "enum": LEVELS},
-                "bold": {"type": "boolean"}, "color": {"type": "string", "enum": TONES},
-                "fill": {"type": "string", "enum": ["none", "bg", "surface", "accent"]}}, ("bold", "color", "fill"))),
+                "bold": {"type": "boolean"}, "color": {"type": "string", "enum": TONES + extra},
+                "fill": {"type": "string", "enum": ["none", *fills]}}, ("bold", "color", "fill"))),
             ("put_shape", "背景の面や帯を1つ置く。先に置いたものが背面になる。", obj({**BOX, "shape": {"type": "string", "enum": ["rect", "round", "ellipse"]},
-                "fill": {"type": "string", "enum": ["bg", "surface", "accent"]}})),
+                "fill": {"type": "string", "enum": fills}})),
         ]
         if self.data["assets"]:
             tools.append(("put_asset", "今のページにある画像、手描き、表、グラフを番号で置く。fit は画像だけに使い、contain は全体を見せ、cover は枠いっぱいに切り抜く。",
@@ -383,10 +393,13 @@ class Page:
         self.finished = True
 
     # 部品
-    def box(self, args):
+    def box(self, args, free=False):
         x, y, w, h = (round(args[k]) for k in "xywh")
         if w < 8 or h < 8 or x < 0 or y < 0 or x + w > self.data["width"] + 1 or y + h > self.data["height"] + 1:
             raise Refused(f"x、y、w、h: 枠を {self.data['width']}×{self.data['height']} のページの中に収めてください")
+        area = self.data["contentArea"]
+        if area and not free and (y < area["clear"][0] or y + h > area["clear"][1] + 1):
+            raise Refused(f"y、h: 上端と下端には、アプリがヘッダー、フッター、ロゴを描きます。縦は {area['top']} から {area['bottom']} までに収めてください")
         return {"x": x, "y": y, "w": w, "h": h}
 
     def quoted(self, value, name):
@@ -415,7 +428,7 @@ class Page:
                            "color": args.get("color", "text"), "fill": args.get("fill", "none")})
 
     def put_shape(self, args):
-        self.parts.append({"type": "shape", **self.box(args), "shape": args["shape"], "fill": args["fill"]})
+        self.parts.append({"type": "shape", **self.box(args, free=True), "shape": args["shape"], "fill": args["fill"]})
 
     def put_asset(self, args):
         box, asset = self.box(args), self.data["assets"][args["asset"] - 1]

@@ -23,11 +23,11 @@
       {"key": "organization", "label": "会社・部署名", "type": "text"},
       {"key": "confidentiality", "label": "取り扱い（社外秘など）", "type": "text"}]},
     {"id": "message", "label": "文章・メッセージ", "fields": [
-      {"key": "tone", "label": "文の調子", "type": "choice", "options": [{"id": "polite", "label": "です・ます"}, {"id": "plain", "label": "である"}, {"id": "short", "label": "短い言い切り"}]},
-      {"key": "amount", "label": "文章の量", "type": "choice", "options": [{"id": "less", "label": "少なめ"}, {"id": "normal", "label": "普通"}, {"id": "more", "label": "多め"}]},
+      {"key": "tone", "label": "文の調子", "type": "choice", "theme": "tone", "options": [{"id": "polite", "label": "です・ます"}, {"id": "plain", "label": "である"}, {"id": "short", "label": "短い言い切り"}]},
+      {"key": "amount", "label": "文章の量", "type": "choice", "theme": "amount", "options": [{"id": "less", "label": "少なめ"}, {"id": "normal", "label": "普通"}, {"id": "more", "label": "多め"}]},
       {"key": "source", "label": "出典", "type": "text"}]},
     {"id": "proposal", "label": "課題・提案", "fields": [
-      {"key": "audience", "label": "読み手", "type": "text", "shown": false},
+      {"key": "audience", "label": "読み手", "type": "text", "theme": "audience", "shown": false},
       {"key": "currency", "label": "金額の単位", "type": "text"},
       {"key": "tax", "label": "税の扱い", "type": "choice", "options": [{"id": "included", "label": "税込"}, {"id": "excluded", "label": "税抜"}]},
       {"key": "source", "label": "根拠・出典", "type": "text"}]},

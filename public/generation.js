@@ -21,10 +21,13 @@
   }
   const box=b=>({x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w),h:Math.round(b.h)});
 
-  function describeDesign(design,width){
-    const t=D.templates[design.template];
-    return {template:t.label,guide:t.guide,colors:t.colors,font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width),
-      levels:Object.fromEntries(Object.entries(D.levels).map(([k,l])=>[k,{use:l.label,size:design.sizes[k]}]))};
+  const theme=node?require('./theme.js'):root.PdfTheme;
+  // テーマと、本文に使える縦の範囲は、設定した資料だけに入れる。設定のない資料では、渡す内容を変えない。
+  function describeDesign(doc,p){
+    const {design,width}=doc,t=D.templates[design.template],frame=D.frame(doc,p),given=theme.describe(design.theme,frame);
+    return {template:t.label,guide:t.guide,colors:Object.fromEntries(Object.entries(D.palette(design)??{}).filter(([k])=>!k.endsWith('Text')&&(!/highlight/i.test(k)||design.theme?.accentColor))),font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width),
+      levels:Object.fromEntries(Object.entries(D.levels).map(([k,l])=>[k,{use:l.label,size:design.sizes[k]}])),
+      ...(given?{theme:given}:{}),...(frame?{contentArea:{top:frame.top||D.margin(width),bottom:doc.height-(frame.bottom||D.margin(width)),clear:[frame.top,doc.height-frame.bottom]}}:{})};
   }
   function describeNote(b){
     if(b.type==='text')return {kind:'text',...box(b),text:b.text};
@@ -76,7 +79,7 @@
     const mark=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
     return {mode,...(typed?{slideType:p.slideType,input:T.current(p,number)}:{}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
-      design:describeDesign(doc.design,doc.width),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
+      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
       blocks:finished(p).map(b=>{
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
@@ -86,23 +89,26 @@
 
   // 文字の下にある面の色を調べ、読めない組み合わせを直す。
   function readable(blocks,text){
-    if(text.fillTone)return text.fillTone==='accent';
+    const dark={accent:'onAccent',highlight:'onHighlight'};
+    if(text.fillTone)return dark[text.fillTone];
     const cx=text.x+text.w/2,cy=text.y+text.h/2;
     const under=blocks.slice(0,blocks.indexOf(text)).filter(b=>b.fillTone&&b.x<=cx&&b.x+b.w>=cx&&b.y<=cy&&b.y+b.h>=cy).at(-1);
-    return under?.fillTone==='accent';
+    return dark[under?.fillTone];
   }
   // 返答の段階が5種類のどれでもないときは、置き換える文字の段階か、本文にする。
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null){
     const p=doc.pages[index],kept=assets(p),used=new Set(),blocks=[],slots=new Map();
+    // アクセントの色は、テーマで選んだ資料だけで使える。
+    const extra=doc.design.theme?.accentColor?['highlight','onHighlight']:[];
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
     const add=(b,s)=>{blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
     for(const s of Array.isArray(result?.blocks)?result.blocks:[]){
       if(!s||!['x','y','w','h'].every(k=>Number.isFinite(s[k])))continue;
       const x=M.clamp(Math.round(s.x),area.x,right-8),y=M.clamp(Math.round(s.y),area.y,bottom-8);
       const at={x,y,w:M.clamp(Math.round(s.w),8,right-x),h:M.clamp(Math.round(s.h),8,bottom-y)};
-      const fillTone=['bg','surface','accent'].includes(s.fill)?s.fill:null;
+      const fillTone=['bg','surface','accent',...extra].includes(s.fill)?s.fill:null;
       if(s.type==='asset'){
         const original=kept[s.asset-1];
         if(!original||used.has(original)||(part&&!part.targets.includes(original)))continue;
@@ -115,7 +121,7 @@
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
         const b={id:M.id(),type:'text',...at,text:s.text.trim().slice(0,M.limits.text),font:24,color:'#1e2230',fill:'transparent',bold:s.bold===true,
-          level:levelOf(s.level,part?.targets[s.replaces-1]?.level),colorTone:['text','muted','accent','onAccent'].includes(s.color)?s.color:'text'};
+          level:levelOf(s.level,part?.targets[s.replaces-1]?.level),colorTone:['text','muted','accent','onAccent',...extra].includes(s.color)?s.color:'text'};
         if(fillTone)b.fillTone=fillTone;
         add(b,s);
       }
@@ -124,8 +130,8 @@
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
     if(all.length>M.limits.blocks)throw new Error('AIの返答の要素が多すぎました。');
     for(const b of blocks)if(b.type==='text'){
-      const onAccent=readable(all,b);
-      if(onAccent)b.colorTone='onAccent';else if(b.colorTone==='onAccent')b.colorTone='text';
+      const on=readable(all,b);
+      if(on)b.colorTone=on;else if(['onAccent','onHighlight'].includes(b.colorTone))b.colorTone='text';
     }
     // 新しい表やグラフに置き換わった古い部品は、外れた素材に数えない。
     const replaced=b=>b.type==='part'&&blocks.some(n=>n.type==='part'&&n.part===b.part);
@@ -169,7 +175,7 @@
     const {blocks,merge,dropped}=convert(result,doc,index,part);
     D.apply({design:doc.design,pages:[{blocks}]});
     const aligned=part?blocks:align(blocks,doc.width);
-    const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height);
+    const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height-(D.frame(doc,p)?.bottom??0));
     const look=part?{background:p.background,...(p.tone?{tone:p.tone}:{})}:{background:p.background,tone:'bg'};
     return {candidate:{title:p.title,...look,blocks:M.copy(merge(fitted)),mode,...findings},dropped};
   }

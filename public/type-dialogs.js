@@ -89,7 +89,7 @@
 
   // ---- フォーム ----
   // 保存するなら {input, added, refs}、取り消しなら undefined を返す。入力した画像の追加も、保存するまで資料に入れない。
-  function fill({page,theme,images,readImage,room}){
+  function fill({page,theme,given={},images,readImage,room}){
     const dialog=$('typeForm'),type=T.find(page.slideType);
     return open(dialog,close=>{
       const pool=images.map(b=>({block:b,ref:b.ref??null})),added=[],removed=[],watchers=new Map(),editors={},imageViews=[];
@@ -101,7 +101,7 @@
       function single(field,value){
         if(field.type==='choice'||field.type==='boolean'){
           const el=make('select'),options=field.type==='boolean'?[{id:'true',label:'はい'},{id:'false',label:'いいえ'}]:field.options;
-          el.append(make('option',{value:'',textContent:'AIに任せる'}),...options.map(o=>make('option',{value:o.id,textContent:o.label})));
+          el.append(make('option',{value:'',textContent:given[field.theme]?`テーマに合わせる（${given[field.theme]}）`:'AIに任せる'}),...options.map(o=>make('option',{value:o.id,textContent:o.label})));
           // この版にない選択肢は、選び直すまで残す。
           const known=value===undefined||options.some(o=>o.id===String(value));
           if(!known)el.append(make('option',{value:'?',textContent:'この版では使えない値'}));
@@ -110,6 +110,7 @@
         }
         const el=make(field.type==='longText'?'textarea':'input',{maxLength:field.type==='longText'||field.type==='text'?T.textLimit(field.type):60});
         if(el.tagName==='INPUT')el.type='text';else el.rows=3;
+        if(given[field.theme])el.placeholder=`テーマ: ${given[field.theme]}`;
         if(field.type==='number')el.inputMode='decimal';
         if(field.type==='date')el.placeholder='2027年4月1日';
         el.value=field.type==='date'&&value?T.showDate(value):value??'';
@@ -272,7 +273,7 @@
       }
       const wrongCell=e=>[...e.el.querySelectorAll('tbody input')].find(el=>e.field.type==='numberTable'&&el.closest('td').cellIndex&&el.value.trim()&&!T.isNumber(el.value));
 
-      const themeBox=make('section',{},make('h3',{textContent:'1. テーマ設定（全ページ共通）'}),make('p',{textContent:theme}),make('p',{className:'hint',textContent:'左側の「設定」タブで変えます。'}));
+      const themeBox=make('section',{},make('h3',{textContent:'1. テーマ設定（全ページ共通）'}),make('p',{textContent:theme,className:'theme-now'}),make('p',{className:'hint',textContent:'左側の「設定」タブで変えます。下の欄に値を入れると、このページだけ、その値を優先します。'}));
       const body=make('div',{className:'form-body'},themeBox,section(`2. グループの設定（${T.group(type.group).label}）`,'同じグループの種類に変えても残ります。',group),
         section(`3. 内容（${type.label}）`,'空欄はAIに任せます。数値と事実は作らせず、足りなければ知らせます。',[...common,...content]));
       if(old.length)body.append(rest);

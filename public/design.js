@@ -1,6 +1,7 @@
 // 共通デザイン設定の値と、資料への適用。値はこのファイルだけに書く（docs/03-rules.md）。
 (function(root){
   "use strict";
+  const T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme;
   // 保存データに残る識別子なので、公開後にキーを変えたり消したりしない。
   const templates={
     original:{label:'指定なし（元の見た目）'},
@@ -38,14 +39,15 @@
   // 以前の資料（LL〜SS と役割の倍率）を、保存時の大きさで開くためだけに使う。既定値を変えても、ここは変えない。
   const legacySizes={LL:28,L:24,M:20,S:16,SS:13};
   const legacyRoles={title:{scale:1.9,level:'h1'},heading:{scale:1.35,level:'h2'},body:{scale:1,level:'h3'},caption:{scale:.8,level:'h5'}};
-  const tones=['bg','surface','accent','onAccent','text','muted'];
+  const tones=['bg','surface','accent','onAccent','text','muted','highlight','onHighlight'];
   const has=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k);
 
   const fresh=()=>({template:'business',font:'gothic',line:'normal',sizes:defaultSizes()});
   // 設定のない以前の資料は、元の見た目を保つ。
   function normalize(d){
+    const theme=T.normalize(d?.theme);
     return {template:has(templates,d?.template)?d.template:'original',font:has(fonts,d?.font)?d.font:'original',
-      line:has(lines,d?.line)?d.line:'original',sizes:normalizeSizes(d?.sizes)};
+      line:has(lines,d?.line)?d.line:'original',sizes:normalizeSizes(d?.sizes),...(theme?{theme}:{})};
   }
   const validSize=n=>Number.isInteger(n)&&n>=sizeRange.min&&n<=sizeRange.max;
   // 欠けた値、範囲外の値、大小が逆の値があれば、5つとも既定に戻す。
@@ -67,27 +69,50 @@
   const margin=width=>Math.round(width*.08);
   // 固定したページは、固定した時点の設定を使い続ける。
   const of=(doc,p)=>p.locked&&p.design?p.design:doc.design;
+  // テーマの色を重ねた配色。デザインの指定も色の設定もない資料では null。
+  const palette=design=>{const base=templates[design.template].colors,custom=['mainColor','accentColor','bgColor'].some(k=>design.theme?.[k]);return base||custom?T.colors(base??templates.business.colors,design.theme):null};
   // 部品の配色。デザインの指定がない資料では、ビジネスの配色を使う。
-  const colorsOf=design=>templates[design.template].colors??templates.business.colors;
+  const colorsOf=design=>palette(design)??templates.business.colors;
+  // 文字に使う色。メインとアクセントは、背景の上で読める濃さに直したものを使う。
+  const textColor=(colors,tone)=>colors[tone+'Text']??colors[tone];
   const family=design=>fonts[design.font].family;
   const lineHeight=design=>lines[design.line].value;
 
   // 段階と配色の名前から、実際の大きさと色を計算し直す。何度呼んでも結果は同じ。
   function apply(doc){
     for(const p of doc.pages)for(const side of p.candidate?[p,p.candidate]:[p]){
-      const design=of(doc,p),colors=templates[design.template].colors;
+      const design=of(doc,p),colors=palette(design);
       if(colors&&side.tone)side.background=colors[side.tone];
       for(const b of side.blocks){
         if(b.note)continue;
         if(b.level)b.font=design.sizes[b.level];
-        if(colors&&b.colorTone)b.color=colors[b.colorTone];
-        if(colors&&b.fillTone)b.fill=colors[b.fillTone];
+        if(colors&&b.colorTone)b.color=textColor(colors,b.colorTone)??textColor(colors,b.colorTone==='onHighlight'?'onAccent':'accent');
+        if(colors&&b.fillTone)b.fill=colors[b.fillTone]??colors.accent;
       }
     }
     return doc;
   }
-  function lock(doc,p){p.design=JSON.parse(JSON.stringify(doc.design));p.locked=true}
-  function unlock(p){delete p.locked;delete p.design}
+  function lock(doc,p){p.design=JSON.parse(JSON.stringify(doc.design));p.locked=true;
+    // 資料名と、表紙かどうかも、固定した時点のものを使い続ける。ページ番号だけは今の番号を出す。
+    if(doc.design.theme)p.frame={title:doc.title,cover:isCover({...doc,pages:doc.pages.map(q=>q===p?{...q,frame:undefined}:q)},doc.pages.indexOf(p))};
+  }
+  function unlock(p){delete p.locked;delete p.design;delete p.frame}
+  // 表紙。種類が「タイトル（表紙）」のページ。そのページがない資料では、種類を選んでいない1ページ目。
+  function isCover(doc,index){
+    const p=doc.pages[index];if(p?.locked&&p.frame)return p.frame.cover;
+    const cover='structure.cover';
+    return doc.pages.some(q=>q.slideType===cover)?p?.slideType===cover:index===0&&!p?.slideType;
+  }
+  // そのページに、アプリが描くロゴとヘッダー・フッター。なければ null。
+  function frame(doc,p){
+    const design=of(doc,p),index=doc.pages.indexOf(p);
+    return T.frame({theme:design.theme,size:design.sizes.h5,width:doc.width,height:doc.height,margin:margin(doc.width),number:index+1,title:p.locked&&p.frame?p.frame.title:doc.title,cover:isCover(doc,index)});
+  }
+  // アプリが描くものと重なる要素。端まで覆う面や帯は、背景なので数えない。
+  function frameHits(doc,p,blocks=p.blocks){
+    const items=frame(doc,p)?.items??[];
+    return blocks.filter(b=>!b.note&&items.some(i=>b.x<i.x+i.w&&b.x+b.w>i.x&&b.y<i.y+i.h&&b.y+b.h>i.y&&!(b.type==='shape'&&b.x<=i.x&&b.y<=i.y&&b.x+b.w>=i.x+i.w&&b.y+b.h>=i.y+i.h)));
+  }
   // 個別に直した項目は、共通設定との結び付きを外す。
   function detach(b,key){
     const link={font:'level',color:'colorTone',fill:'fillTone'}[key];
@@ -104,6 +129,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,family,lineHeight,apply,lock,unlock,detach,extras};
+  const exports={templates,series,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);
