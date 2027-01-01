@@ -19,9 +19,12 @@
 | `plugins/simple-pdf-maker-ai/` | CodexでレイアウトJSONを作るためのスキル |
 | `public/design.js` | 共通デザイン設定の値と、資料への適用 |
 | `public/block-settings.json` | ブロックごとの設定の一覧。画面には `/block-settings.js` として配る |
+| `public/document-settings.json` | 資料全体とページの設定、ページの操作、AIが変えない操作の一覧。画面には `/document-settings.js` として配る |
+| `public/settings.js`、`public/settings-panel.js` | 設定の変更案を資料の写しに当てる計算と、比較画面の変更の一覧。整列、複製、スタイルのコピーなど、画面とAIの両方で使う操作もここに置く |
+| `setting_tools.py` | 指示を設定の変更案にするツール。紙面を作る前に1回だけ使う |
 | `public/look.js`、`public/look-panel.js` | ブロックごとの設定の検証とCSSへの変換、右パネルの欄 |
 | `public/arrange.js` | 回転、整列、等間隔、重なり順、目安線の計算。画面に依存しない |
-| `public/theme.js` | テーマ設定の項目の定義、検証、色の計算、ロゴとヘッダー・フッターの配置。画面に依存しない |
+| `public/theme.js` | テーマ設定の検証、色の計算、ロゴとヘッダー・フッターの配置。画面に依存しない |
 | `public/parts.js` | 表、グラフ、カードの部品の検証、計算、描画と、右パネルで直せる欄の一覧。描画のほかは画面に依存しない |
 | `public/charts.js` | 折れ線、面、積み上げ棒、複合、円、ドーナツの位置と角度の計算。`parts.js` から使い、画面にも色にも依存しない |
 | `public/analytics.js` | 散布図、バブル、レーダー、ヒストグラム、ウォーターフォール、パレート図、ヒートマップ、ゲージ、ファネルの計算と、点の名前の置き場所。`charts.js` から使い、画面にも色にも依存しない |
@@ -76,6 +79,7 @@
 | ページ | `frame` | 固定した時点の資料名と、表紙かどうか。テーマ設定がある資料だけに付く |
 | ページ | `candidate` | 採用前の修正案。背景、完成物、作り方（`page`、`all`、`range`）、AIからの知らせ（`missing`、`conflicts`、`unverified`、`unused`）と、色を引き継がなかったブロック（`recolored`）、ブロックごとの設定が外れたブロック（`restyled`） |
 | ページ | `before` | 生成前の内容。1世代だけ持つ |
+| 資料 | `settingPlan` | 採用前の、設定の変更案。[AIへの指示で設定を変える](09-ai-settings.md) にある |
 
 - 共通デザイン設定を変えると、`level` と配色の名前から、実際の文字サイズと色を計算し直す。AIは呼ばない。
 - ブロックごとの色の項目は `design.js` の `blockColors` と `partColors` だけに書く。右パネルの欄、検証、テーマへの戻しは、この一覧から作る。部品の色は `PdfTheme.withOwn` が配色に重ねるので、部品の描画には色ごとの分岐を足さない。生成の後の引き継ぎは `generation.js` の `carryColors` が決める。
@@ -84,7 +88,7 @@
 - 以前の形式（`design.size` がLL〜SSで、文字が `role` を持つ）は、読み込むときに当時の大きさを `font` へ書き、`role` を外す。`sizes` があるかどうかで新旧を見分けるので、保存し直しても計算を繰り返さない。当時の値は `legacySizes` と `legacyRoles` に残し、既定を変えても直さない。
 - 以前の形式の修正案は `candidateBody` が段階に直す。範囲指定では、元のページと同じ文字を範囲外とみなして残す。
 - フォント、行間、文字サイズ、配色は、どれも `PdfDesign.of` が返す設定から決める。固定したページでは写し、それ以外では資料の `design` を返す。
-- `before` と `candidate` は自動保存には含め、ユーザーが保存するJSONには含めない。保存容量を超えるときは、`before`、`candidate` の順に省き、資料本体を優先する。
+- `before`、`candidate`、`settingPlan` は自動保存には含め、ユーザーが保存するJSONには含めない。保存容量を超えるときは、`before`、`candidate` の順に省き、資料本体を優先する。
 
 ### 2.3 修正案から採用まで
 

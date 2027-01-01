@@ -165,7 +165,7 @@ class Settings:
     def form_lines(self, number):
         def shape(f):
             if f["type"] in ("rows", "table", "numberTable"):
-                return "行（" + "、".join(c["label"] + ("：" + "・".join(o["label"] for o in c["options"]) if c["type"] == "choice" else "") for c in f["columns"]) + "）" if f["type"] == "rows" else "表（columns と rows。2列目からは数値だけ）" if f["type"] == "numberTable" else "表（columns と rows）"
+                return "行（" + "、".join(c["label"] + ("：" + "・".join(o["label"] for o in c["options"]) if c["type"] == "choice" else "：今の値のまま" if c["type"] == "image" else "") for c in f["columns"]) + "）" if f["type"] == "rows" else "表（columns と rows。2列目からは数値だけ）" if f["type"] == "numberTable" else "表（columns と rows）"
             return {"choice": "、".join(o["label"] for o in f.get("options", [])), "boolean": "true か false", "date": "日付", "number": "数値", "multi": "名前の並び（rows に1つずつ）"}.get(f["type"], "文字")
         return [f"{k} | {f['label']} | {shape(f)} | 今: {json.dumps(self.form_now(number, k), ensure_ascii=False) if self.form_now(number, k) is not None else '空欄'}" for k, f in self.form_fields(number).items()] or ["種類を選んでいないので、フォームはありません"]
 
@@ -228,8 +228,8 @@ class Settings:
             value = slide_tools.cell_number(value) if isinstance(value, str) else value
             if isinstance(value, bool) or value is None or not field["min"] <= value <= field["max"]:
                 raise Refused(f"{where}: {field['min']} から {field['max']} の数値にしてください")
-            if field.get("group") == "文字サイズ" and value != int(value):
-                raise Refused(f"{where}: 整数にしてください")
+            if field.get("step", 1) == 1 and value != int(value):
+                raise Refused(f"{where}: 整数にしてください。「少し」でも、見て分かるように1以上変えます")
         elif kind == "color":
             tones = self.found["tones"] if field["key"] == "borderColor" else {}
             if not isinstance(value, str) or not (re.fullmatch(r"#[0-9a-fA-F]{6}", value) or value in tones or field.get("clear") and value == "transparent"):
@@ -368,7 +368,9 @@ class Settings:
     def form_cell(self, field, value, text, known, where):
         kind = field["type"]
         if kind == "image":
-            raise Refused(f"{where}: 画像は、利用者が「内容を入力」で選びます")
+            if isinstance(value, str) and value and json.dumps(value, ensure_ascii=False) in known:
+                return value  # 行を直すときに、今の画像を残す
+            raise Refused(f"{where}: 画像は、利用者が「内容を入力」で選びます。今の画像を残すなら、今の値をそのまま書き、なければ空にします")
         if kind == "boolean":
             made = {"true": True, "false": False, "はい": True, "いいえ": False}.get(value, value) if isinstance(value, str) else value
             if not isinstance(made, bool):
@@ -421,6 +423,8 @@ class Settings:
                 step["title"] = args["title"].strip()
             if args.get("type"):
                 step["type"] = self.value(self.found["page"]["slideType"], args["type"], text, "type")
+        if op == "move":
+            step["to"] = args["to"]
         # 追加と複製は、同じ指示で何回でも出せる。
         again = sum(s["kind"] == "pages" and s["op"] == op for s in self.steps) if op in ("add", "duplicate") else 0
         self.add(("pages", op, number, again), step, args.get("to"), args)

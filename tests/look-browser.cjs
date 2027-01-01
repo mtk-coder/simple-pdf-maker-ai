@@ -152,5 +152,5 @@ const scenes={
   if(process.env.SHOTS){await fs.copyFile(path.join(temp,'look.pdf'),path.join(process.env.SHOTS,'look.pdf'));await tab.locator('#stage').screenshot({path:path.join(process.env.SHOTS,'look-screen.png')})}
  },
 };
-const only=process.argv[2];
-(async()=>{for(const [name,scene] of Object.entries(scenes))if(!only||only===name)await run('block settings: '+name,t=>scene({...t,shot:n=>process.env.SHOTS&&t.tab.screenshot({path:path.join(process.env.SHOTS,n+'.png')})}))})();
+const only=process.argv[2]?.split(',');
+(async()=>{for(const [name,scene] of Object.entries(scenes))if(!only||only.includes(name))await run('block settings: '+name,t=>scene({...t,shot:n=>process.env.SHOTS&&t.tab.screenshot({path:path.join(process.env.SHOTS,n+'.png')})}))})();

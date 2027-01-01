@@ -55,7 +55,7 @@ const scenes={
  async pages({tab,saved,load,note,notice,shot}){
   let said='',yes=false;tab.on('dialog',d=>{said=d.message();return yes?d.accept():d.dismiss()});
   await load(three());await note('3ページ目を消して、最後に「まとめ」を足して、2ページ目を先頭に '+call('edit_pages',{op:'delete',page:3})+call('edit_pages',{op:'add',page:2,title:'まとめ'})+call('edit_pages',{op:'move',page:2,to:1}));const before=await saved();
-  await tab.click('#generate');await notice('設定の変更案');const plan=await tab.textContent('#plan');assert.match(plan,/「価格」を消す/);assert.match(plan,/消すページ：今の3ページ目/);await shot('settings-pages');
+  await tab.click('#generate');await notice('設定の変更案');const plan=await tab.textContent('#plan');assert.match(plan,/「価格」を消す/);assert.match(plan,/ページの並べ替え：1ページ目へ/);assert.match(plan,/消すページ：今の3ページ目/);await shot('settings-pages');
   await tab.getByRole('button',{name:/「まとめ」を見る/}).click();assert.match(await tab.textContent('#panes'),/新しいページです/);
   await tab.locator('#outline li').nth(2).locator('button').first().click();assert.match(await tab.textContent('#panes'),/このページは消えます/);
   await tab.click('#adopt');assert.match(said,/「価格」を消す/);assert.ok((await saved()).settingPlan);yes=true;await tab.click('#adopt');const now=await saved();assert.deepEqual(now.pages.map(p=>p.title),['特長','表紙','まとめ']);

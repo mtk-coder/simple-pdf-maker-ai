@@ -70,8 +70,8 @@
   // 同じ名前の項目を見分けられるよう、色や文字サイズにはまとまりの名前を添える。
   const label=f=>['色','文字サイズ'].includes(f.group)?`${f.group}（${f.label}）`:f.label;
   function show(f,v){
-    if(v===undefined||v===null||v==='')return f.auto?`${UNSET}（${f.auto}）`:UNSET;
     if(f.kind==='flag')return v?'オン':'オフ';
+    if(v===undefined||v===null||v==='')return f.auto?`${UNSET}（${f.auto}）`:UNSET;
     if(f.kind==='choice')return f.options[v]??v;
     if(f.kind==='font')return D.fonts[v]?.label??v;
     if(f.kind==='color')return v==='transparent'?'なし（透明）':own.tones[v]??v;
