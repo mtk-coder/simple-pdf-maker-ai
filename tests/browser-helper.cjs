@@ -41,7 +41,7 @@ async function run(name,test){
    const at=([x,y])=>[box.x+x*scale,box.y+y*scale];
    await tab.mouse.move(...at(points[0]));await tab.mouse.down();
    for(const p of points.slice(1))await tab.mouse.move(...at(p),{steps:5});
-   await tab.mouse.up();await tab.click('#draw');
+   await tab.mouse.up();await tab.click('#move');
   };
   const load=async doc=>{
    await tab.setInputFiles('#open',{name:'test.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))});

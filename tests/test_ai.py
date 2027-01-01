@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import ai
+import slide_tools
 from editor import Handler
 
 FAKE = [sys.executable, str(Path(__file__).with_name("fake_codex.py"))]
@@ -29,6 +30,23 @@ class PromptTest(unittest.TestCase):
         self.assertIn(ai.TASKS["page"], prompt)
         self.assertNotIn('"area"', prompt)
         self.assertIn('"area"', ai.build_prompt(request(mode="range", area={"x": 1})))
+
+    def test_position_of_text_notes_is_part_of_the_instruction(self):
+        note = {"kind": "text", "text": "もっと短く", "x": 420, "y": 402, "w": 300, "h": 70}
+        for mode in ai.TASKS:
+            prompt = ai.build_prompt(request(mode=mode, notes=[note]))
+            self.assertEqual(1, prompt.count(ai.PLACES))
+            self.assertIn(json.dumps(note, ensure_ascii=False), prompt)
+            self.assertNotIn("{places}", prompt)
+            # 範囲の外に書いた言葉も、範囲への指示のまま。
+            self.assertEqual(mode == "range", "範囲の外に書いてあっても、この範囲への指示" in prompt)
+        design = {"template": "ビジネス", "lineHeight": 1.5, "margin": 64, "levels": {k: {"use": k, "size": n} for k, n in zip(ai.LEVELS, (28, 24, 20, 16, 13))}}
+        for extra in ({"method": "tools"}, {"slideType": "message.bullets"}):
+            r = request(notes=[note], design=design, **extra)
+            prompt = ai.build_tool_prompt(r, slide_tools.context(r, ai.slide_types()))
+            self.assertEqual(1, prompt.count(ai.PLACES))
+            self.assertIn(json.dumps({"ref": "n1", **note}, ensure_ascii=False), prompt)
+            self.assertEqual("slideType" in extra, "配置、大きさ、見せ方は notes に従います" in prompt)
 
     def test_only_five_levels_are_offered(self):
         self.assertEqual(["h1", "h2", "h3", "h4", "h5"], ai.SCHEMA["properties"]["blocks"]["items"]["properties"]["level"]["enum"])
