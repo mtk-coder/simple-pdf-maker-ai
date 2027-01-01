@@ -95,3 +95,11 @@ test('画像の番号と切り抜きは保存され、固定の写しは元の�
   assert.deepEqual(d.pages[0].blocks.map(b=>[b.ref,b.fit]),[['img-a','cover'],[undefined,undefined]]);
   d.design.future={color:'#000000'};D.lock(d,d.pages[0]);d.design.future.color='#ffffff';assert.equal(d.pages[0].design.future.color,'#000000');
 });
+
+test('sketches use only colours that the picker defines',()=>{
+  const css=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','public/style.css'),'utf8');
+  for(const t of T.defs.types)for(const s of t.sketch){
+    const name=typeof s[0]==='string'?(s[2]?'tone':'stroke')+s[1]:'tone'+s[4];
+    assert.ok(css.includes('.'+name+' ')||css.includes('.'+name+','),`${t.id}: ${name}`);
+  }
+});
