@@ -89,6 +89,28 @@ class GenerateTest(unittest.TestCase):
         result = ai.generate(request(snapshot="data:image/png;base64,YWJj"))
         self.assertEqual("生成した表題1", result["blocks"][1]["text"])
 
+    def test_new_untyped_pages_use_tools_and_old_ones_do_not(self):
+        real, used = ai.subprocess.Popen, []
+
+        def spawn(*args, **kwargs):
+            if "exec" in args[0]:
+                used.append("tools" if "--output-schema" not in args[0] else "schema")
+            return real(*args, **kwargs)
+        design = {"template": "ビジネス", "lineHeight": 1.5, "margin": 64, "levels": {k: {"use": k, "size": 20} for k in ai.LEVELS}}
+        new = lambda note, **more: request(note, method="tools", design=design, **more)
+        with mock.patch.object(ai.subprocess, "Popen", spawn):
+            made = ai.generate(new("来客 4月=1200 5月=1500"))
+            self.assertEqual(["chart", "table"], [b["part"] for b in made["blocks"] if b["type"] == "part"])
+            self.assertEqual([1200, 1500], next(b for b in made["blocks"] if b.get("part") == "chart")["data"]["series"][0]["values"])
+            self.assertEqual("生成した表題1", ai.generate(new("表紙を作って", mode="all"))["blocks"][1]["text"])
+            self.assertNotIn("missing", ai.generate(request()))
+            ai.generate(new("直して", mode="range", area={"x": 0, "y": 0, "w": 100, "h": 100}))
+            self.assertEqual(["tools", "tools", "schema", "schema"], used)
+            # 失敗しても、前の方法で作り直さない。
+            with self.assertRaises(ai.AIError) as caught:
+                ai.generate(new("壊れた"))
+        self.assertEqual(("invalid", ["tools"]), (caught.exception.code, used[4:]))
+
     def test_range_may_remove_everything(self):
         area = {"x": 0, "y": 0, "w": 100, "h": 100}
         self.assertEqual({"blocks": []}, ai.generate(request("消して", mode="range", area=area)))

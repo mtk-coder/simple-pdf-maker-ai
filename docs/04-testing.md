@@ -8,7 +8,7 @@
 
 | 種類 | 実行方法 | 状況 |
 |---|---|---|
-| PPTXの変換、AI呼び出しの組み立てと停止 | `py -3 -m unittest discover -v` | 実装済み |
+| PPTXの変換、AI呼び出しの組み立てと停止 | `py -3 -m unittest discover -s tests -v` | 実装済み |
 | 画面操作とPDF出力 | `node tests/browser.cjs` | 実装済み |
 | デザイン設定、データの検証、返答の反映 | `node --test tests/generation.test.cjs` | 実装済み |
 | 指示からAI生成、PDF出力までの画面操作 | `node tests/ai-browser.cjs`（Codexは模擬） | 実装済み |
@@ -22,6 +22,8 @@
 | 種類の定義、ツール、数値の確認、MCPサーバー | `py -3 -m unittest discover -s tests -p test_slide_tools.py`（上の `discover` にも含まれる。Codexは模擬） | 実装済み |
 | 種類と入力の保存、検証、検索、貼り付けの読み取り | `node --test tests/types.test.cjs` | 実装済み |
 | 種類の選択、フォーム、生成、比較、PDF出力 | `node tests/types-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
+| 種類を選ばないページの生成の方法（新しいページ、以前のページ）の保存と依頼 | `node --test tests/untyped.test.cjs` | 実装済み |
+| 同じく、追加、複製、JSONの往復、混在した資料の全ページ修正、失敗、PPTXの画面操作 | `node tests/untyped-browser.cjs`（Codexは模擬） | 実装済み |
 | テーマ設定の検証、色、ヘッダー・フッター、AIへ渡す形 | `node --test tests/theme.test.cjs` | 実装済み |
 | テーマ設定の画面操作、固定、重なり、PDF出力 | `node tests/theme-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | 余白、見出し、図形、表とグラフ、表記、言語の画面操作とPDF出力 | `node tests/theme-detail-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
@@ -56,6 +58,9 @@
 - ページごとの生成で、対象ページだけが変わり、ほかのページのデータが完全に一致する。
 - AIに渡す内容に、指示、完成物、共通デザイン設定が入っている。反映済みの指示は入っていない。
 - 全ページ修正が空のページを飛ばし、残りの全ページに効く。
+- 種類を選ばない新しいページはツールで、以前のページは前の方法で作る。混在した資料の全ページ修正でも、ページごとの方法を使う。
+- 以前のページには、開く、保存する、生成する、戻すのどれでも印が付かない。複製は元のページの方法を引き継ぐ。
+- どちらの方法で失敗しても、もう一方では作り直さず、元の内容が残る。
 - 元に戻す操作と「生成前に戻す」で、生成前と同じ内容に戻る。画面の再読込後も戻せる。
 
 ### 2.3 共通デザイン設定

@@ -72,6 +72,11 @@
       {"key": "asOf", "label": "情報の時点", "type": "date"},
       {"key": "showPhotos", "label": "写真を出す", "type": "boolean"}]}
   ],
+  "untyped": {
+    "guide": "notes と今の内容に合う見せ方を、あなたが選ぶ。文章で伝わる内容は put_text で組む。項目を並べて比べる内容は表、量や推移を見せる内容はグラフ、並ぶ要点や大きく見せる数字はカード、順番のある内容は流れ図、日付の並びは時間軸にする。表とグラフを、put_text と put_shape の集まりで描かない。notes に見せ方の指示があれば、それに従う。内容にない表、グラフ、図を足さない。",
+    "tools": {"put_table": {}, "put_chart": {"kind": ["bar", "line", "pie", "donut"]}, "put_cards": {}, "put_flow": {"shape": "arrow", "start": "start", "goal": "goal"}, "put_timeline": {"form": "list"}},
+    "fields": []
+  },
   "types": [
     {"id": "structure.cover", "group": "structure", "label": "タイトル（表紙）", "aliases": ["ひょうし", "表紙", "タイトル", "題名", "始まり"], "description": "表題、副題、日付、発表者", "numbers": "none", "assets": "optional", "ready": true, "guide": "表題をいちばん目立たせ、副題、日付、発表者を小さく添える。本文は置かない。", "tools": {}, "sketch": [[0, 0, 80, 44, 1], [10, 14, 46, 6, 3], [10, 24, 30, 3, 3], [10, 34, 18, 2, 3]], "fields": [
       {"key": "subtitle", "label": "副題", "type": "text"},

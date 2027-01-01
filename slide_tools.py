@@ -389,17 +389,19 @@ def _words(field, shown):
 
 def context(request, definitions):
     """1ページの生成に使うデータ。サーバーは、これ以外を見ない。"""
-    kind = find_type(definitions, request.get("slideType"))
+    typed = bool(request.get("slideType"))
+    kind = find_type(definitions, request["slideType"]) if typed else definitions["untyped"]
     if not kind:
         raise ValueError("unknown slide type")
-    group = next(g for g in definitions["groups"] if g["id"] == kind["group"])
+    # 種類を選ばないページには、フォームがない。
+    group = next(g for g in definitions["groups"] if g["id"] == kind["group"]) if typed else {"label": "", "fields": []}
     given = request.get("input") if isinstance(request.get("input"), dict) else {}
     assets = [b for b in request["blocks"] if b.get("type") == "asset"]
     layers, form, empty = {}, {}, []
     theme = dict(request["design"].get("theme") or {})
     in_english = theme.get("writing", {}).get("language") == "英語"
     era = None if in_english else theme.get("notation", {}).get("era")
-    for layer, label, fields in (("common", "共通", definitions["common"]), ("group", group["label"] + "の設定", group["fields"]),
+    for layer, label, fields in (("common", "共通", definitions["common"] if typed else []), ("group", group["label"] + "の設定", group["fields"]),
                                  ("content", "内容", fields_of(definitions, kind))):
         values = given.get(layer) if isinstance(given.get(layer), dict) else {}
         layers[layer] = {}
@@ -425,7 +427,7 @@ def context(request, definitions):
     if overridden:
         theme["overridden"] = overridden
     return {
-        "type": kind["id"], "tools": kind.get("tools", {}), "width": request["width"], "height": request["height"],
+        "type": kind["id"] if typed else None, "tools": kind.get("tools", {}), "width": request["width"], "height": request["height"],
         "sizes": {k: v["size"] for k, v in design["levels"].items()}, "lineHeight": design["lineHeight"],
         "form": form, "texts": texts, "theme": theme, "english": in_english, "era": era, "contentArea": design.get("contentArea"), "headingInset": design.get("headingInset", 0),
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
@@ -435,8 +437,8 @@ def context(request, definitions):
         "icons": {o["id"]: o["label"] for f in kind["fields"] for c in f.get("columns", []) if c["key"] == "icon" for o in c["options"]} if kind.get("tools", {}).get("put_cards", {}).get("icons") else {},
         "answer": {"theme": {"template": design.get("template"), "levels": {k: v["size"] for k, v in design["levels"].items()},
                              "lineHeight": design["lineHeight"], **theme},
-                   "common": layers["common"], "group": {"id": group["id"], "label": group["label"], "values": layers["group"]},
-                   "content": {"id": kind["id"], "label": kind["label"], "values": layers["content"]}, "empty": empty},
+                   **({"common": layers["common"], "group": {"id": group["id"], "label": group["label"], "values": layers["group"]},
+                       "content": {"id": kind["id"], "label": kind["label"], "values": layers["content"]}, "empty": empty} if typed else {})},
     }
 
 

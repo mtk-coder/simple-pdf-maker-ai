@@ -8,7 +8,8 @@
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
   const id=()=>globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2);
   const hex=(x,d)=>/^#[\da-f]{6}$/i.test(x)?x:d;
-  const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',tone:'bg',blocks:[]});
+  // method は、種類を選ばないときの生成の方法。新しく作るページだけに付け、印のない以前のページは前の方法のまま使う。
+  const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',tone:'bg',method:'tools',blocks:[]});
   const fresh=()=>({version:1,title:'無題の資料',width:794,height:1123,design:D.fresh(),pages:[freshPage(1)]});
   const copy=v=>JSON.parse(JSON.stringify(v));
   const limits=Object.freeze({pages:100,blocks:400,text:16000,points:2500,title:140});
@@ -92,7 +93,7 @@
     const doc={version:1,design:D.normalize(m.design),title:checkedString(m.title,'無題の資料',limits.title,'資料名'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.map((p,i)=>{
       const page=`${i+1}ページ目`,title=`ページ ${i+1}`;
       const design=p?.locked===true?p.design??m.design:m.design,body=pageBody(p,page,title,design);
-      return {...body,...T.normalizePage(p,page),...pageExtras(p,page,title,design,body.blocks)};
+      return {...body,...(p.method==='tools'?{method:'tools'}:{}),...T.normalizePage(p,page),...pageExtras(p,page,title,design,body.blocks)};
     })};
     return withAssets(doc,m.assets);
   }
