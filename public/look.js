@@ -2,7 +2,7 @@
 // 設定のない項目は持たない。持たない項目は、これまでどおりテーマと共通デザインに従う。
 (function(root){
   "use strict";
-  const {settings,tones}=typeof module!=="undefined"?require('./block-settings.json'):root.BlockSettings;
+  const {settings,tones,ai}=typeof module!=="undefined"?require('./block-settings.json'):root.BlockSettings;
   const fields=Object.fromEntries(settings.map(f=>[f.key,f])),initial=key=>fields[key].default;
   const isObject=o=>Boolean(o)&&typeof o==='object'&&!Array.isArray(o);
   // 楕円に角はない。切り抜く位置は、枠を埋めるときだけ意味がある。
@@ -83,6 +83,22 @@
     let n=0;const mark=list==='dot'?/^\s*(?:[・•●]|[-*]\s)\s*/:/^\s*(?:\d{1,3}[.．)）、](?!\d)|[①-⑳])\s*/;
     return text.split('\n').map(s=>s.trim()?{mark:list==='dot'?'・':`${++n}.`,text:s.replace(mark,'')}:{mark:'',text:''});
   }
+  // 今の設定を、AIに伝える形にする。なければ null。
+  function describe(b){
+    const out={...b.look,...Object.fromEntries(settings.filter(f=>f.at==='block'&&f.group==='place'&&b[f.key]!==undefined).map(f=>[f.key,b[f.key]]))};
+    return Object.keys(out).length?out:null;
+  }
+  // AIの返した変更を当てる。false と none は、その設定を外す。
+  function change(b,style,fonts){
+    if(!isObject(style))return;
+    for(const key of ai)if(Object.hasOwn(style,key)&&supports(b,key)){const v=style[key]===false||style[key]==='none'?undefined:value(key,style[key],fonts);if(v!==undefined||[false,'none',0].includes(style[key]))set(b,key,v,fonts)}
+  }
+  // 置き換える前のブロックから、設定を引き継ぐ。種類が違えば、使える項目だけを写す。
+  function inherit(b,from,fonts){
+    for(const f of settings){const v=get(from,f.key);if(v!==undefined&&f.group!=='image'&&supports(b,f.key))put(b,f.key,v)}
+    if(from.group)b.group=from.group;
+    if(from.pin)Object.assign(b,{x:from.x,y:from.y,w:from.w,h:from.h});
+  }
   // 利用者に見せる、付いている設定の名前と値。
   function names(b,fontLabel=k=>k){
     return settings.filter(f=>!f.key.startsWith('shadow')||f.key==='shadow').flatMap(f=>{
@@ -90,6 +106,6 @@
       return [f.kind==='flag'||f.kind==='color'?f.label:f.kind==='choice'?`${f.label}「${f.options[v]}」`:f.kind==='font'?`${f.label}「${fontLabel(v)}」`:`${f.label.replace(/（.*）/,'')} ${v}${f.kind==='angle'?'°':''}`];
     });
   }
-  const exports={settings,fields,tones,supports,get,value,read,set,inset,css,borderColor,dash,lines,names};
+  const exports={settings,fields,tones,supports,get,value,read,set,inset,css,borderColor,dash,lines,describe,change,inherit,names};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfLook=exports;
 })(globalThis);

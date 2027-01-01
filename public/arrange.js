@@ -19,6 +19,11 @@
     return {x,y,w:Math.max(...boxes.map(b=>b.x+b.w))-x,h:Math.max(...boxes.map(b=>b.y+b.h))-y};
   }
   const outside=(b,width,height)=>{const r=bounds(b);return r.x<-1||r.y<-1||r.x+r.w>width+1||r.y+r.h>height+1};
+  // 傾けて紙面からはみ出したものを、収まる分だけ内側へ寄せる。
+  function keepInside(b,width,height){
+    const r=bounds(b),move=(at,size,room)=>size>room?0:at<0?-at:at+size>room?room-at-size:0;
+    b.x=Math.round(b.x+move(r.x,r.w,width));b.y=Math.round(b.y+move(r.y,r.h,height));
+  }
   // 右下のつまみで大きさを変える。回転していても、左上の角を動かさない。
   function resize(a,dx,dy,keep,min=8,max=4800){
     const [lx,ly]=a.angle?spin([dx,dy],-a.angle):[dx,dy],fit=n=>Math.max(min,Math.min(max,n));let w=fit(a.w+lx),h=fit(a.h+ly);
@@ -80,6 +85,6 @@
     const x=axis('x','w',lines.x),y=axis('y','h',lines.y);
     return {dx:x?.d??0,dy:y?.d??0,guides:[...(x?[{axis:'x',at:x.at}]:[]),...(y?[{axis:'y',at:y.at}]:[])]};
   }
-  const exports={corners,bounds,union,outside,resize,rotate,units,align,distribute,scale,order,snap};
+  const exports={corners,bounds,union,outside,keepInside,resize,rotate,units,align,distribute,scale,order,snap};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfArrange=exports;
 })(globalThis);

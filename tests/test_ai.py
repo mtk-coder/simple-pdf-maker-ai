@@ -52,6 +52,26 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(["h1", "h2", "h3", "h4", "h5"], ai.SCHEMA["properties"]["blocks"]["items"]["properties"]["level"]["enum"])
         self.assertNotIn("fontSize", ai.parse_result('{"blocks":[{"level":"h1","fontSize":55}]}')["blocks"][0])
 
+    def test_block_settings_are_offered_only_for_range_and_tools(self):
+        self.assertNotIn("style", ai.build_prompt(request()))
+        prompt = ai.build_prompt(request(mode="range"))
+        for word in ("中央揃えは align", "angle", "pin が true", *slide_tools.SETTINGS):
+            self.assertIn(word, prompt)
+        self.assertNotIn("style", ai.SCHEMA["properties"]["blocks"]["items"]["properties"])
+        item = ai.RANGE_SCHEMA["properties"]["blocks"]["items"]
+        self.assertEqual(set(item["properties"]), set(item["required"]))
+        pairs = [{"key": k, "value": v} for k, v in (("align", "center"), ("angle", "-5"), ("italic", "true"), ("list", "none"), ("shadow", "濃い"), ("corner", "1e9"), ("color", "red"), ("align2", "x"))]
+        self.assertEqual({"align": "center", "angle": -5, "italic": True, "list": "none"}, ai.parse_result(json.dumps({"blocks": [{"style": pairs}]}))["blocks"][0]["style"])
+        for bad in (None, "x", [1], [{"key": ["a"], "value": "b"}]):
+            self.assertNotIn("style", ai.parse_result(json.dumps({"blocks": [{"style": bad}]}))["blocks"][0])
+        design = {"template": "ビジネス", "lineHeight": 1.5, "margin": 64, "levels": {k: {"use": k, "size": n} for k, n in zip(ai.LEVELS, (28, 24, 20, 16, 13))}}
+        for blocks, has in (([], False), ([{"type": "text", "x": 1, "y": 1, "w": 9, "h": 9, "text": "あ", "style": {"align": "center"}}], True)):
+            r = request(method="tools", design=design, blocks=blocks)
+            prompt = ai.build_tool_prompt(r, slide_tools.context(r, ai.slide_types()))
+            self.assertIn(ai.STYLE_RULES, prompt)
+            self.assertEqual(has, ai.STYLE_TOOLS in prompt)
+            self.assertEqual(has, '"style": {"align": "center"}' in prompt)
+
     def test_rejects_invalid_and_oversized_requests(self):
         for bad in (None, {}, request(mode="other"), request(notes="x")):
             with self.assertRaises(ValueError):

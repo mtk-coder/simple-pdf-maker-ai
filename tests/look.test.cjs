@@ -102,3 +102,45 @@ test('設定は、ページの複製、固定、採用、生成前に戻すで�
   p.candidate={title:'一',background:'#ffffff',mode:'page',blocks:M.copy(p.blocks)};const again=M.normalize(JSON.parse(JSON.stringify(d))).pages[0];assert.deepEqual(keep(again.candidate.blocks[0]),was);
   G.adopt(again);assert.deepEqual(keep(again.blocks[0]),was);assert.deepEqual(keep(again.before.blocks[0]),was);G.revert(again);assert.deepEqual(keep(again.blocks[0]),was);
 });
+
+// ---- AIとの関係 ----
+const flat=blocks=>new Map(blocks.map(b=>[b.id,0])),reply=(o={})=>({type:'text',x:100,y:200,w:200,h:100,text:'本文',level:'h3',bold:false,color:'text',fill:'none',shape:'rect',asset:0,replaces:0,...o});
+const LOOK={look:{align:'center',shadow:20},angle:5};
+test('今の設定は、ツールと範囲指定の依頼だけに入り、設定がなければ依頼は変わらない',()=>{
+  const d=open(box('text',{...LOOK,pin:true}),box('shape')),p=d.pages[0],ring={type:'shape',note:true,shape:'rect',x:90,y:190,w:300,h:200,id:'n'};
+  const old=G.request(d,0,'page');assert.ok(old.blocks.every(b=>!('style' in b)));p.blocks.push(ring);
+  p.method='tools';for(const mode of ['page','range']){const r=G.request(d,0,mode);assert.deepEqual(r.blocks[0].style,{align:'center',shadow:20,angle:5,pin:true},mode);assert.ok(!('style' in r.blocks[1]))}
+});
+test('範囲指定。置き換えた要素は設定を引き継ぎ、指示された項目だけが変わる',()=>{
+  const d=open(box('text',{...LOOK,group:'g'}),box('image',{x:100,y:320,look:{corner:8},fit:'cover',cropX:20}),box('text',{x:60,y:900}));d.pages[0].blocks.push({type:'shape',note:true,shape:'rect',x:80,y:180,w:300,h:300,id:'n'});
+  const {candidate}=G.propose({blocks:[reply({text:'直した',replaces:1,style:{align:'right',italic:true}}),reply({type:'asset',asset:1,y:320,replaces:2,style:{corner:30,shadow:35}}),reply({y:430,h:40,text:'新しい',style:{list:'dot',corner:-5}})]},d,0,'range',flat),[a,b,c]=candidate.blocks;
+  assert.deepEqual([a.text,a.look,a.angle,a.group],['直した',{align:'right',shadow:20,italic:true},5,'g']);
+  const image=candidate.blocks.find(b=>b.type==='image');assert.deepEqual([image.look,image.fit,image.cropX],[{corner:30,shadow:35},'cover',20]);
+  assert.deepEqual(candidate.blocks.find(b=>b.text==='新しい').look,{list:'dot',corner:0});assert.equal(candidate.restyled,undefined);
+  assert.deepEqual(candidate.blocks.at(-1),d.pages[0].blocks[2]);
+  const off=G.propose({blocks:[reply({replaces:1,style:{align:'left',shadow:0,angle:0}})]},d,0,'range',flat).candidate.blocks[0];assert.deepEqual([off.look,off.angle],[{align:'left',shadow:0},undefined]);
+});
+test('傾けたブロックの枠を、範囲に合わせてつぶさない。位置を固定したものは動かさない',()=>{
+  const ring={type:'shape',note:true,shape:'rect',x:440,y:390,w:20,h:20,id:'n'},d=open(box('text',{x:300,y:500,w:300,h:40,angle:90}));d.pages[0].blocks.push(ring);
+  const at=(o,doc=d)=>{const b=G.propose({blocks:[reply({replaces:1,...o})]},doc,0,'range',flat).candidate.blocks[0];return [b.x,b.y,b.w,b.h]};
+  assert.deepEqual(at({x:300,y:500,w:300,h:40}),[300,500,300,40]);assert.deepEqual(at({x:0,y:0,w:700,h:40}),[300,500,300,40]);
+  const held=open(box('text',{pin:true}));held.pages[0].blocks.push({...ring,x:110,y:210});assert.deepEqual(at({x:120,y:230,w:100,h:50},held),[100,200,200,100]);
+  // 新しく傾けて紙面から出るものは、内側へ寄せる。
+  const wide=open(box('text',{x:0,y:0,w:600,h:40}));wide.pages[0].blocks.push({...ring,x:10,y:5});const b=G.propose({blocks:[reply({x:0,y:0,w:600,h:40,replaces:1,style:{angle:-10}})]},wide,0,'range',flat).candidate.blocks[0];assert.ok(!A.outside(b,794,1123));
+});
+test('作り直し。元を示したものと、中身が同じものは設定を保ち、行き先のない設定は名前を知らせる',()=>{
+  const make=()=>{const d=open(box('text',{text:'残す',...LOOK}),box('text',{text:'言い換える',y:400,look:{align:'right'}}),box('text',{text:'消える',y:600,look:{italic:true}}),box('shape',{y:700}));d.pages[0].method='tools';return d},tool=blocks=>({blocks,missing:[],conflicts:[],unverified:[],unused:[]});
+  const d=make(),{candidate}=G.propose(tool([reply({text:'残す'}),reply({y:400,text:'別の言葉',source:2}),reply({y:800,text:'新しい'})]),d,0,'page',flat);
+  assert.deepEqual(candidate.blocks.map(b=>[b.look,b.angle]),[[LOOK.look,5],[{align:'right'},undefined],[undefined,undefined]]);
+  assert.deepEqual(candidate.restyled,['文字「消える」の斜体']);
+  assert.deepEqual(M.normalize(JSON.parse(JSON.stringify({...d,pages:[{...d.pages[0],candidate}]}))).pages[0].candidate.restyled,candidate.restyled);
+  // 以前の作り方では、中身が同じものだけに残す。
+  const old=make();delete old.pages[0].method;const r=G.propose({blocks:[reply({text:'残す',source:3}),reply({y:400,text:'別の言葉',replaces:2})]},old,0,'page',flat).candidate;
+  assert.deepEqual(r.blocks.map(b=>b.look),[LOOK.look,undefined]);assert.equal(r.restyled.length,2);
+  // 設定のない資料では、何も知らせず、何も足さない。
+  const plain=open(box('text'));assert.deepEqual(Object.keys(G.propose({blocks:[reply()]},plain,0,'page',flat).candidate.blocks[0]).sort(),['color','colorTone','fill','font','h','id','level','text','type','w','x','y','bold'].sort());
+});
+test('AIが返した壊れた設定は使わない',()=>{
+  const d=open(box('text'));d.pages[0].method='tools';
+  for(const style of ['x',[],null,{align:'斜め',corner:'大',angle:null,color:'#ff0000',font:'mincho',pin:true}]){const b=G.propose({blocks:[reply({style})],missing:[]},d,0,'page',flat).candidate.blocks[0];assert.ok(!b.look&&!b.angle&&!b.pin)}
+});
