@@ -58,7 +58,7 @@
   ],
   "excluded": [
     {"label": "AIの接続、ログイン、使うAIの選択", "control": "#panelAi *", "reason": "料金と、このPCのログインに関わるため。利用者が自分で選ぶ。"},
-    {"label": "ファイルの保存と読み込み（JSON、PPTX、新しい資料）", "control": "#save, #open, #pptx, #new", "reason": "今の資料を置き換えるか、ファイルを作るため。AIにファイルを触らせない。"},
+    {"label": "ファイルの保存と読み込み（JSON、PPTX、新しい資料）", "control": "#save, #savePptx, #open, #pptx, #new", "reason": "今の資料を置き換えるか、ファイルを作るため。AIにファイルを触らせない。"},
     {"label": "画像の追加", "control": "#image", "reason": "利用者のファイルを選ぶ操作のため。ページにある画像をロゴにすることと、ロゴを外すことは、指示でできる。"},
     {"label": "PDFの出力", "control": "#print", "reason": "仕上がりを利用者が確かめてから行うため。"},
     {"label": "自動保存した内容の消去と、どの内容を使うかの選択", "control": "#eraseSaved, #saveAlert *, #saveOthers *", "reason": "元に戻せないため。"},

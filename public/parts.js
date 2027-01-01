@@ -407,18 +407,18 @@
     const own=data.sort?charts.ranked(data):data,plain=data.kind==='bar'&&!data.stack,draw=foot=>plain?bars(own,width,height-foot,sizes,digits):charts.layout(own,width,height-foot,sizes,digits);
     const first=draw(0),notes=[...(first.notes??own.notes??[]),...(data.source?[sourceText(data)]:[])].flatMap(t=>wrap(t,sizes.h5,width)),foot=notes.length?notes.length*lineOf(sizes.h5)+6:0;
     const out=foot?draw(foot):first,from=out.needed+6;
-    notes.forEach((text,i)=>out.texts.push({x:0,y:from+lineOf(sizes.h5)*(i+.5),text,size:sizes.h5,tone:'muted',anchor:'start'}));
-    return {...out,needed:out.needed+foot};
+    notes.forEach((text,i)=>out.texts.push({x:0,y:from+lineOf(sizes.h5)*(i+.5),text,size:sizes.h5,tone:'muted',anchor:'start',role:'note'}));
+    return {...out,needed:out.needed+foot,source:own};
   }
   const sourceText=data=>words(data).source+': '+data.source;
   // 題、単位、凡例。caption は、単位の代わりに出す文字。
   function head(data,width,sizes,{lines=[],caption}={}){
     const small=sizes.h5,line=lineOf(small),texts=[],legend=[],about=caption??(data.unit?`${words(data).unit}: ${data.unit}`:'');let top=0,fits=true;
-    if(data.title){const h=lineOf(sizes.h4);for(const t of wrap(data.title,sizes.h4,width)){texts.push({x:0,y:top+h/2,text:t,size:sizes.h4,bold:true,anchor:'start'});top+=h}top+=4}
-    if(about){texts.push({x:0,y:top+line/2,text:about,size:small,tone:'muted',anchor:'start'});top+=line+4}
+    if(data.title){const h=lineOf(sizes.h4);for(const t of wrap(data.title,sizes.h4,width)){texts.push({x:0,y:top+h/2,text:t,size:sizes.h4,bold:true,anchor:'start',role:'title'});top+=h}top+=4}
+    if(about){texts.push({x:0,y:top+line/2,text:about,size:small,tone:'muted',anchor:'start',role:'unit'});top+=line+4}
     if(data.series.length>1){
       let x=0;
-      data.series.forEach((s,i)=>{const w=18+textWidth(s.name,small);if(x&&x+w>width){x=0;top+=line}if(w>width)fits=false;legend.push({x,y:top+line/2-5,series:i,...(lines[i]?{line:true}:{})});texts.push({x:x+16,y:top+line/2,text:s.name,size:small,anchor:'start'});x+=w+14});
+      data.series.forEach((s,i)=>{const w=18+textWidth(s.name,small);if(x&&x+w>width){x=0;top+=line}if(w>width)fits=false;legend.push({x,y:top+line/2-5,series:i,...(lines[i]?{line:true}:{})});texts.push({x:x+16,y:top+line/2,text:s.name,size:small,anchor:'start',role:'legend'});x+=w+14});
       top+=line+6;
     }
     return {top,texts,legend,fits};
@@ -452,7 +452,7 @@
       const thick=place(top,slot,(y,h,v)=>({x:Math.min(at(0),at(v)),y,w:Math.abs(at(v)-at(0)),h}));
       names.forEach((t,j)=>t.forEach((text,k)=>texts.push({x:nameWidth-8,y:top+slot*(j+.5)+(k-(t.length-1)/2)*line,text,size:small,anchor:'end',bold:data.emphasis.includes(j),category:j})));
       for(const t of axis.ticks){ticks.push({value:t,x1:at(t),y1:top,x2:at(t),y2:top+plotHeight});texts.push({x:at(t),y:top+plotHeight+4+line/2,text:format(t),size:small,tone:'muted',anchor:'middle'})}
-      if(data.showValues&&thick>=small)for(const b of marks)texts.push({x:b.value<0?b.x-5:b.x+b.w+5,y:b.y+b.h/2,text:shown(b.value),size:small,bold:data.emphasis.includes(b.category),anchor:b.value<0?'end':'start',value:true});
+      if(data.showValues&&thick>=small)for(const b of marks)texts.push({x:b.value<0?b.x-5:b.x+b.w+5,y:b.y+b.h/2,text:shown(b.value),size:small,bold:data.emphasis.includes(b.category),anchor:b.value<0?'end':'start',value:true,item:b.category,series:b.series});
       return {width,needed:Math.ceil(top+plotHeight+bottom-1e-6),fits,plot,axis,bars:marks,ticks,texts,legend};
     }
     axis=scale(values,5);
@@ -466,7 +466,7 @@
     for(const t of axis.ticks){ticks.push({value:t,x1:left,y1:at(t),x2:left+plotWidth,y2:at(t)});texts.push({x:left-6,y:at(t),text:format(t),size:small,tone:'muted',anchor:'end'})}
     names.forEach((t,j)=>t.forEach((text,k)=>texts.push({x:left+slot*(j+.5),y:y0+plotHeight+negative+4+line*(k+.5),text,size:small,anchor:'middle',bold:data.emphasis.includes(j),category:j})));
     // 隣の数字と重なるときは、数字を全部省き、目盛りで読んでもらう。一部だけを省くと、値がないように見える。
-    if(data.showValues&&valueWidth<=(many?thick+gap:slot-4))for(const b of marks)texts.push({x:b.x+b.w/2,y:b.value<0?b.y+b.h+line/2:b.y-line/2,text:shown(b.value),size:small,bold:data.emphasis.includes(b.category),anchor:'middle',value:true});
+    if(data.showValues&&valueWidth<=(many?thick+gap:slot-4))for(const b of marks)texts.push({x:b.x+b.w/2,y:b.value<0?b.y+b.h+line/2:b.y-line/2,text:shown(b.value),size:small,bold:data.emphasis.includes(b.category),anchor:'middle',value:true,item:b.category,series:b.series});
     return {width,needed:Math.ceil(y0+plotHeight+negative+nameHeight-1e-6),fits,plot,axis,bars:marks,ticks,texts,legend};
   }
 
@@ -475,6 +475,8 @@
   const html=(tag,style={},text)=>{const e=document.createElement(tag);Object.assign(e.style,style);if(text!==undefined)e.textContent=text;return e};
   const svg=(tag,attributes,text)=>{const e=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attributes))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
   const px=n=>n+'px';
+  // 描いたSVGと、その元の配置の対応。PPTXの書き出しが、数値と図形の意味を知るために使う。
+  const drawings=new WeakMap(),drawing=el=>drawings.get(el);
   function tableEl(source,width,design,colors){
     // 右端の罫線が枠で切れないよう、格子のときは線の分だけ狭くする。
     const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(withComputed(source),design.theme,source.digits),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits??source.digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
@@ -523,6 +525,7 @@
     // 塗り、線、点の順に重ねる。点と、隣り合う面の境には、背景色の縁を付ける。
     // ヒートマップの色。値がない所は、面の色にしない。
     const heat=h=>h?T.mix(colors.bg,h.down?series[1]:colors.accent,.06+h.t*.84):colors.bg;
+    const nodes=new Map();
     for(const s of l.shapes??[]){
       const color=s.tone==='rest'?D.restColor(colors):s.tone==='rail'?T.mix(colors.surface,colors.muted,.18):paint(s.series);
       if(s.kind==='cell')out.append(svg('rect',{class:'cell',x:z(s.x),y:z(s.y),width:z(s.w),height:z(s.h),fill:heat(s.heat),...(s.heat?{}:{stroke:colors.muted,'stroke-opacity':.4})}));
@@ -536,17 +539,19 @@
       else if(s.kind==='area')out.append(svg('path',{class:'area',d:s.d,fill:color,'fill-opacity':s.opacity,...(s.gap?{stroke:colors.bg,'stroke-width':1.5}:{})}));
       else if(s.kind==='line')out.append(svg('path',{class:'line',d:s.d,fill:'none',stroke:color,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'}));
       else out.append(svg('circle',{class:'dot',cx:s.x,cy:s.y,r:s.r,fill:color,...(s.opacity?{'fill-opacity':s.opacity}:{}),stroke:colors.bg,'stroke-width':2}));
+      nodes.set(s,out.lastChild);
     }
     for(const b of l.bars??[]){
       if(b.value===null)continue;
       const rest=!many&&data.emphasis.length>0&&!data.emphasis.includes(b.category);
       const fill=many?series[b.series]:rest?D.restColor(colors):colors.highlight??colors.accent;
-      out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill,...(rest?{}:edge(fill))}));
+      out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill,...(rest?{}:edge(fill))}));nodes.set(b,out.lastChild);
     }
-    for(const k of l.legend)out.append(svg('rect',{x:k.x,y:k.line?k.y+4:k.y,width:k.line?13:11,height:k.line?3:11,rx:k.line?1:2,fill:paint(k.series),...edge(paint(k.series))}));
+    for(const k of l.legend){out.append(svg('rect',{x:k.x,y:k.line?k.y+4:k.y,width:k.line?13:11,height:k.line?3:11,rx:k.line?1:2,fill:paint(k.series),...edge(paint(k.series))}));nodes.set(k,out.lastChild)}
     // 線や棒に重なる数字の下には、背景色の面を敷く。文字に縁を付けると、PDFで文字として取り出せなくなる。
     for(const t of l.texts.filter(t=>t.halo)){const w=textWidth(t.text,t.size)+4;out.append(svg('rect',{class:'halo',x:t.x-w/2,y:t.y-t.size*.55,width:w,height:t.size*1.1,rx:2,fill:colors.bg,'fill-opacity':.85}))}
-    for(const t of l.texts)out.append(svg('text',{x:t.x,y:t.y,'font-size':t.size,'font-weight':t.bold?700:400,'text-anchor':t.anchor,'dominant-baseline':'central',fill:t.heat?T.pick([colors.text,'#ffffff','#000000'],[heat(t.heat)]):t.on!==undefined?T.pick(['#ffffff',colors.text,'#000000'],[paint(t.on)]):t.tone==='muted'?colors.muted:colors.text},t.text));
+    for(const t of l.texts)out.append(svg('text',{x:t.x,y:t.y,'font-size':t.size,'font-weight':t.bold?700:400,'text-anchor':t.anchor,'dominant-baseline':'central',fill:t.heat?T.pick([colors.text,'#ffffff','#000000'],[heat(t.heat)]):t.on!==undefined?T.pick(['#ffffff',colors.text,'#000000'],[paint(t.on)]):t.tone==='muted'?colors.muted:colors.text},t.text)),nodes.set(t,out.lastChild);
+    drawings.set(out,{kind:'chart',data,layout:l,nodes,colors,sizes:design.sizes,digits,width});
     return {el:out,fits:l.fits};
   }
   // ---- カード ----
@@ -649,7 +654,9 @@
         if(s.arrow)out.append(svg('path',{class:'arrow',d:`M${x} ${y}L${z(x-Math.cos(angle-.5)*12)} ${z(y-Math.sin(angle-.5)*12)}L${z(x-Math.cos(angle+.5)*12)} ${z(y-Math.sin(angle+.5)*12)}Z`,fill}));
       }
     }
-    for(const s of l.texts){const w=textWidth(s.text,s.size);if(s.halo)out.append(svg('rect',{class:'halo',x:z(s.x-(s.anchor==='middle'?w/2:s.anchor==='end'?w:0)-2),y:z(s.y-(s.tall??s.size*1.2)/2),width:z(w+4),height:z(s.tall??s.size*1.2),fill:s.on==='bg'?colors.bg:colors.surface}));out.append(svg('text',{x:z(s.x),y:z(s.y),'font-size':s.size,'font-weight':s.bold?700:400,'text-anchor':s.anchor,'dominant-baseline':'central',fill:s.tone?tones[s.tone]:colors.text},say(s.text)))}
+    const texts=new Map();
+    for(const s of l.texts){const w=textWidth(s.text,s.size);if(s.halo)out.append(svg('rect',{class:'halo',x:z(s.x-(s.anchor==='middle'?w/2:s.anchor==='end'?w:0)-2),y:z(s.y-(s.tall??s.size*1.2)/2),width:z(w+4),height:z(s.tall??s.size*1.2),fill:s.on==='bg'?colors.bg:colors.surface}));out.append(svg('text',{x:z(s.x),y:z(s.y),'font-size':s.size,'font-weight':s.bold?700:400,'text-anchor':s.anchor,'dominant-baseline':'central',fill:s.tone?tones[s.tone]:colors.text},say(s.text)));texts.set(out.lastChild,s)}
+    drawings.set(out,{kind:part,data,texts});
     return {el:out,fits:l.fits};
   }
   // カードに載せる画像は、ページの画像のブロックを番号で指す。載せた画像は、単独では描かない。
@@ -669,6 +676,6 @@
     const draw=colors=>element({...b,colors},design,images).outerHTML,now=draw(b.colors);
     return D.colorFields(b).filter(f=>f.key==='fill'||f.look||b.colors?.[f.key]!==undefined||draw({...b.colors,[f.key]:'#12ab34'})!==now);
   }
-  const exports={colorFields,limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,comparisons,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element};
+  const exports={colorFields,limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,comparisons,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element,drawing,formatNumber,words};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfParts=exports;
 })(globalThis);
