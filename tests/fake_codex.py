@@ -123,7 +123,50 @@ def untyped(tools, data, notes):
     tools("finish_page")
 
 
+def home(name):
+    """FAKE_CODEX_HOME のファイルで、ログインの状態と動きを決める。認証情報の代わりに、方法の名前だけを置く。"""
+    folder = os.environ.get("FAKE_CODEX_HOME")
+    return Path(folder) / name if folder else None
+
+
+def account(args):
+    """本物の 0.180.0 と同じ文言と終了コード。URLと鍵の一部は、画面やログに漏れないことを確かめるための偽物。"""
+    auth, plan = home("auth"), home("plan")
+    method = (auth.read_text() if auth.exists() else "") if auth else "chatgpt"
+    todo = plan.read_text() if plan and plan.exists() else ""
+    with open(home("calls"), "a") if auth else open(os.devnull, "a") as calls:
+        calls.write(" ".join(args) + "\n")
+    if args == ["login", "status"]:
+        if todo == "broken":
+            sys.exit("Error loading configuration: private/config.toml")
+        print({"chatgpt": "Logged in using ChatGPT", "apikey": "API key configured - sk-priva***12345", "": "Not logged in"}.get(method, "Logged in using " + method), file=sys.stderr)
+        sys.exit(0 if method else 1)
+    if args == ["login"]:
+        assert auth, "FAKE_CODEX_HOME がないのにログインしようとした"
+        print("Starting local login server\nhttps://auth.example.com/private-login-url", file=sys.stderr, flush=True)
+        home("pid").write_text(str(os.getpid()))
+        for _ in range(1200):  # plan が finish か deny になるまで、ブラウザーの操作を待つ
+            todo = plan.read_text() if plan.exists() else ""
+            if todo in ("finish", "deny"):
+                break
+            time.sleep(.05)
+        if todo != "finish":
+            sys.exit("Login failed: private reason")
+        auth.write_text("chatgpt")
+        return
+    assert args == ["logout"] and auth, args
+    if todo == "stuck":
+        sys.exit("Error logging out: private reason")
+    auth.unlink(missing_ok=True)
+    print("Successfully logged out", file=sys.stderr)
+
+
 def main():
+    if sys.argv[1:] == ["--version"]:
+        print("codex-cli 0.180.0")
+        return
+    if sys.argv[1] in ("login", "logout"):
+        return account(sys.argv[1:])
     if sys.argv[1:] == ["features", "list"]:
         print("\n".join(f"{name:<40} stable             true" for name in FEATURES))
         return
@@ -134,8 +177,8 @@ def main():
     args = sys.argv[1:]
     data = json.loads(re.search(r"<page_data>\n(.*)\n</page_data>", prompt, re.S).group(1))
     notes = " ".join(n.get("text", "") for n in data["notes"])
-    if "未ログイン" in notes:
-        sys.exit("Error: Not logged in")
+    if "未ログイン" in notes or (home("auth") and not home("auth").exists()):
+        sys.exit("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.")
     if "上限" in notes:
         sys.exit("You have hit your usage limit")
     if "失敗" in notes:

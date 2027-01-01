@@ -846,12 +846,51 @@ dialog textarea {
     display: block
 }
 
+.connection dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 10px;
+    margin: 8px 0
+}
+
+.connection dt {
+    color: #52667a
+}
+
+.connection dd {
+    margin: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere
+}
+
+.connection [role=status]:empty {
+    display: none
+}
+
+.connection [role=status] {
+    margin: 8px 0;
+    padding: 8px;
+    border-radius: 7px;
+    background: #e8f2f8
+}
+
+.connection [role=status][data-error=true] {
+    background: #fdecef;
+    color: #8c1c35
+}
+
+.connection button {
+    margin-top: 6px
+}
+
 .tabs.sub {
-    margin-top: 12px
+    margin-top: 12px;
+    flex-wrap: wrap
 }
 
 .tabs.sub button {
-    padding: 4px;
+    flex: 1 1 45%;
+    padding: 6px 4px;
     font-size: 12px;
     white-space: normal
 }

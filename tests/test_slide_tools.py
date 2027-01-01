@@ -461,7 +461,7 @@ class GenerateTest(unittest.TestCase):
         with self.assertRaises(ai.AIError) as caught:
             ai.generate(request(note="合図なし 4月=3"))
         self.assertEqual("invalid", caught.exception.code)
-        for note, code in (("未ログイン", "unavailable"), ("上限", "limit")):
+        for note, code in (("未ログイン", "login"), ("上限", "limit")):
             with self.assertRaises(ai.AIError) as caught:
                 ai.generate(request(note=note))
             self.assertEqual(code, caught.exception.code)

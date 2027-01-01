@@ -384,14 +384,16 @@ stage.classList.toggle('drawing',drawing);
  on('resetSizes',()=>restyle(()=>doc.design.sizes=D.defaultSizes()));
  // 左側のタブ。矢印、Home、End でも切り替える。
  const tabs=[['tabPage','panelPage'],['tabSettings','panelSettings']],showTab=tabList(tabs);
- tabList([['setLook','panelLook'],['setText','panelText'],['setFrame','panelFrame']]);
+ const showSetting=tabList([['setLook','panelLook'],['setText','panelText'],['setFrame','panelFrame'],['setAi','panelAi']]);
+ const connection=PdfConnection($('panelAi'));on('setAi',connection.refresh);
+ const guideToConnection=()=>{showTab('tabSettings');showSetting('setAi');$('setAi').focus();connection.refresh()};
  function tabList(tabs){
  function showTab(id){for(const [tab,panel] of tabs){const on=tab===id;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1;$(panel).hidden=!on}}
  tabs.forEach(([id],i)=>{
   on(id,()=>showTab(id));
   $(id).addEventListener('keydown',e=>{
    const to={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:tabs.length-1}[e.key];if(to==null)return;
-   e.preventDefault();const next=tabs[(to+tabs.length)%tabs.length][0];showTab(next);$(next).focus();
+   e.preventDefault();const next=$(tabs[(to+tabs.length)%tabs.length][0]);next.click();next.focus();
   });
  });
  return showTab;
@@ -527,7 +529,7 @@ stage.classList.toggle('drawing',drawing);
   try{r=await fetch('/api/ai/page',{method:'POST',headers:{'Content-Type':'application/json'},body,signal})}
   catch(e){if(signal.aborted)throw e;throw Object.assign(Error('アプリのサーバーに接続できません。起動しているか確認してください。'),{stop:true})}
   const result=await r.json().catch(()=>({}));
-  if(!r.ok)throw Object.assign(Error(result.error||'AIの処理に失敗しました。'),{stop:['unavailable','limit'].includes(result.code)});
+  if(!r.ok)throw Object.assign(Error(result.error||'AIの処理に失敗しました。'),{stop:['unavailable','limit','login'].includes(result.code),connect:['unavailable','login'].includes(result.code)});
   return G.propose(result,doc,i,mode,blocks=>textHeights(blocks,doc.pages[i]));
  }
  function setBusy(next){
@@ -537,7 +539,7 @@ stage.classList.toggle('drawing',drawing);
  }
  async function generate(targets,mode,redo=false){
   if(busy||drag)return;
-  if(!D.templates[doc.design.template].colors){notify('先に、左側の「設定」タブでデザインを選んでください。',true);showTab('tabSettings');$('designTemplate').focus();return}
+  if(!D.templates[doc.design.template].colors){notify('先に、左側の「設定」タブでデザインを選んでください。',true);showTab('tabSettings');showSetting('setLook');$('designTemplate').focus();return}
   const open=targets.filter(i=>!doc.pages[i].locked&&(redo||!doc.pages[i].candidate));
   if(!open.length){notify(targets.some(i=>doc.pages[i].candidate)?'先に、修正案を「採用」するか「元のままにする」を選んでください。':'ページが固定されています。「固定を外す」を押すと、AIで生成できます。',true);return}
   if(mode==='range'){
@@ -551,7 +553,7 @@ stage.classList.toggle('drawing',drawing);
   // 明らかに足りないページは、利用枠を使わずに知らせる。
   if(mode!=='range')for(const i of work){const short=G.shortage(doc.pages[i]);if(short)errors.set(i,short)}
   if(errors.size===work.length){report(mode,work,results,errors,null);return}
-  let cancelled=false,stopped=null;
+  let cancelled=false,stopped=null,connect=false;
   const progress=()=>{
    const where=mode==='all'?`全ページを修正中… ${results.size+errors.size} / ${work.length}ページ`:`${work[0]+1}ページ目${mode==='range'?'の範囲を修正':'を生成'}中…`;
    $('busyText').textContent=`${where}（${Math.floor((Date.now()-started)/1000)}秒）`;
@@ -563,7 +565,7 @@ stage.classList.toggle('drawing',drawing);
    while(queue.length&&!cancelled&&!stopped){
     const i=queue.shift();
     try{results.set(i,await requestPage(i,mode,controller.signal))}
-    catch(e){if(cancelled)return;errors.set(i,e.message);if(e.stop)stopped=e.message}
+    catch(e){if(cancelled)return;errors.set(i,e.message);if(e.stop)stopped=e.message;connect||=Boolean(e.connect)}
     progress();
    }
   };
@@ -574,6 +576,7 @@ stage.classList.toggle('drawing',drawing);
   const lacking=new Map([...results].filter(([,r])=>!r.candidate));for(const i of lacking.keys())results.delete(i);
   if(results.size)change(()=>{sel=null;for(const [i,r] of results)doc.pages[i].candidate=r.candidate;if(!page().candidate)pi=Math.min(...results.keys())});
   report(mode,work,results,errors,stopped,lacking);
+  if(connect)guideToConnection();
  }
  function report(mode,work,results,errors,stopped,lacking=new Map()){
   const messages=[],failed=work.filter(i=>!results.has(i)&&!lacking.has(i)).map(i=>i+1);

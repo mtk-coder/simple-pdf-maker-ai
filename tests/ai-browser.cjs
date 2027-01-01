@@ -51,6 +51,8 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
    await tab.click('#delete');
    await tab.locator('#layers').selectOption({index:0});
   }
+  // 未ログインのときは「AIの接続」へ案内する。
+  assert.ok(await tab.locator('#panelAi').isVisible());await tab.click('#tabPage');
   await note('遅い処理');const kept=await saved();
   await tab.click('#generate');await tab.locator('#busy').waitFor();
   assert.match(await tab.textContent('#busyText'),/2ページ目を生成中/);
@@ -72,7 +74,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   await openPage(4);await tab.click('#delPage');await openPage(3);await tab.click('#delPage');
 
   // 共通デザインは全ページに効き、保存・読込・再読込で残る。全フォントで日本語がPDFに出る。
-  await tab.click('#tabSettings');await tab.selectOption('#designTemplate','natural');await tab.selectOption('#designLine','wide');await setSize('h1',46);await setSize('h3',24);
+  await tab.click('#tabSettings');await tab.click('#setLook');await tab.selectOption('#designTemplate','natural');await tab.selectOption('#designLine','wide');await setSize('h1',46);await setSize('h3',24);
   for(const font of ['meiryo','mincho','ud','gothic']){
    await tab.selectOption('#designFont',font);
    const out=await pdf(font+'.pdf');
@@ -97,7 +99,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   assert.deepEqual((await saved()).design,now.design);assert.equal(await tab.inputValue('#size-h1'),'46');
 
   // 取り込んだ資料は元の見た目を保ち、デザインを選ぶまでAIに送らない。
-  requests.length=0;
+  requests.length=0;await tab.click('#tabSettings');await tab.click('#setAi');
   await tab.setInputFiles('#open','examples/overview.json');await tab.waitForFunction(()=>document.querySelector('#docTitle').value==='社内AIの導入案');
   assert.equal((await saved()).design.template,'original');
   await tab.click('#generate');await notice('デザインを選んでください');assert.equal(requests.length,0);

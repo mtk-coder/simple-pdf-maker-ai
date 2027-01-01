@@ -116,7 +116,7 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual({"blocks": []}, ai.generate(request("消して", mode="range", area=area)))
 
     def test_failures_are_named_without_leaking_output(self):
-        for note, code in (("未ログイン", "unavailable"), ("上限", "limit"), ("失敗", "failed"), ("壊れた", "invalid"), ("空", "invalid")):
+        for note, code in (("未ログイン", "login"), ("上限", "limit"), ("失敗", "failed"), ("壊れた", "invalid"), ("空", "invalid")):
             with self.subTest(note):
                 with self.assertRaises(ai.AIError) as caught:
                     ai.generate(request(note))
