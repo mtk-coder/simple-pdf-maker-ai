@@ -659,11 +659,16 @@
   const imagesOf=blocks=>Object.fromEntries(blocks.filter(b=>b.type==='image'&&b.ref).map(b=>[b.ref,b.src]));
   // 部品の中身。images は、番号から画像を引く表。枠の高さに収まらないときは、必要な高さのまま返す。横に収まらないときは印を付ける。
   function element(b,design,images={}){
-    const colors=D.colorsOf(design),out=html('div');out.className='part';
+    const colors=D.colorsFor(design,b),out=html('div');out.className='part';
     const {el,fits}=b.part==='cards'?cardsEl(b.data,b.w,b.h,design,colors,images):b.part==='table'?tableEl(b.data,b.w,design,colors):Object.hasOwn(scenes,b.part)?sceneEl(b.part,b.data,b.w,b.h,design,colors,images):chartEl(b.data,b.w,b.h,design,colors);
     out.append(el);if(!fits)out.dataset.fits='false';
     return out;
   }
-  const exports={limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,comparisons,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element};
+  // この部品で選べる色。変えても見た目が変わらない色は出さない。
+  function colorFields(b,design,images){
+    const draw=colors=>element({...b,colors},design,images).outerHTML,now=draw(b.colors);
+    return D.colorFields(b).filter(f=>f.key==='fill'||b.colors?.[f.key]!==undefined||draw({...b.colors,[f.key]:'#12ab34'})!==now);
+  }
+  const exports={colorFields,limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,comparisons,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfParts=exports;
 })(globalThis);

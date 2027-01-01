@@ -20,14 +20,14 @@ run('untyped pages: new ones use tools, old ones keep their method through add, 
  // 以前の資料。開いただけでは何も足さず、足したページだけが新しい方法になる。複製は元のページに合わせる。
  await load({version:1,title:'以前の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal'},pages:[old('一','前の一枚目'),old('二','前の二枚目')]});
  const opened=await saved();assert.ok(opened.pages.every(p=>!('method' in p)));
- await openPage(1);await tab.click('#dupPage');await openPage(3);await tab.click('#addPage');await note('新しい四枚目');await tab.click('#dupPage');
+ await openPage(1);await tab.click('#dupPage');await openPage(3);await tab.click('#addPage');await tab.click('.picker-auto');await note('新しい四枚目');await tab.click('#dupPage');
  assert.deepEqual(await methods(),['前','前','前','tools','tools']);
  await tab.click('#undo');await tab.click('#redo');assert.deepEqual(await methods(),['前','前','前','tools','tools']);
 
  // JSONの書き出しと読み込み、再読込。
  const download=tab.waitForEvent('download');await tab.click('#save');const file=path.join(temp,'mixed.json');await (await download).saveAs(file);
  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).pages.map(p=>p.method??'前'),['前','前','前','tools','tools']);
- tab.once('dialog',d=>d.accept());await tab.click('#new');assert.deepEqual(await methods(),['tools']);
+ tab.once('dialog',d=>d.accept());await tab.click('#new');await tab.click('.picker-auto');assert.deepEqual(await methods(),['tools']);
  await tab.setInputFiles('#open',file);await notice('JSONを読み込みました');await tab.reload();assert.deepEqual(await methods(),['前','前','前','tools','tools']);
 
  // 全ページ生成は、ページごとの方法を使う。採用しても、戻しても、方法は変わらない。
@@ -56,5 +56,5 @@ run('untyped pages: new ones use tools, old ones keep their method through add, 
  // PPTXから取り込んだページは、新しく作ったページではないので、前の方法のまま。続けて足したページは新しい方法。
  const pptx=path.join(temp,'a.pptx');execFileSync(process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['-c','import sys;from pathlib import Path;from tests.fixture import make;d=make();Path(sys.argv[1]).write_bytes(d if isinstance(d,bytes) else d.getvalue())',pptx]);
  await tab.setInputFiles('#pptx',pptx);await notice('PPTXを読み込みました');const count=(await methods()).length;assert.ok((await methods()).every(m=>m==='前'));
- await openPage(count);await tab.click('#addPage');assert.equal((await methods()).at(-1),'tools');
+ await openPage(count);await tab.click('#addPage');await tab.click('.picker-auto');assert.equal((await methods()).at(-1),'tools');
 });

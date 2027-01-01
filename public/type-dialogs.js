@@ -37,8 +37,8 @@
     }
     return svg;
   }
-  // 選んだ種類のID、「AIに任せる」なら null、取り消しなら undefined を返す。
-  function pick({current,used}){
+  // 選んだ種類のID、「AIに任せる」なら null、取り消しなら undefined を返す。isNew は、これから作るページの種類を選ぶとき。
+  function pick({current,used,isNew=false}){
     const dialog=$('typePicker');
     return open(dialog,close=>{
       const groups=T.groups.filter(g=>T.available.some(t=>t.group===g.id)),inUse=T.available.filter(t=>used.includes(t.id));
@@ -50,10 +50,9 @@
       const explain=t=>foot.textContent=needs(t)||'数値や画像がなくても作れます。';
       function draw(){
         const word=search.value.trim(),types=word?T.search(word):view.types;
-        side.replaceChildren(button('AIに任せる',()=>close(null),{className:'picker-auto'}),...views.map(v=>{
+        side.replaceChildren(...views.map(v=>{
           const b=button(v.label,()=>{search.value='';view=v;draw();side.querySelector('[aria-pressed=true]').focus()});b.setAttribute('aria-pressed',String(!word&&v===view));return b;
         }));
-        side.firstChild.setAttribute('aria-current',String(!current));
         grid.setAttribute('aria-label',word?'検索の結果':view.label);
         grid.replaceChildren(...types.map((t,i)=>{
           const b=button('',()=>close(t.id),{className:'picker-type',onfocus:()=>explain(t),onmouseenter:()=>explain(t)});
@@ -84,9 +83,10 @@
         // 検索欄のEscは、ブラウザーが文字を消すだけで終わることがあるので、画面を閉じる。
         if(e.key==='Escape'){e.preventDefault();close(undefined)}
       });
+      const auto=button('AIに任せる（種類を選ばない）',()=>close(null),{className:'picker-auto primary'});if(!isNew)auto.setAttribute('aria-current',String(!current));
       search.dataset.first='';draw();
-      dialog.append(make('div',{className:'dialog-head'},make('h2',{id:'pickerTitle',textContent:'このページの種類を選ぶ'}),button('閉じる',()=>close(undefined))),
-        search,make('div',{className:'picker-body'},side,grid),foot);
+      dialog.append(make('div',{className:'dialog-head'},make('h2',{id:'pickerTitle',textContent:isNew?'新しいページの種類を選ぶ':'このページの種類を選ぶ'}),button(isNew?'やめる':'閉じる',()=>close(undefined))),
+        make('div',{className:'line picker-lead'},auto,make('span',{className:'hint',textContent:isNew?'迷ったら、こちらを選べます。種類も内容も、後から変えられます。':'種類を変えても、今の紙面と入力は消えません。'})),search,make('div',{className:'picker-body'},side,grid),foot);
     });
   }
 
@@ -94,7 +94,7 @@
   // 保存するなら {input, added, refs}、取り消しなら undefined を返す。入力した画像の追加も、保存するまで資料に入れない。
   // added は、書きかけから開き直すときの、まだ資料に入れていない画像。
   let writing=null;
-  function fill({page,theme,given={},images,readImage,room,added:restored}){
+  function fill({page,theme,given={},images,readImage,room,added:restored,isNew=false}){
     const dialog=$('typeForm'),type=T.find(page.slideType);
     return open(dialog,close=>{
       const added=(restored??[]).map(b=>({block:b,ref:b.ref})),pool=[...images.map(b=>({block:b,ref:b.ref??null})),...added],removed=[],watchers=new Map(),editors={},imageViews=[];
@@ -282,7 +282,7 @@
       const body=make('div',{className:'form-body'},themeBox,section(`2. グループの設定（${T.group(type.group).label}）`,'同じグループの種類に変えても残ります。',group),
         section(`3. 内容（${type.label}）`,'空欄はAIに任せます。数値と事実は作らせず、足りなければ知らせます。',[...common,...content]));
       if(old.length)body.append(rest);
-      const form=make('form',{noValidate:true,onsubmit:e=>{e.preventDefault();save()}},make('div',{className:'dialog-head'},make('h2',{id:'formTitle',textContent:`内容を入力：${type.label}`}),button('取り消す',()=>close(undefined)),make('button',{type:'submit',className:'primary',textContent:'入力を保存'})),message,body);
+      const form=make('form',{noValidate:true,onsubmit:e=>{e.preventDefault();save()}},make('div',{className:'dialog-head'},make('h2',{id:'formTitle',textContent:`内容を入力：${type.label}`}),button(isNew?'あとで入力する':'取り消す',()=>close(undefined)),make('button',{type:'submit',className:'primary',textContent:'入力を保存'})),message,...(isNew?[make('p',{className:'form-lead',textContent:'入力は空のままでもかまいません。種類と内容は、ページの上の「このページの種類」から、いつでも変えられます。'})]:[]),body);
       // 1行の欄のEnterで、書きかけのまま保存されないようにする。
       form.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input:not([type=submit])'))e.preventDefault()});
       (body.querySelector('section:nth-of-type(3) input,section:nth-of-type(3) textarea')??form).dataset.first='';

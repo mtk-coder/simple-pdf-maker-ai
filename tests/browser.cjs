@@ -36,7 +36,7 @@ const python=process.env.PYTHON||(process.platform==='win32'?'python':'python3')
   assert.equal((await model()).pages[0].blocks[1].type,'ink');
   await tab.click('#undo');assert.equal((await model()).pages[0].blocks.length,1);
   await tab.click('#redo');assert.equal((await model()).pages[0].blocks.length,2);
-  await tab.click('#addPage');
+  await tab.click('#addPage');await tab.click('.picker-auto');
   await tab.locator('#pageTitle').fill('Discussion');await tab.locator('#pageTitle').press('Tab');
   await tab.click('#pageUp');assert.equal((await model()).pages[0].title,'Discussion');
   await tab.click('#print');assert.equal(await tab.locator('#printer .paper').count(),2);

@@ -19,7 +19,7 @@ run('slide types: picker, generated form, paste, undo, unused input, generation,
 
  // 選択画面。検索、矢印キー、Enter、Esc、フォーカス。まだ作っていない種類は出ない。
  assert.equal(await tab.textContent('#typeName'),'AIに任せる');assert.ok(await tab.isDisabled('#fillType'));
- await tab.click('#chooseType');assert.equal(await tab.locator('.picker-groups button').count(),11);await shot('picker');
+ await tab.click('#chooseType');assert.equal(await tab.locator('.picker-groups button').count(),10);await shot('picker');
  await tab.keyboard.type('くらべる');assert.deepEqual(await tab.locator('.picker-type').evaluateAll(a=>a.map(b=>b.dataset.type)),['proposal.before-after','compare.comparison','compare.two-options','compare.pros-cons','compare.features','compare.ranking','compare.scorecard','analysis.positioning','chart.bar']);
  await tab.keyboard.press('ArrowDown');for(let i=0;i<8;i++)await tab.keyboard.press('ArrowRight');assert.equal(await tab.evaluate(()=>document.activeElement.dataset.type),'chart.bar');
  await tab.keyboard.press('Escape');assert.ok(!('slideType' in await page()));assert.equal(await tab.evaluate(()=>document.activeElement.id),'chooseType');
@@ -70,7 +70,7 @@ run('slide types: picker, generated form, paste, undo, unused input, generation,
  await tab.click('#revert');assert.deepEqual((await page()).input,input);assert.ok(!(await page()).blocks.some(b=>b.type==='part'));
 
  // 足りない情報だけなら、修正案を作らない。
- await tab.click('#addPage');await choose('message.explanation');await note('作れない');await tab.click('#generate');await notice('情報が足りないため作りませんでした');
+ await tab.click('#addPage');await tab.click('.picker-auto');await choose('message.explanation');await note('作れない');await tab.click('#generate');await notice('情報が足りないため作りませんでした');
  assert.match(await tab.textContent('#notice'),/対象の期間/);assert.ok(!('candidate' in await page(2)));
 
  // 画像はフォームの中でも追加できる。取り消せば増えない。画像の番号は、開き直しても通じる。
@@ -84,7 +84,7 @@ run('slide types: picker, generated form, paste, undo, unused input, generation,
  const placed=(await page(2)).candidate.blocks.find(b=>b.type==='image');assert.ok(Math.abs(placed.w/placed.h-2)<.05);assert.equal(placed.ref,image.ref);await tab.click('#discard');
 
  // 全ページ修正は、種類を選んだページと選んでいないページを、それぞれの方法で直す。
- await tab.click('#addPage');await note('表紙を作って');const before=requests.length;await tab.click('#generateAll');await notice('3ページの修正案ができました');
+ await tab.click('#addPage');await tab.click('.picker-auto');await note('表紙を作って');const before=requests.length;await tab.click('#generateAll');await notice('3ページの修正案ができました');
  assert.deepEqual(requests.slice(before).sort((a,b)=>a.page-b.page).map(r=>r.slideType),['chart.bar','visual.photo-text',undefined]);
  await tab.click('#adoptAll');assert.deepEqual((await saved()).pages.map(q=>q.slideType),['chart.bar','visual.photo-text',undefined]);
 

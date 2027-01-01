@@ -41,7 +41,7 @@ const scenarios={
  },
  'half-filled form comes back, and cancelling it changes nothing':async({context,url})=>{
   const tab=await open(context,url),field=()=>tab.locator('#typeForm [data-field="common.message"] textarea');
-  await tab.click('#addPage');await tab.click('#chooseType');await tab.locator('#typePicker .picker-type').first().click();
+  await tab.click('#addPage');await tab.click('.picker-auto');await tab.click('#chooseType');await tab.locator('#typePicker .picker-type').first().click();
   await tab.click('#fillType');await tab.reload();assert.ok(await tab.locator('#typeForm').isHidden(),'変えていなければ開き直さない');
   await tab.click('#fillType');await field().fill('書きかけ');const before=await raw(tab);
   for(let i=0;i<2;i++){await tab.reload();await notice(tab,'開き直しました');assert.equal(await field().inputValue(),'書きかけ')}

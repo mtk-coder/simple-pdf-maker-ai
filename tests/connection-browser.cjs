@@ -62,7 +62,7 @@ run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retr
  requests.length=0;await tab.click('#tabPage');await note('遅い処理');await tab.click('#generate');await tab.locator('#busy').waitFor();
  assert.equal(await tab.evaluate(()=>document.querySelector('main').inert),true);
  // 別の画面からも、生成中はログインを変えられない。
- const other=await tab.context().browser().newPage();await other.goto(tab.url());await other.click('#tabSettings');await other.click('#setAi');
+ const other=run.waitOnLoad(await tab.context().browser().newPage());await other.goto(tab.url());await other.click('#tabSettings');await other.click('#setAi');
  await other.locator('[data-provider=codex] [role=status]').filter({hasText:'生成中は'}).waitFor();assert.equal(await other.locator('[data-provider=codex] [data-action=logout]').isDisabled(),true);
  const refused=await other.evaluate(()=>fetch('/api/ai/connection/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()));
  assert.match(refused.error,/生成中/);assert.equal(calls('logout'),0);await other.close();

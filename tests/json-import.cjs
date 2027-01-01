@@ -37,7 +37,7 @@ const {raw,put,waitOnLoad}=require('./browser-helper.cjs');
     assert.equal(await saved(),before);
     await put(page,bad);
     await page.reload();
-    await page.click('#addPage');
+    await page.click('#addPage');await page.click('.picker-auto');
     assert.equal(await saved(),bad);
     const download=page.waitForEvent('download');
     await page.getByText('復元できなかった資料を退避').click();

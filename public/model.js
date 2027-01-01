@@ -64,7 +64,7 @@
   // AIが知らせた、足りない情報、食い違い、確かめられない数値、使われなかった入力。修正案と一緒に残す。
   function findings(s){
     const list=(v,keys)=>(Array.isArray(v)?v:[]).slice(0,20).flatMap(x=>keys?(x&&typeof x==='object'?[Object.fromEntries(keys.map(k=>[k,str(x[k],'',300)]))]:[]):typeof x==='string'?[x.slice(0,300)]:[]);
-    const out={missing:list(s?.missing,['what','reason','handling']),conflicts:list(s?.conflicts,['field','detail']),unverified:list(s?.unverified),unused:list(s?.unused),changed:list(s?.changed)};
+    const out={missing:list(s?.missing,['what','reason','handling']),conflicts:list(s?.conflicts,['field','detail']),unverified:list(s?.unverified),unused:list(s?.unused),changed:list(s?.changed),recolored:list(s?.recolored)};
     return Object.fromEntries(Object.entries(out).filter(([,v])=>v.length));
   }
   function pageExtras(p,page,title,design,blocks){
