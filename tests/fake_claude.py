@@ -70,7 +70,7 @@ def generate(args):
     notes = "" if sorting else " ".join(n.get("text", "") for n in data["notes"])
     (HOME / "images").write_text(str(len(message) - 1))
     tools = value("--allowedTools").split(",") if "--allowedTools" in args else ["StructuredOutput"]
-    emit(type="system", subtype="init", tools=tools + ["Bash"] * ("余計な道具" in notes), apiKeySource="/login managed key")
+    emit(type="system", subtype="init", tools=[] if "間に合わない" in notes else tools + ["Bash"] * ("余計な道具" in notes), apiKeySource="/login managed key")
     fail = lambda text: (emit(type="result", subtype="success", is_error=True, result=text, total_cost_usd=0), sys.exit(1))
     if "残高不足" in notes:
         fail("Credit balance is too low")
@@ -86,7 +86,7 @@ def generate(args):
         finish(.52, "error_max_budget_usd")
     if "長引く" in notes:
         finish(.2, "error_max_turns")
-    if "遅い" in notes or "余計な道具" in notes:
+    if "遅い" in notes or "余計な道具" in notes or "間に合わない" in notes:
         time.sleep(60)
     if "--mcp-config" in args:
         server = json.loads(Path(value("--mcp-config")).read_text(encoding="utf-8"))["mcpServers"]

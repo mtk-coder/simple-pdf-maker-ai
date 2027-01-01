@@ -76,8 +76,11 @@ class AuthTest(ClaudeBase):
             self.set("plan", plan)
             self.assertEqual("unknown", self.claude.view()["auth"])
             self.assertEqual("login", self.fails(tools("表紙")).code)
-        with mock.patch.object(claude, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
-            self.assertEqual("login", self.fails(tools("表紙")).code)
+        with mock.patch.object(claude, "run", side_effect=subprocess.TimeoutExpired("x", 1)) as run:
+            # 応答がないのは、ログインの問題ではない。確認は1回だけやり直し、生成は始めない。
+            error = self.fails(tools("表紙"))
+            self.assertEqual(("busy", 2), (error.code, run.call_count))
+            self.assertIn("Claude Codeの応答に時間がかかっています", str(error))
             self.assertIn("応答", self.claude.view()["problem"])
         self.assertEqual("", self.get("args"))
 
@@ -200,6 +203,11 @@ class GenerateTest(ClaudeBase):
         self.assertEqual("unavailable", self.fails(tools("余計な道具")).code)
         self.assertLess(time.monotonic() - started, 20)
 
+    def test_tools_that_are_not_ready_are_not_called_an_old_version(self):
+        error = self.fails(tools("道具が間に合わない"))
+        self.assertEqual("busy", error.code)
+        self.assertIn("間に合わなかった", str(error))
+
     def test_timeout_cancel_and_missing_cost(self):
         real, started = ai.subprocess.Popen, []
 
@@ -211,7 +219,7 @@ class GenerateTest(ClaudeBase):
         with mock.patch.object(ai.subprocess, "Popen", spawn):
             self.assertEqual("timeout", self.fails(tools("遅い"), timeout=1).code)
             with self.assertRaises(ai.Cancelled):
-                ai.generate(tools("遅い"), cancelled=lambda: True, engine=claude.Run())
+                ai.generate(tools("遅い"), cancelled=lambda: len(started) > 1, engine=claude.Run())
             # 紙面ができていれば、費用の知らせを待ちきれなくても使う。
             with mock.patch.object(claude.Run, "grace", 1):
                 made = ai.generate(tools("表紙 費用なし"), engine=claude.Run())

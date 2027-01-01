@@ -17,8 +17,7 @@ SETTINGS_USD = 0.1
 TURNS = {"tools": 45, "schema": 6}
 # 終了の合図の後、費用の知らせを待つ秒数。過ぎたら、紙面だけを受け取って止める。
 COST_WAIT = 20
-CHECK_TIMEOUT = 20
-NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+CHECK_TIMEOUT = 30
 SYSTEM = "あなたは日本語資料の編集デザイナーです。利用者の依頼にある1ページだけを作ります。渡されたツールのほかは使えません。"
 SETTINGS_SYSTEM = "あなたは、資料を作るアプリの設定係です。利用者の指示を、渡されたツールで設定の変更案にします。渡されたツールのほかは使えません。"
 # 渡す環境変数は、プログラムが動くのに要るものだけ。鍵、別の課金先、接続先、CLIの設定を変えるものを、名前を知らなくても通さない。
@@ -65,9 +64,8 @@ def command():
 
 
 def run(*args, timeout=CHECK_TIMEOUT):
-    done = subprocess.run([*command(), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          cwd=tempfile.gettempdir(), env=environment(), timeout=timeout, **NO_WINDOW)
-    return done.returncode, done.stdout.decode("utf-8", "replace")
+    code, out = ai.ask([*command(), *args], timeout, cwd=tempfile.gettempdir(), env=environment())
+    return code, out.decode("utf-8", "replace")
 
 
 def auth():
@@ -99,9 +97,12 @@ def auth():
 
 def require_console():
     try:
-        now = auth()
-    except (OSError, subprocess.TimeoutExpired):
-        now = "unknown"
+        now = ai.twice(auth, "auth")
+    except subprocess.TimeoutExpired as error:
+        ai.note("auth", error)
+        raise ai.slow("Claude Code") from None
+    except OSError as error:
+        raise ai.not_started("Claude Code", error) from None
     if now == "console":
         return
     place = "「設定」の「AIの接続」で"
@@ -174,7 +175,10 @@ class Run:
             return
         self.seen = True
         wanted = {"StructuredOutput"} if self.tools is None else {f"mcp__slide__{name}" for name in self.tools}
-        if set(first.get("tools") or []) != wanted:
+        got = set(first.get("tools") or [])
+        if got < wanted:
+            raise ai.AIError("busy", "紙面を組み立てるツールの準備が間に合わなかったため、止めました。PCの負荷が下がってから、もう一度試してください。続くときは、Claude Codeを更新するか、アプリを起動し直してください。")
+        if got != wanted:
             raise ai.AIError("unavailable", "紙面を組み立てるツールだけを使う準備ができなかったため、止めました。Claude Codeを更新するか、アプリを起動し直してから、もう一度試してください。")
 
     def cost(self, folder):

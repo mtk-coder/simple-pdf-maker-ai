@@ -7,6 +7,12 @@ from xml.etree import ElementTree as E
 
 import ai, connections
 
+# 本文が届かなくなってから、あきらめるまでの秒数。AIを呼ぶ前なので、待っても利用枠は使わない。
+BODY_TIMEOUT = 60
+class Unread(Exception):
+    """要求の本文を最後まで受け取れなかった。code は slow（時間切れ）か cut（途中で切れた）。"""
+    TEXT={"slow":"を受け取るのに時間がかかっています。PCの負荷が下がってから、もう一度試してください。","cut":"が途中で切れました。もう一度試してください。"}
+    def __init__(self, code, what): super().__init__(what+self.TEXT[code]); self.code=code
 ROOT = Path(__file__).resolve().parent / "public"
 MAX = 24*1024*1024
 NS = dict(p="http://schemas.openxmlformats.org/presentationml/2006/main",
@@ -144,33 +150,44 @@ class Handler(BaseHTTPRequestHandler):
         try:
             return bool(select.select([self.connection],[],[],0)[0]) and self.connection.recv(1,socket.MSG_PEEK)==b""
         except OSError: return True
+    def read_body(self, limit, what):
+        """要求の本文。大きさが違えば ValueError、届かなければ Unread。どちらも、まだ何も始めていない。"""
+        length=int(self.headers.get("Content-Length","0"))
+        if not 0 < length <= limit: raise ValueError("invalid length")
+        self.connection.settimeout(BODY_TIMEOUT)
+        try: body=self.rfile.read(length)
+        except OSError as error:
+            ai.note("read",error)
+            raise Unread("slow" if isinstance(error,TimeoutError) else "cut",what) from None
+        if len(body)<length:
+            ai.note("read",EOFError())
+            raise Unread("cut",what)
+        return body
     def connection_action(self, name):
-        try:
-            length=int(self.headers.get("Content-Length","0"))
-            if not 0 < length <= 1000: raise ValueError("invalid length")
-            self.connection.settimeout(20)
-            result=connections.act(name,json.loads(self.rfile.read(length)))
+        try: result=connections.act(name,json.loads(self.read_body(1000,"操作の内容")))
+        except Unread as error: return self.send_json(400,{"error":str(error)})
         except (ValueError, OSError, RecursionError):
             return self.send_json(400,{"error":"操作を読み取れませんでした。画面を再読込して、もう一度試してください。"})
         self.send_json(200,result)
     def generate_page(self):
         try:
-            length=int(self.headers.get("Content-Length","0"))
-            if not 0 < length <= MAX: raise ValueError("invalid length")
-            self.connection.settimeout(20)
-            result=connections.generate(json.loads(self.rfile.read(length)),self.disconnected,self.headers.get("X-AI-Provider",connections.DEFAULT))
+            result=connections.generate(json.loads(self.read_body(MAX,"AIへ渡す内容")),self.disconnected,self.headers.get("X-AI-Provider",connections.DEFAULT))
         except ai.Cancelled: return
         except ai.AIError as error: return self.send_json(502,{"error":str(error),"code":error.code,**({"cost":error.cost} if error.cost else {})})
-        except (ValueError, OSError, RecursionError):
+        except Unread as error: return self.send_json(400,{"error":str(error),"code":error.code})
+        except OSError as error:
+            ai.note("prepare",error); failed=ai.unprepared()
+            return self.send_json(502,{"error":str(failed),"code":failed.code})
+        except (ValueError, RecursionError) as error:
+            # ここに来るのは、始める前の検証だけ。始めた後のPCの側の失敗は、ai.py が別の種類にする。
+            ai.note("request",error)
             return self.send_json(400,{"error":"AIへ渡す内容を読み取れませんでした。画面を再読込して、もう一度試してください。","code":"request"})
         self.send_json(200,result)
     def import_pptx(self):
         try:
-            length=int(self.headers.get("Content-Length","0"))
-            if not 0 < length <= MAX: raise ValueError("PPTXは24 MiB以下にしてください")
-            self.connection.settimeout(20)
-            model,warnings=parse_pptx(self.rfile.read(length))
+            model,warnings=parse_pptx(self.read_body(MAX,"PPTX"))
             self.send_data(200,json.dumps(dict(model=model,warnings=warnings),ensure_ascii=False).encode(),"application/json")
+        except Unread as error: self.send_json(400,{"error":str(error)})
         except (ValueError, OverflowError, KeyError, TypeError, E.ParseError, zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError):
             self.send_data(400,json.dumps({"error":"PPTXを読み込めませんでした。形式・容量・圧縮状態を確認してください。"},ensure_ascii=False).encode(),"application/json")
 

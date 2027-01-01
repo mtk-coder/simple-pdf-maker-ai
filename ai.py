@@ -1,5 +1,5 @@
 """Page generation: prompts, checks, and the locally installed Codex CLI. claude.py runs the same work on Claude."""
-import base64, functools, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import base64, contextlib, errno, functools, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 import setting_tools, slide_tools
@@ -417,22 +417,75 @@ def codex_command():
     return [path]
 
 
-FEATURES_TIMEOUT = 15
+FEATURES_TIMEOUT = 30
+# 起動に失敗した理由のうち、PCの資源が足りないもの。プログラムがない、壊れているなどとは分ける。
+SHORT_WINDOWS = {8, 14, 1450, 1455}
+SHORT = {errno.ENOMEM, errno.EAGAIN, errno.EMFILE, errno.ENFILE}
+
+
+def note(stage, error):
+    """失敗の段階と種類だけを、アプリを起動した画面に残す。資料の内容、場所、例外の文は書かない。"""
+    number = getattr(error, "winerror", None) or getattr(error, "errno", None)
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        print(f"[AI] stage={stage} kind={type(error).__name__}" + (f" number={number}" if isinstance(number, int) else ""), file=sys.stderr, flush=True)
+
+
+def slow(label):
+    """生成を始める前の確認に、AIのプログラムが答えないとき。"""
+    return AIError("busy", f"{label}の応答に時間がかかっています。生成はまだ始めていません。PCの負荷が下がってから、もう一度試してください。")
+
+
+def unprepared():
+    return AIError("prepare", "PCの側で、生成の準備ができませんでした。生成はまだ始めていません。PCの負荷と空き容量を確かめてから、もう一度試してください。")
+
+
+def not_started(label, error):
+    """プログラムを起動できないとき。入っていないのか、PCが混んでいるのかを分ける。"""
+    note("start", error)
+    if getattr(error, "winerror", None) in SHORT_WINDOWS or error.errno in SHORT:
+        return AIError("busy", f"PCの空きが足りず、{label}を起動できませんでした。生成はまだ始めていません。ほかのアプリを閉じるなどして、PCの負荷が下がってから、もう一度試してください。")
+    return AIError("unavailable", f"{label}を起動できませんでした。インストールを確認してください。")
+
+
+def ask(command, timeout, **options):
+    """料金や利用枠を使わない確認だけに使う。(終了コード, 出力) を返す。時間切れでは、子のプロセスも止める。
+
+    subprocess.run の時間切れは、npm版のように子が出力を持ったままだと、子が終わるまで戻らない。
+    """
+    more = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **{"stderr": subprocess.DEVNULL, **more, **options})
+    try:
+        out, _ = process.communicate(timeout=timeout)
+    except BaseException:
+        stop(process)
+        raise
+    return process.returncode, out
+
+
+def twice(check, stage):
+    """生成を始める前の確認だけを、応答がないときに1回だけやり直す。AIの生成には使わない。"""
+    try:
+        return check()
+    except subprocess.TimeoutExpired as error:
+        note(stage, error)
+    return check()
 
 
 def disabled_features(command, folder):
     """外す機能のうち、今のCodexにあるもの。知らない名前を渡すと、Codexは起動せずに止まる。
 
-    一覧を調べられないときは全部を返す。無関係なツールが見えたまま生成するより、止まるほうがよい。
+    一覧の形が違うときは全部を返す。無関係なツールが見えたまま生成するより、止まるほうがよい。
+    応答がないときと起動できないときは、古いCodexと取り違えないよう、ここで止める。
     """
-    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
-        done = subprocess.run(command + ["features", "list"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, cwd=folder, timeout=FEATURES_TIMEOUT, **options)
-    except (OSError, subprocess.TimeoutExpired):
-        return list(UNRELATED)
-    known = {line.split()[0] for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()}
-    if done.returncode or "shell_tool" not in known:
+        code, out = twice(lambda: ask(command + ["features", "list"], FEATURES_TIMEOUT, cwd=folder), "features")
+    except subprocess.TimeoutExpired as error:
+        note("features", error)
+        raise slow("Codex") from None
+    except OSError as error:
+        raise not_started("Codex CLI", error) from None
+    known = {line.split()[0] for line in out.decode("utf-8", "replace").splitlines() if line.strip()}
+    if code or "shell_tool" not in known:
         return list(UNRELATED)
     return [name for name in UNRELATED if name in known]
 
@@ -446,7 +499,7 @@ def arguments(folder, image, disabled=UNRELATED, tools=None, server=slide_tools.
     else:
         # 利用者の設定ファイルを変えずに、このページ専用のツールだけを渡す。資料の内容は引数に入れない。
         slide = {"command": sys.executable, "args": ["-I", str(Path(server).resolve()), str(folder)],
-                  "required": True, "enabled_tools": tools, "default_tools_approval_mode": "approve", "tool_timeout_sec": 10}
+                  "required": True, "enabled_tools": tools, "default_tools_approval_mode": "approve", "startup_timeout_sec": 30, "tool_timeout_sec": 10}
         for key, value in slide.items():
             args += ["-c", f"mcp_servers.slide.{key}={json.dumps(value)}"]
         args += ["-c", 'approval_policy="never"']
@@ -459,8 +512,12 @@ def stop(process):
     if process.poll() is not None:
         return
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError as error:  # 止める道具も起動できないほど混んでいても、できた結果は捨てない。
+            note("stop", error)
+            process.kill()
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -475,6 +532,8 @@ def stop(process):
 def explain(output):
     """Codexの出力は画面に出さず、種類だけを見分ける。"""
     text = output.lower()
+    if "required mcp servers failed" in text and "timed out" in text:
+        return AIError("busy", "紙面を組み立てるツールの起動に時間がかかっています。PCの負荷が下がってから、もう一度試してください。")
     if "required mcp servers failed" in text:
         return AIError("unavailable", "紙面を組み立てるツールを起動できませんでした。アプリを起動し直すか、入れ直してください。")
     if any(word in text for word in ("unexpected argument", "unknown feature", "unknown configuration field")):
@@ -508,12 +567,22 @@ def parse_result(text, allow_empty=False, request=None, drawn=False):
     return {**out, "edits": good, "rejected": bad[:20], "unable": [t[:200] for t in unable if isinstance(t, str)][:10] if isinstance(unable, list) else []}
 
 
+def read_parts(folder):
+    """ツールの側が書いた結果。ファイルがふさがっているときだけ、少し待って読み直す（AIは呼び直さない）。"""
+    for left in range(9, -1, -1):
+        try:
+            return json.loads((folder / "parts.json").read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            return {}
+        except OSError:
+            if not left:
+                raise
+            time.sleep(.2)
+
+
 def parse_parts(folder):
     """ツールで置いた部品。終了の合図がないものは、途中の部品があっても使わない。"""
-    try:
-        result = json.loads((folder / "parts.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        result = {}
+    result = read_parts(folder)
     if not result.get("finished"):
         raise AIError("invalid", "AIが紙面を完成できませんでした。指示や入力を見直して、もう一度試してください。")
     return {k: result[k] for k in ("blocks", "missing", "conflicts", "unverified", "unused", "removed")}
@@ -551,6 +620,48 @@ class CodexRun:
         return result.read_text(encoding="utf-8", errors="replace") if result.exists() else ""
 
 
+def clear(folder, tries=120):
+    """一時フォルダーを消す。使い終わっていないプロセスがあれば、裏で待ってから消す。結果の受け渡しは待たせない。"""
+    shutil.rmtree(folder, ignore_errors=True)
+    # Path.exists は、削除の途中のフォルダーで例外になることがあるので使わない。
+    if not os.path.exists(folder):
+        return
+
+    def later():
+        for _ in range(tries):
+            time.sleep(.5)
+            shutil.rmtree(folder, ignore_errors=True)
+            if not os.path.exists(folder):
+                return
+        note("cleanup", TimeoutError())
+    with contextlib.suppress(RuntimeError):  # アプリを終える途中
+        threading.Thread(target=later, daemon=True).start()
+
+
+@contextlib.contextmanager
+def workspace(engine):
+    """1回の生成に使う一時フォルダー。PCの側の失敗を、始める前か後かで分けて知らせる。
+
+    tempfile.TemporaryDirectory は使わない。Windowsでは、終わりかけのプロセスが中にいると、
+    ignore_cleanup_errors を付けても RecursionError になり、できた結果まで失う。
+    """
+    folder, engine.launched = None, False
+    try:
+        folder = Path(tempfile.mkdtemp(prefix="pdf-maker-"))
+        yield folder
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
+        note("receive" if engine.launched else "prepare", error)
+        if not engine.launched:
+            raise unprepared() from None
+        failed = AIError("receive", "AIの処理を始めた後に、PCの側で結果を受け取れませんでした。利用枠や料金は、使われていることがあります。PCの負荷と空き容量を確かめてから、もう一度試してください。")
+        with contextlib.suppress(OSError):
+            failed.cost = engine.cost(folder)
+        raise failed from None
+    finally:
+        if folder:
+            clear(folder)
+
+
 def generate(request, cancelled=lambda: False, timeout=None, engine=None):
     engine = engine or CodexRun()
     if isinstance(request, dict) and request.get("mode") == "settings":
@@ -579,8 +690,7 @@ def generate(request, cancelled=lambda: False, timeout=None, engine=None):
         schema = {**schema, "required": [*schema["required"], "removed"], "properties": {**schema["properties"], "removed": {"type": "array", "items": {"type": "integer"}}}}
     image = decode_snapshot(request.get("snapshot"))
     limit = TIMEOUT if timeout is None else timeout
-    with tempfile.TemporaryDirectory(prefix="pdf-maker-", ignore_cleanup_errors=True) as name:
-        folder = Path(name)
+    with workspace(engine) as folder:
         if context:
             (folder / "context.json").write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8", errors="replace")
         command, entry, env = engine.start(folder, prompt, image, names, schema)
@@ -598,10 +708,7 @@ def generate(request, cancelled=lambda: False, timeout=None, engine=None):
 
 def parse_steps(folder):
     """設定の変更案。終了の合図がないものは使わない。"""
-    try:
-        result = json.loads((folder / "parts.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        result = {}
+    result = read_parts(folder)
     if not result.get("finished"):
         raise AIError("invalid", "AIが設定の指示を読み分けられませんでした。指示を短く分けて、もう一度試してください。")
     return {"steps": [{k: v for k, v in s.items() if k != "id"} for s in result["steps"]], "unable": result["unable"], "layout": result["layout"]}
@@ -616,8 +723,7 @@ def change_settings(request, cancelled, timeout, engine):
     except (KeyError, TypeError, AttributeError):
         raise ValueError("invalid request") from None
     engine.server = setting_tools.__file__
-    with tempfile.TemporaryDirectory(prefix="pdf-maker-", ignore_cleanup_errors=True) as name:
-        folder = Path(name)
+    with workspace(engine) as folder:
         (folder / "context.json").write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8", errors="replace")
         command, entry, env = engine.start(folder, prompt, None, names, None)
         try:
@@ -637,10 +743,13 @@ def execute(engine, command, entry, env, folder, cancelled, limit, tools):
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     done = lambda: tools and (folder / slide_tools.DONE).exists()
     with open(entry, "rb") as source, open(folder / "log.txt", "wb") as log:
+        if cancelled():  # 始める前の確認を待つ間に中止された。利用枠を使わずに終わる。
+            raise Cancelled()
         try:
             process = subprocess.Popen(command, stdin=source, stdout=log, stderr=log, cwd=folder, env=env, **options)
-        except OSError:
-            raise AIError("unavailable", f"{engine.label}を起動できませんでした。インストールを確認してください。") from None
+        except OSError as error:
+            raise not_started(engine.label, error) from None
+        engine.launched = True
         try:
             deadline, waited = time.monotonic() + limit, None
             while process.poll() is None:
