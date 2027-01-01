@@ -282,6 +282,30 @@ article {
     object-fit: fill
 }
 
+/* 表とグラフの部品 */
+.part {
+    pointer-events: none
+}
+
+.part svg {
+    overflow: visible
+}
+
+.part table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    line-height: var(--line, 1.18)
+}
+
+.part tr {
+    break-inside: avoid
+}
+
+.part th,
+.part td {
+    vertical-align: top
+}
+
 .textbody {
     padding: 3px 5px;
     line-height: var(--line, 1.18)

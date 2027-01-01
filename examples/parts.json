@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "title": "店舗の売上報告（架空）",
+  "width": 794,
+  "height": 1123,
+  "design": {"template": "business", "font": "gothic", "line": "normal", "sizes": {"h1": 28, "h2": 24, "h3": 20, "h4": 16, "h5": 13}},
+  "pages": [
+    {
+      "title": "月別の売上",
+      "background": "#ffffff",
+      "tone": "bg",
+      "blocks": [
+        {"type": "text", "x": 59, "y": 64, "w": 676, "h": 50, "text": "5月の売上が最多の1,500万円", "level": "h1", "bold": true, "colorTone": "text"},
+        {"type": "part", "part": "chart", "x": 64, "y": 140, "w": 666, "h": 420, "data": {
+          "kind": "bar", "title": "月別の売上", "unit": "万円", "source": "架空の店の記録", "categories": ["4月", "5月", "6月"],
+          "series": [{"name": "売上", "values": [1200, 1500, 900]}], "emphasis": [1]}},
+        {"type": "part", "part": "chart", "x": 64, "y": 610, "w": 666, "h": 400, "data": {
+          "kind": "bar", "direction": "horizontal", "title": "店舗ごとの来客数", "unit": "人", "categories": ["駅前店", "中央公園店", "港町ショッピングセンター店"],
+          "series": [{"name": "平日", "values": [3200, 2100, 1850]}, {"name": "休日", "values": [2800, 3900, 4300]}]}},
+        {"type": "text", "x": 59, "y": 1030, "w": 676, "h": 28, "text": "数値はすべて架空です。", "level": "h5", "colorTone": "muted"}
+      ]
+    },
+    {
+      "title": "費用の内訳",
+      "background": "#ffffff",
+      "tone": "bg",
+      "blocks": [
+        {"type": "text", "x": 59, "y": 64, "w": 676, "h": 50, "text": "改装費用の内訳と、工事案の比較", "level": "h1", "bold": true, "colorTone": "text"},
+        {"type": "part", "part": "table", "x": 64, "y": 140, "w": 666, "h": 260, "data": {
+          "columns": [{"label": "項目"}, {"label": "内容"}, {"label": "費用（万円）", "total": true}],
+          "rows": [["内装", "床と壁の張り替え。営業を続けながら、夜間に進める", "320"], ["照明", "LEDへの交換", "85.5"], ["看板", "入口の看板を新しくする", "1,040"]]}},
+        {"type": "part", "part": "table", "x": 64, "y": 440, "w": 666, "h": 220, "data": {
+          "columns": [{"label": "比べる点"}, {"label": "A案"}, {"label": "B案"}, {"label": "C案"}],
+          "rows": [["工期", "2週間", "4週間", "6週間"], ["休業", "なし", "3日", "2週間"], ["仕上がり", "一部だけ新しくなる", "客席がすべて新しくなる", "厨房も含めて新しくなる"]],
+          "emphasis": [2]}},
+        {"type": "text", "x": 59, "y": 1030, "w": 676, "h": 28, "text": "数値と案はすべて架空です。", "level": "h5", "colorTone": "muted"}
+      ]
+    }
+  ]
+}

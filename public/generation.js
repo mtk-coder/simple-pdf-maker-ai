@@ -4,7 +4,9 @@
   const node=typeof module!=="undefined";
   const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
-  const assets=p=>p.blocks.filter(b=>!b.note&&['image','ink'].includes(b.type));
+  // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
+  const assets=p=>p.blocks.filter(b=>!b.note&&['image','ink','part'].includes(b.type));
+  const partLabel=node?require('./parts.js').labels:root.PdfParts.labels;
   const hasWork=p=>finished(p).length>0||pending(p).length>0;
   const box=b=>({x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w),h:Math.round(b.h)});
 
@@ -65,7 +67,7 @@
       blocks:finished(p).map(b=>{
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='image'?'画像':'手描き'};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き'};
       })};
   }
 
@@ -119,7 +121,7 @@
 
   // 内容の左右の端を、共通の余白にそろえる。端まで伸ばした帯や画像と、意図して片側に寄せた配置は動かさない。
   function align(blocks,width){
-    const m=D.margin(width),bleeds=b=>b.type!=='text'&&(b.x<=4||b.x+b.w>=width-4);
+    const m=D.margin(width),bleeds=b=>!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
     const pad=b=>b.type==='text'&&!b.fillTone?5:0; // 面のない文字は、枠の内側の余白の分だけ外に出す
     const left=b=>b.x+pad(b),right=b=>b.x+b.w-pad(b),body=blocks.filter(b=>!bleeds(b));
     if(!body.length)return blocks;
@@ -129,7 +131,7 @@
     const k=(toR-toL)/(r-l),at=x=>x-l<=8?toL:r-x<=8?toR:toL+(x-l)*k;
     return blocks.map(b=>{
       if(bleeds(b))return b;
-      const asset=b.type!=='text'&&b.type!=='shape',small=b.type==='shape'&&b.w<(r-l)*.3&&k>1;
+      const asset=['image','ink'].includes(b.type),small=b.type==='shape'&&b.w<(r-l)*.3&&k>1;
       if(asset||small){
         const s=Math.min(1,k),w=Math.round(b.w*s),h=asset?Math.round(b.h*s):b.h;
         const x=left(b)-l<=8?toL:r-right(b)<=8?toR-w:toL+(b.x+b.w/2-l)*k-w/2;
@@ -151,10 +153,10 @@
     return {candidate:{title:p.title,...look,blocks:M.copy(merge(fitted)),mode},dropped};
   }
 
-  // 枠からあふれる文字の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。
+  // 枠からあふれる文字や表の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。
   function reflow(blocks,needed,pageHeight){
     const out=blocks.map(b=>({...b}));
-    const order=out.filter(b=>b.type==='text').sort((a,b)=>a.y-b.y),done=new Set();
+    const order=out.filter(b=>['text','part'].includes(b.type)).sort((a,b)=>a.y-b.y),done=new Set();
     for(const first of order){
       if(done.has(first))continue;
       const row=order.filter(b=>!done.has(b)&&Math.abs(b.y-first.y)<=4);

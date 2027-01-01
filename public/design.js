@@ -13,6 +13,10 @@
     pop:{label:'ポップ',guide:'催しや告知向け。はっきりした色の面を大きく使い、短い言葉で目を引く。角丸の図形を使う。',
       colors:{bg:'#fffdf7',surface:'#ffe9d6',accent:'#b3261e',onAccent:'#ffffff',text:'#2b2230',muted:'#62525e'}},
   };
+  // グラフの系列の色。この順に使う。隣り合う色を色覚の違いでも見分けられ、全テンプレートの背景と面に対して3以上の差がある。
+  const series=['#1f5f99','#c2571a','#1a8a72','#a87900','#6f4bb0','#c23f6e'];
+  // 強調しない棒の色。muted を背景色に混ぜて淡くする。透かすと、後ろの目盛り線が見えてしまう。
+  const restColor=colors=>'#'+[1,3,5].map(i=>Math.round(parseInt(colors.muted.slice(i,i+2),16)*.62+parseInt(colors.bg.slice(i,i+2),16)*.38).toString(16).padStart(2,'0')).join('');
   const fonts={
     original:{label:'指定なし（元の見た目）',family:'system-ui, sans-serif'},
     gothic:{label:'ゴシック',family:'"Yu Gothic", "YuGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
@@ -63,6 +67,8 @@
   const margin=width=>Math.round(width*.08);
   // 固定したページは、固定した時点の設定を使い続ける。
   const of=(doc,p)=>p.locked&&p.design?p.design:doc.design;
+  // 部品の配色。デザインの指定がない資料では、ビジネスの配色を使う。
+  const colorsOf=design=>templates[design.template].colors??templates.business.colors;
   const family=design=>fonts[design.font].family;
   const lineHeight=design=>lines[design.line].value;
 
@@ -90,7 +96,7 @@
   // ブロックに付く、指示と共通デザインの項目を検証して写す。
   // 以前の役割は、保存時の大きさに直して外す。design は、そのページに効く検証前の設定。
   function extras(source,b,design){
-    if(source.note===true&&b.type!=='image'){b.note=true;if(source.done===true)b.done=true;return}
+    if(source.note===true&&!['image','part'].includes(b.type)){b.note=true;if(source.done===true)b.done=true;return}
     if(b.type==='text'&&has(levels,source.level)){b.level=source.level;b.font=normalizeSizes(design?.sizes)[b.level]}
     else if(b.type==='text'&&isLegacy(design)&&has(legacyRoles,source.role))b.font=Math.round(legacySizes[has(legacySizes,design?.size)?design.size:'M']*legacyRoles[source.role].scale);
     if(b.type==='text'&&tones.includes(source.colorTone))b.colorTone=source.colorTone;
@@ -98,6 +104,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,family,lineHeight,apply,lock,unlock,detach,extras};
+  const exports={templates,series,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,family,lineHeight,apply,lock,unlock,detach,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

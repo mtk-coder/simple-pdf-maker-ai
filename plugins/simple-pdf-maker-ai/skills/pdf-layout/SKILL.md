@@ -13,6 +13,9 @@ description: PDF構成、編集可能なプレビュー、画像・文字ブロ�
 - 図形は `{"type":"shape","shape":"round","x":40,"y":60,"w":700,"h":110,"fill":"#dcecfb"}`。形は `rect`、`round`、`ellipse`。
 - 画像は `type:"image"` と `src:"data:image/png;base64,..."`。PNG、JPEG、GIF、WebPのみ。URLやパスではなくdata URL。1画像4 MiB以下。外部画像を無断取得しない。
 - 手描きは `type:"ink"` と、ブロック内の0〜1に正規化した `points:[[x,y],...]`、`color`、`stroke`（px）。既存ページを修正するときは手描きを保持する。
+- 表は `{"type":"part","part":"table","x":64,"y":200,"w":666,"h":260,"data":{"columns":[{"label":"項目"},{"label":"費用","total":true}],"rows":[["内装","1,200"],["照明","85.5"]]}}`。セルは文字列で、各行の数を列と同じにする。`total` の列は数値だけにし、合計はアプリが足すので書かない。最大12列60行。
+- 棒グラフは `"part":"chart"` と `"data":{"kind":"bar","direction":"vertical","title":"月別の売上","unit":"万円","categories":["4月","5月"],"series":[{"name":"売上","values":[1200,1500]}]}`。`direction` は vertical / horizontal。値がない箇所は `null`。最大24項目6系列。棒の長さはアプリが計算する。数値は資料にあるものだけを使い、作らない。
+- 表とグラフには、任意で `title`、`source`（出典）、`emphasis`（強調する列か項目の番号。0から数える）を付けられる。グラフは `"showValues":false` で数値を隠せる。1ページに合わせて12個まで。例は `examples/parts.json`。
 - 共通デザインは、ルートの `design:{"template":"business","font":"gothic","line":"normal"}`。`template` は business / simple / natural / pop、`font` は gothic / meiryo / mincho / ud、`line` は narrow / normal / wide / xwide。h1〜h5 の大きさを変えるときだけ `"sizes":{"h1":…,"h2":…,"h3":…,"h4":…,"h5":…}` を足す（8〜180の整数で、大きい順。5つとも書く）。`design` を省略すると、ブロックに書いた値のまま表示する。
 - `design` を使うときは、テキストに `level`（h1 表題 / h2 見出し / h3 本文 / h4 補足・表 / h5 注記）と `colorTone`（text / muted / accent / onAccent）、図形とテキストの面に `fillTone`（bg / surface / accent）、ページに `"tone":"bg"` を付ける。文字サイズと色はアプリが決める。
 - `note:true` の付いたテキスト・図形・手描きは、アプリ内のAIへの指示で、PDFには出ない。完成物には付けない。既存の指示は消さずに残す。
