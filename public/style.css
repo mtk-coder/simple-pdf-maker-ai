@@ -341,7 +341,7 @@ article {
 
 #work {
     overflow: auto;
-    height: calc(100vh - 160px);
+    height: calc(100vh - 209px);
     min-height: 350px;
     padding: 20px;
     background: radial-gradient(#d1dce6 1px, transparent 1px) 0 0/17px 17px
@@ -761,13 +761,15 @@ main[inert] {
     animation: spin 1s linear infinite
 }
 
-#typeName {
-    margin: 4px 0 8px;
-    font-weight: 700
+#typeBox {
+    min-height: 49px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #d8e0e7;
+    background: #fff
 }
 
-#fillType {
-    margin-top: 6px
+#typeBox .hint {
+    margin: 0
 }
 
 #outline li button:first-child:has(.page-type) {
@@ -838,15 +840,43 @@ dialog textarea {
 }
 
 #typePicker {
-    width: min(960px, 94vw)
+    width: min(960px, 94vw);
+    height: min(680px, 94vh);
+    max-height: 94vh
+}
+
+#typePicker[open] {
+    display: flex;
+    flex-direction: column
+}
+
+#typePicker > * {
+    flex: none
+}
+
+.picker-lead {
+    margin-bottom: 10px
+}
+
+.picker-lead .hint {
+    margin: 0
+}
+
+.picker-auto[aria-current=true] {
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px #175f86
 }
 
 .picker-body {
     display: grid;
     grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     gap: 14px;
-    height: min(460px, 60vh);
     margin-top: 12px
+}
+
+#typePicker > .picker-body {
+    flex: 1 0 160px;
+    height: 0
 }
 
 .picker-groups {
@@ -865,6 +895,8 @@ dialog textarea {
 .picker-types {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+    /* 行の高さは中身で決める。auto のままだと、並びきらないときに行が縮み、見本図と説明がカードからはみ出す */
+    grid-auto-rows: max-content;
     gap: 10px;
     align-content: start;
     overflow: auto;
@@ -881,8 +913,13 @@ dialog textarea {
     white-space: normal
 }
 
+.picker-type > * {
+    flex: none
+}
+
 .picker-type svg {
     width: 100%;
+    aspect-ratio: 80 / 44;
     border: 1px solid #d8e0e7;
     border-radius: 4px;
     background: #fff
@@ -934,6 +971,13 @@ dialog textarea {
     width: min(860px, 94vw);
     max-height: 90vh;
     padding-top: 0
+}
+
+.form-lead {
+    margin: 4px 0 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: #e8f2f8
 }
 
 #typeForm .dialog-head {
@@ -1132,6 +1176,27 @@ dialog textarea {
 
 .panel .color-row input {
     margin-left: auto
+}
+
+.panel .colors {
+    margin: 10px 0 0
+}
+
+.panel .colors .color-row {
+    margin: 6px 0
+}
+
+.colors .clear-row {
+    font-size: 12px
+}
+
+.color-trouble {
+    margin: 8px 0 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: #fff3d8;
+    color: #654811;
+    font-size: 12px
 }
 
 .color-row button {

@@ -20,7 +20,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   assert.deepEqual([await tab.locator('#printer .block').count(),await tab.locator('#printer img').count()],[1,1]);
 
   // ページ単位の生成は、そのページだけを変える。
-  await tab.click('#addPage');await note('二枚目の指示');
+  await tab.click('#addPage');await tab.click('.picker-auto');await note('二枚目の指示');
   const before=await saved();
   await openPage(1);await tab.click('#generate');await notice('1ページ目の修正案ができました');
   assert.deepEqual((({candidate,...p})=>p)((await saved()).pages[0]),before.pages[0]);
@@ -62,7 +62,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   await tab.click('#undo');await tab.click('#undo');
 
   // 全ページ修正: 空のページは飛ばし、失敗したページだけ元のまま残す。1回で元に戻せる。
-  await tab.click('#addPage');await tab.click('#addPage');await note('失敗させる');
+  await tab.click('#addPage');await tab.click('.picker-auto');await tab.click('#addPage');await tab.click('.picker-auto');await note('失敗させる');
   const many=await saved();requests.length=0;
   await tab.click('#generateAll');await notice('2ページの修正案ができました');await notice('4ページ目は修正できませんでした');
   await tab.click('#adoptAll');await notice('2ページの修正案を採用しました');
@@ -94,7 +94,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   assert.equal(new Set(now.pages.flatMap(p=>p.blocks.filter(b=>b.level==='h3').map(b=>b.font))).size,1);
   const download=tab.waitForEvent('download');await tab.click('#save');const file=path.join(temp,'saved.json');await (await download).saveAs(file);
   const json=JSON.parse(await fs.readFile(file,'utf8'));assert.ok(json.pages.every(p=>!('before' in p)));
-  tab.once('dialog',d=>d.accept());await tab.click('#new');
+  tab.once('dialog',d=>d.accept());await tab.click('#new');await tab.click('.picker-auto');
   await tab.setInputFiles('#open',file);await notice('JSONを読み込みました');await tab.reload();
   assert.deepEqual((await saved()).design,now.design);assert.equal(await tab.inputValue('#size-h1'),'46');
 

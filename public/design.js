@@ -87,13 +87,69 @@
     const style=of(doc,p).theme?.headingStyle;
     return style&&style!=='none'&&b.type==='text'&&!b.note&&['h1','h2'].includes(b.level)&&['text','muted','accent','highlight'].includes(b.colorTone)&&!b.fillTone&&b.fill==='transparent'&&!isCover(doc,doc.pages.indexOf(p))?style:null;
   }
+  // ---- ブロックごとの色 ----
+  // 選べる色の一覧。右パネルの欄、検証、「テーマの色に戻す」は、ここから作る。項目を増やすときは、ここに足す。
+  // key は値を置く項目、tone は結び付く配色の名前を置く項目、clear は透明を選べるもの。キーは保存データに残るので、公開後に変えたり消したりしない。
+  const blockColors={
+    text:[{key:'color',tone:'colorTone',label:'文字色'},{key:'fill',tone:'fillTone',label:'背景色',clear:true}],
+    shape:[{key:'fill',tone:'fillTone',label:'塗り',clear:true}],
+  };
+  // 部品の色は、選んだものだけを colors に残す。from は、選んでいないときに使う配色の名前。
+  const partColors=[{key:'text',label:'文字色',from:'text'},{key:'fill',label:'背景色',from:'bg',clear:true},{key:'surface',label:'面の色',from:'surface',clear:true,except:['chart']},{key:'accent',label:'主な色',from:'accent'}];
+  // 枠線の色は、枠線を付けたときだけ選べる。値は、ほかの枠線の設定と一緒に look に置く（look.js）。
+  const borderColor={key:'border',label:'枠線の色',look:'borderColor'};
+  const colorFields=b=>b.note?[]:[...(b.type==='part'?partColors.filter(f=>!f.except?.includes(b.part)):blockColors[b.type]??[]),...(b.look?.border?[borderColor]:[])];
+  const colorsFor=(design,b)=>T.withOwn(colorsOf(design),b.colors);
+  const hasOwnColors=b=>Boolean(b.own||b.colors);
+  // 色を1つ選ぶ。文字と図形は、戻せるように、それまでの配色の名前（なければ元の色）を own に残す。
+  function setColor(b,key,value){
+    if(key===borderColor.key){L.set(b,borderColor.look,value,fonts);return}
+    if(b.type==='part'){
+      const colors={...b.colors,[key]:value};if(key==='fill'&&value==='transparent')delete colors.fill; // 部品の背景は、もともと透明
+      if(Object.keys(colors).length)b.colors=colors;else delete b.colors;
+      return;
+    }
+    const f=colorFields(b).find(f=>f.key===key);
+    if(f){if(b.own?.[key]===undefined)b.own={...b.own,[key]:b[f.tone]??b[key]};delete b[f.tone]}
+    b[key]=value;
+  }
+  function resetColors(b,design){
+    for(const f of blockColors[b.type]??[]){
+      const was=b.own?.[f.key];if(was===undefined)continue;
+      if(tones.includes(was)){b[f.tone]=was;b[f.key]=toneColor(colorsOf(design),f.key,was)}else b[f.key]=was;
+    }
+    delete b.own;delete b.colors;L.set(b,borderColor.look,undefined,fonts);
+  }
+  // テーマに従っていない、取り込んだ色や以前に直した色か。
+  const isLoose=b=>!b.note&&!b.own&&(b.type==='text'?!b.colorTone:b.type==='shape'&&!b.fillTone);
+  function followTheme(b,blocks){
+    L.set(b,borderColor.look,undefined,fonts);
+    if(b.fill!=='transparent')b.fillTone??='surface';
+    if(b.type==='text')b.colorTone={accent:'onAccent',highlight:'onHighlight'}[b.fillTone??under(blocks,b)?.fillTone]??'text';
+  }
+  // 面として塗られている色。なければ null。
+  const faceOf=b=>{const c=b.note?null:b.type==='part'?b.colors?.fill:['text','shape'].includes(b.type)?b.fill:null;return T.isHex(c)?c:null};
+  const under=(blocks,b)=>{const cx=b.x+b.w/2,cy=b.y+b.h/2;return blocks.slice(0,blocks.indexOf(b)).filter(q=>!q.note&&(q.type==='image'||faceOf(q))&&q.x<=cx&&q.x+q.w>=cx&&q.y<=cy&&q.y+q.h>=cy).at(-1)};
+  // 文字と、その下の色の差が小さいか。画像の上は、色を決められないので数えない。
+  function hardToRead(doc,p,blocks,b){
+    if(!['text','part'].includes(b.type)||b.note)return false;
+    const below=under(blocks,b),ground=faceOf(b)??(below?faceOf(below):p.background),least=b.type==='text'&&(b.font>=24||b.bold&&b.font>=19)?3:4.5,poor=(color,on)=>T.isHex(on)&&T.contrast(color,on)<least;
+    if(b.type==='text')return headingOf(doc,p,b)!=='band'&&poor(b.color,ground);
+    const c=colorsFor(of(doc,p),b);return poor(c.text,ground)||Boolean(b.colors?.text||b.colors?.surface)&&b.part!=='chart'&&poor(c.text,c.surface);
+  }
+  // 選んだブロックの色で読みにくくなっている所。なければ空の文字列。
+  function colorTrouble(doc,p,blocks,b){
+    if(hardToRead(doc,p,blocks,b))return '文字と背景の色の差が小さく、読みにくくなっています。';
+    return faceOf(b)&&blocks.some(q=>q!==b&&under(blocks,q)===b&&!faceOf(q)&&hardToRead(doc,p,blocks,q))?'この上に載っている文字が、色の差が小さく、読みにくくなっています。':'';
+  }
+
   const shadow='0 2px 8px rgba(0, 0, 0, .2)';
   // 図形の角と影。共通デザインの色を使う面だけに効く。紙面の端に付く帯や背景は、角ばったまま影を付けない。
   function shapeLook(doc,p,b){
     const t=of(doc,p).theme,out={};
-    if(!b.fillTone||b.note||!(t?.corner||t?.shadow)||b.x<=4||b.y<=4||b.x+b.w>=doc.width-4||b.y+b.h>=doc.height-4)return out;
+    if(!(b.fillTone||tones.includes(b.own?.fill))||b.note||!(t?.corner||t?.shadow)||b.x<=4||b.y<=4||b.x+b.w>=doc.width-4||b.y+b.h>=doc.height-4)return out;
     if(t.corner&&b.shape!=='ellipse')out.borderRadius=t.corner==='round'?Math.min(15,b.w/2,b.h/2)+'px':'0';
-    if(t.shadow&&Math.min(b.w,b.h)>=12)out.boxShadow=shadow;
+    if(t.shadow&&b.fill!=='transparent'&&Math.min(b.w,b.h)>=12)out.boxShadow=shadow;
     return out;
   }
   // ブロックごとの設定を、テーマの見た目に重ねる。設定のない項目は、テーマのまま。
@@ -106,6 +162,7 @@
   const colorsOf=design=>palette(design)??templates.business.colors;
   // 文字に使う色。メインとアクセントは、背景の上で読める濃さに直したものを使う。
   const textColor=(colors,tone)=>colors[tone+'Text']??colors[tone];
+  const toneColor=(colors,key,tone)=>key==='color'?textColor(colors,tone)??textColor(colors,tone==='onHighlight'?'onAccent':'accent'):colors[tone]??colors.accent;
   const family=design=>fonts[design.font].family;
   const lineHeight=design=>lines[design.line].value;
 
@@ -117,8 +174,8 @@
       for(const b of side.blocks){
         if(b.note)continue;
         if(b.level)b.font=design.sizes[b.level];
-        if(colors&&b.colorTone)b.color=textColor(colors,b.colorTone)??textColor(colors,b.colorTone==='onHighlight'?'onAccent':'accent');
-        if(colors&&b.fillTone)b.fill=colors[b.fillTone]??colors.accent;
+        if(colors&&b.colorTone)b.color=toneColor(colors,'color',b.colorTone);
+        if(colors&&b.fillTone)b.fill=toneColor(colors,'fill',b.fillTone);
       }
     }
     return doc;
@@ -144,23 +201,23 @@
     const items=frame(doc,p)?.items??[];
     return blocks.filter(block=>{const b=A.bounds(block);return !block.note&&items.some(i=>b.x<i.x+i.w&&b.x+b.w>i.x&&b.y<i.y+i.h&&b.y+b.h>i.y&&!(block.type==='shape'&&b.x<=i.x&&b.y<=i.y&&b.x+b.w>=i.x+i.w&&b.y+b.h>=i.y+i.h))});
   }
-  // 個別に直した項目は、共通設定との結び付きを外す。
-  function detach(b,key){
-    const link={font:'level',color:'colorTone',fill:'fillTone'}[key];
-    if(link)delete b[link];
-  }
   // ブロックに付く、指示と共通デザインの項目を検証して写す。
   // 以前の役割は、保存時の大きさに直して外す。design は、そのページに効く検証前の設定。
   function extras(source,b,design){
     if(source.note===true&&!['image','part'].includes(b.type)){b.note=true;if(source.done===true)b.done=true;return}
     if(b.type==='text'&&has(levels,source.level)){b.level=source.level;b.font=normalizeSizes(design?.sizes)[b.level]}
     else if(b.type==='text'&&isLegacy(design)&&has(legacyRoles,source.role))b.font=Math.round(legacySizes[has(legacySizes,design?.size)?design.size:'M']*legacyRoles[source.role].scale);
-    if(b.type==='text'&&tones.includes(source.colorTone))b.colorTone=source.colorTone;
-    if(['text','shape'].includes(b.type)&&tones.includes(source.fillTone))b.fillTone=source.fillTone;
+    // 透明な図形は、色を選んだ印（own）があるときだけ認める。印のない以前の資料の見た目を変えないため。
+    for(const f of blockColors[b.type]??[]){
+      const was=source.own?.[f.key];
+      if(tones.includes(was)||T.isHex(was)||f.clear&&was==='transparent'){b.own={...b.own,[f.key]:was};if(f.clear&&source[f.key]==='transparent')b[f.key]='transparent'}
+      else if(tones.includes(source[f.tone]))b[f.tone]=source[f.tone];
+    }
+    if(b.type==='part')for(const f of colorFields(b)){const v=source.colors?.[f.key];if(T.isHex(v)||f.clear&&f.key!=='fill'&&v==='transparent')b.colors={...b.colors,[f.key]:v}}
     L.read(source,b,fonts);
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
+  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

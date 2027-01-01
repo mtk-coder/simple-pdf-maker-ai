@@ -24,6 +24,10 @@
 | 種類の定義、ツール、数値の確認、MCPサーバー | `py -3 -m unittest discover -s tests -p test_slide_tools.py`（上の `discover` にも含まれる。Codexは模擬） | 実装済み |
 | 種類と入力の保存、検証、検索、貼り付けの読み取り | `node --test tests/types.test.cjs` | 実装済み |
 | 種類の選択、フォーム、生成、比較、PDF出力 | `node tests/types-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
+| 選択画面とフォームの重なりとはみ出し（幅4つ、高さ3つ、倍率3つの36通りで、全グループと全種類を座標で確かめる） | `node tests/dialogs-browser.cjs`。`SHOTS` も使える | 実装済み |
+| ページを作るときの種類の選択（やめる、元に戻す、初めて開いたとき、聞かない場面） | `node tests/page-start-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
+| ブロックごとの色の保存、テーマとの関係、読みにくさの判定、生成の後の引き継ぎ | `node --test tests/colors.test.cjs` | 実装済み |
+| 右パネルの「色」の画面操作、比較、固定、PDF出力 | `node tests/colors-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | 種類を選ばないページの生成の方法（新しいページ、以前のページ）の保存と依頼 | `node --test tests/untyped.test.cjs` | 実装済み |
 | 同じく、追加、複製、JSONの往復、混在した資料の全ページ修正、失敗、PPTXの画面操作 | `node tests/untyped-browser.cjs`（Codexは模擬） | 実装済み |
 | テーマ設定の検証、色、ヘッダー・フッター、AIへ渡す形 | `node --test tests/theme.test.cjs` | 実装済み |

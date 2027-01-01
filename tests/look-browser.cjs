@@ -44,6 +44,9 @@ const scenes={
   await tab.locator('#inspector [data-setting=shadow-preset]').selectOption('35');await openAll();await tab.locator('#inspector [data-setting=shadowX]').fill('6');await tab.keyboard.press('Tab');
   assert.deepEqual((await now(0)).look,{align:'center',shadow:35,shadowX:6});
   await tab.locator('#inspector .geom input').nth(4).fill('-20');await tab.keyboard.press('Tab');assert.equal((await now(0)).angle,-20);
+  // 枠線の色は、枠線を付けると「色」の欄に出る。「テーマの色に戻す」で外れ、枠線は残る。
+  await at(1);await openAll();assert.equal(await tab.locator('[data-color=border]').count(),0);await tab.locator('#inspector [data-setting=border]').fill('3');await tab.keyboard.press('Tab');
+  await tab.locator('[data-color=border]').fill('#aa3366');await tab.locator('[data-color=border]').blur();assert.deepEqual((await now(1)).look,{border:3,borderColor:'#aa3366'});await tab.click('#themeColors');assert.deepEqual((await now(1)).look,{border:3});
   const styled=await saved();await tab.reload();assert.deepEqual(await saved(),styled);
   const [download]=await Promise.all([tab.waitForEvent('download'),tab.click('#save')]),json=JSON.parse(await fs.readFile(await download.path(),'utf8'));
   await load(json);const clean=d=>JSON.parse(JSON.stringify(d,(k,v)=>k==='id'?undefined:v));assert.deepEqual(clean(await saved()),clean(styled));

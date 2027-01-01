@@ -53,7 +53,8 @@
     if(quick.children.length)box.append(quick);
     const shown=new Set(['align','fit','corner','angle']);
     for(const [group,title] of Object.entries(GROUPS)){
-      const list=L.settings.filter(f=>f.group===group&&!shown.has(f.key)&&can(f.key)&&(f.key!=='pad'||group==='text'));
+      // 1つだけ選んだときの枠線の色は、ほかの色と一緒に「色」の欄に出す。
+      const list=L.settings.filter(f=>f.group===group&&!shown.has(f.key)&&can(f.key)&&(f.key!=='borderColor'||blocks.length>1));
       // 細かい項目は、本体を設定したときだけ出す。
       const rows=list.filter(f=>!f.needs||f.needs==='border'||blocks.every(b=>L.get(b,f.needs))).map(control);
       if(group==='place'&&scale){

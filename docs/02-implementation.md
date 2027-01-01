@@ -63,15 +63,18 @@
 | ブロック | `level` | 文字の段階（h1〜h5）。文字の大きさを決める。ないものは `font` の大きさのまま |
 | ブロック | `look`、`angle`、`flip`、`ratio`、`pin`、`cropX`、`cropY`、`group` | ブロックごとの設定とグループ。[ブロックごとの設定](08-block-design.md) にある。指示には付かない |
 | ブロック、ページ | `colorTone`、`fillTone`、`tone` | 配色の名前。テンプレートの色を名前で指す。テンプレートを変えると色も変わる |
+| 文字、図形 | `own` | 利用者が色を選んだ印。項目（`color`、`fill`）ごとに、選ぶ前の配色の名前か色を持ち、戻すときに使う。選んだ色そのものは `color` と `fill` に入る。図形の透明は、`own.fill` があるときだけ読む |
+| 部品 | `colors` | 利用者が選んだ色。`text`、`fill`、`surface`、`accent` のうち、選んだものだけ |
 | ページ | `locked`、`design` | 固定の印と、固定した時点の共通デザイン設定の写し |
 | ページ | `method` | 種類を選ばないときの生成の方法。`tools` ならツールで組み立てる。ないページは、返答のJSONで作る前の方法。`model.js` の `freshPage` だけが付け、読み込みでは足さない。種類を選んでいる間は使わないが、残しておく |
 | ページ | `slideType`、`input` | 種類のIDと、フォームの入力。知らない種類や項目も、形が正しければ残す |
 | 画像 | `ref`、`fit` | フォームから指すための番号と、見せ方（`cover` は枠を埋める、`contain` は全体を見せる、ないときは枠に合わせて伸ばす） |
 | ページ | `frame` | 固定した時点の資料名と、表紙かどうか。テーマ設定がある資料だけに付く |
-| ページ | `candidate` | 採用前の修正案。背景、完成物、作り方（`page`、`all`、`range`）、AIからの知らせ（`missing`、`conflicts`、`unverified`、`unused`） |
+| ページ | `candidate` | 採用前の修正案。背景、完成物、作り方（`page`、`all`、`range`）、AIからの知らせ（`missing`、`conflicts`、`unverified`、`unused`）と、色を引き継がなかったブロック（`recolored`） |
 | ページ | `before` | 生成前の内容。1世代だけ持つ |
 
 - 共通デザイン設定を変えると、`level` と配色の名前から、実際の文字サイズと色を計算し直す。AIは呼ばない。
+- ブロックごとの色の項目は `design.js` の `blockColors` と `partColors` だけに書く。右パネルの欄、検証、テーマへの戻しは、この一覧から作る。部品の色は `PdfTheme.withOwn` が配色に重ねるので、部品の描画には色ごとの分岐を足さない。生成の後の引き継ぎは `generation.js` の `carryColors` が決める。
 - 段階の既定の大きさは `design.js` の `levels` だけに書く。既定を変えるときは、そこの `size` を直す。
 - `sizes` に不正な値や大小の逆転があれば、5つとも既定に戻す。
 - 以前の形式（`design.size` がLL〜SSで、文字が `role` を持つ）は、読み込むときに当時の大きさを `font` へ書き、`role` を外す。`sizes` があるかどうかで新旧を見分けるので、保存し直しても計算を繰り返さない。当時の値は `legacySizes` と `legacyRoles` に残し、既定を変えても直さない。
