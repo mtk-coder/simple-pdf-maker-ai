@@ -78,13 +78,13 @@ class DefinitionTest(unittest.TestCase):
                         self.assertTrue(c["type"] != "choice" or c["options"])
                 if t.get("ready"):
                     self.assertTrue(t["guide"] and t["sketch"])
-        self.assertEqual(85, len(READY))
+        self.assertEqual(93, len(READY))
 
     def test_mappings_name_existing_fields(self):
         for t in TYPES["types"]:
             fields = {f["key"]: f for f in tools.fields_of(TYPES, t)}
             for name, rule in t.get("tools", {}).items():
-                self.assertIn(name, ("put_table", "put_chart", "put_asset", "put_cards", "put_flow", "put_timeline"))
+                self.assertIn(name, ("put_table", "put_chart", "put_asset", "put_cards", "put_flow", "put_timeline", "put_frame"))
                 self.assertLessEqual(set(rule.get("fields", [])), set(fields), t["id"])
                 for key, how in rule.get("from", {}).items():
                     with self.subTest(t["id"], field=key):
@@ -440,7 +440,7 @@ class EveryTypeTest(unittest.TestCase):
                             self.assertTrue(reply["ok"] or re.search("以上の高さ|高すぎ|ページの中に", reply["error"]), reply)
                         names = next(t for t in TYPES["types"] if t["id"] == kind).get("tools", {})
                         made = {b.get("part") for b in p.parts}
-                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table"), ("put_chart", "chart"), ("put_flow", "flow"), ("put_timeline", "timeline")) if tool in names})
+                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table"), ("put_chart", "chart"), ("put_flow", "flow"), ("put_timeline", "timeline"), ("put_frame", "frame")) if tool in names})
                         if form:
                             self.assertEqual([], p.missing)
                             self.assertEqual(len(planner.sample(kind)["blocks"]), len(p.placed))
@@ -642,6 +642,57 @@ class AnalysisTest(unittest.TestCase):
         q = page("company.dashboard", note="来客は1350人、目標は1200人")
         self.refuses(q, "1300 は n1 にありません", "put_cards", **{**BOX, "h": 300}, title="", sources=["n1"], cards=[{"head": "来客", "value": "1350", "unit": "人", "target": "1300"}])
         self.refuses(q, "数字だけ", "put_cards", **{**BOX, "h": 300}, title="", sources=["n1"], cards=[{"head": "来客", "value": "1350", "unit": "人", "target": "多め"}])
+
+
+class FrameTest(unittest.TestCase):
+    """枠の図。区画の中身はアプリが写し、位置の根拠がない点は置かない。"""
+    refuses = CardTest.refuses
+
+    def frame(self, p, **args):
+        p.call("put_frame", {**BOX, "h": 360, "title": "", **args})
+        return p.parts[-1]["data"]
+
+    def test_form_cells_are_copied_and_empty_ones_reported(self):
+        cells = [{"cell": "weakness", "body": "席が40席だけ"}, {"cell": "strength", "body": "駅に近い"}, {"cell": "strength", "body": "常連が多い"}, {"body": "どこにも属さない"}]
+        p = page("analysis.swot", note="脅威は原料費の値上がり", content={"cells": cells})
+        self.refuses(p, "「弱み」はフォームにあります", "put_frame", **{**BOX, "h": 320}, title="", data_ref="f1", cells=[{"cell": "弱み", "body": "別の中身"}])
+        data = self.frame(p, data_ref="f1", cells=[{"cell": "脅威", "body": "原料費の値上がり"}])
+        self.assertEqual([{"body": "駅に近い\n常連が多い"}, {"body": "席が40席だけ"}, {}, {"body": "原料費の値上がり"}], data["cells"])
+        self.assertEqual(["「どこにも属さない」の区画", "機会"], [m["what"] for m in p.missing])
+        self.assertEqual([], p.unused())
+        self.refuses(page("analysis.swot"), "中身のある区画", "put_frame", **{**BOX, "h": 320}, title="", cells=[{"cell": "弱み", "body": " "}])
+
+    def test_english_needs_translated_cells(self):
+        english = {**DESIGN, "theme": {"writing": {"language": "英語"}}}
+        p = page("analysis.three-c", content={"cells": [{"cell": "customer", "body": "40人が働く"}]}, design=english)
+        self.refuses(p, "日本語のまま", "put_frame", **{**BOX, "h": 320}, title="3C", data_ref="f1")
+        self.refuses(p, "数値か桁の単位が違い", "put_frame", **{**BOX, "h": 320}, title="3C", data_ref="f1", words=[{"number": 1, "body": "50 people work nearby"}])
+        self.assertEqual({"body": "40 people work nearby"}, self.frame(p, h=200, title="3C", data_ref="f1", words=[{"number": 1, "body": "40 people work nearby"}])["cells"][0])
+
+    def test_positions_come_from_numbers(self):
+        rows = [{"name": "当店", "x": "1,200", "y": "4"}, {"name": "A店", "x": "900", "y": "2.5"}, {"name": "B店", "x": "700"}]
+        p = page("analysis.positioning", content={"xy": rows, "own": "当店", "xAxis": "価格（円）"})
+        data = self.frame(p, data_ref="f2", y_axis="評価")
+        self.assertEqual([{"head": "当店", "x": 1200, "y": 4}, {"head": "A店", "x": 900, "y": 2.5}], data["points"])
+        self.assertEqual((0, "価格（円）", "評価"), (data["own"], data["xAxis"], data["yAxis"]))
+        self.assertEqual(["「B店」の位置"], [m["what"] for m in p.missing])
+        self.assertEqual([], p.unused())
+        self.refuses(p, "数値があるので", "put_frame", **{**BOX, "h": 320}, title="", data_ref="f2", y_axis="評価", x_order=["A店", "当店"])
+
+    def test_positions_are_never_invented(self):
+        box = {**BOX, "h": 320}
+        p = page("analysis.positioning", note="当店、A店、B店を、価格と広さで比べる。価格は安い順にB店、A店、当店")
+        points = [{"name": n} for n in ("当店", "A店", "B店")]
+        axes = {"x_axis": "価格", "y_axis": "広さ"}
+        self.refuses(p, "30 は", "put_frame", **box, title="", **axes, points=[{"name": "当店", "x": 30, "y": 50}])
+        self.refuses(p, "位置は推測できない.*report_missing", "put_frame", **box, title="", **axes, points=points)
+        self.refuses(p, "位置は推測できない", "put_frame", **box, title="", **axes, points=points, x_order=["B店", "A店", "当店"])
+        self.refuses(p, "並びは入力にありません", "put_frame", **box, title="", **axes, points=points, x_order=["B店", "A店", "当店"], y_order=["A店", "B店", "当店"])
+        q = page("analysis.positioning", note="価格は安い順にB店、A店、当店。広さは狭い順にA店、B店、当店")
+        data = self.frame(q, **axes, points=points, x_order=["B店", "A店", "当店"], y_order=["A店", "B店", "当店"])
+        self.assertEqual((["x", "y"], [(3, 3), (2, 1), (1, 2)]), (data["ordinal"], [(d["x"], d["y"]) for d in data["points"]]))
+        # 名前を並べただけの文は、順番の根拠にならない。
+        self.refuses(page("analysis.positioning", note="当店、A店、B店を比べる"), "並びは入力にありません", "put_frame", **box, title="", **axes, points=points, x_order=["当店", "A店", "B店"], y_order=["当店", "A店", "B店"])
 
 
 class FlowTest(unittest.TestCase):

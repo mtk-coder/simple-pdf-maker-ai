@@ -81,6 +81,8 @@ PART_EDITS = """
 - edits がなければ [] にします。"""
 # 図があるページだけに足す。
 FIGURES = "- 流れ図と時間軸も、表と同じく位置と大きさだけを変えられます。高さを今より小さくしません。\n"
+# 流れ図と時間軸のほかの図。あるページだけ、名前を足す。
+SCENES = ("枠の図",)
 # カードがあるページだけに足す。
 CARDS = "- カードも、表と同じく位置と大きさだけを変えられます。高さを今より小さくしません。カードの中の画像は、アプリがカードと一緒に残します。\n"
 TASKS = {
@@ -133,6 +135,12 @@ CARD_RULES = """- カードの中身も、文章でもう一度並べません�
 """
 # put_flow か put_timeline を使える種類だけに足す。
 FLOW_RULES = """- 流れ図と時間軸の中身も、文章でもう一度並べません。箱、矢印、番号、軸、目盛りはアプリが描くので、put_shape で描き足しません。
+- put_ のツールが返す height は、必要な高さの目安です。枠の高さはそれに近くし、次の部品は、置いた枠の下から16以上空けて置きます。
+"""
+
+# put_frame を使える種類だけに足す。
+FRAME_RULES = """- 区画の線、軸、点はアプリが描きます。put_shape で描き足さず、区画の中身を文章でもう一度並べません。
+- 区画の中身は、1行に1項目で、短く書きます。入力にない区画は埋めません。
 - put_ のツールが返す height は、必要な高さの目安です。枠の高さはそれに近くし、次の部品は、置いた枠の下から16以上空けて置きます。
 """
 
@@ -202,8 +210,9 @@ def build_prompt(request):
     data = {k: request.get(k) for k in ("documentTitle", "outline", "page", "width", "height", "design", "assetCount", "area", "blocks", "notes") if k in request}
     prompt, task, parts = PROMPT, TASKS[request["mode"]], editable_parts(request)
     if parts:
-        prompt, task = prompt.replace("表とグラフは位置", "fields のない表とグラフは位置"), task + PART_EDITS
-    figures = "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸"))) if any(isinstance(b, dict) and b.get("kind") in kinds and b not in parts for b in request["blocks"]))
+        drawn = "".join("、" + k for k in SCENES if any(b.get("kind") == k for b in parts))
+        prompt, task = prompt.replace("表とグラフは位置", "fields のない表とグラフは位置"), task + PART_EDITS.replace("流れ図、時間軸は、中身も", f"流れ図、時間軸{drawn}は、中身も")
+    figures = "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸")), *((FIGURES.replace("流れ図と時間軸", k), (k,)) for k in SCENES)) if any(isinstance(b, dict) and b.get("kind") in kinds and b not in parts for b in request["blocks"]))
     return prompt.replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", figures).replace("{task}", task).replace("{data}", page_data(data))
 
 
@@ -246,7 +255,7 @@ def build_tool_prompt(request, context):
     parts = {
         "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
         "{first}": f"- 最初に {slide_tools.READ} を呼び、利用者がフォームに入れた内容{'とテーマ' if context['theme'] else ''}を読みます。値には番号が付きます。empty は、あなたに任された項目です。\n" if slide_tools.READ in names else "",
-        "{kind}": f"{group} の「{kind['label']}」（{kind['description']}）\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}{FLOW_RULES * bool({'put_flow', 'put_timeline'} & set(names))}".rstrip("\n"),
+        "{kind}": f"{group} の「{kind['label']}」（{kind['description']}）\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}{FLOW_RULES * bool({'put_flow', 'put_timeline'} & set(names))}{FRAME_RULES * ('put_frame' in names)}".rstrip("\n"),
         "{digits}": DIGITS * (not context["theme"].get("notation", {}).get("digits")),
         "{layout}": LAYOUT + theme_rules(request["design"], f"{slide_tools.READ} が返す theme "), "{task}": TOOL_TASKS[request["mode"]], "{data}": page_data(data)}
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], TOOL_PROMPT)

@@ -405,7 +405,7 @@ stage.classList.toggle('drawing',drawing);
  // 表やグラフが切れるページを知らせる。切れたままPDFに出ると、行や数値が抜けるため。
  function notifyCut(before=''){
   const cut=doc.pages.map(p=>tooBig(p,G.finished(p)).filter(b=>b.type==='part')),pages=cut.flatMap((c,i)=>c.length?[i+1]:[]),all=new Set(cut.flat().map(b=>b.part));
-  const names=[...(all.has('table')||all.has('chart')?['表かグラフ']:[]),...['cards','flow','timeline'].filter(k=>all.has(k)).map(k=>P.labels[k])].join('、');
+  const names=[...(all.has('table')||all.has('chart')?['表かグラフ']:[]),...Object.keys(P.labels).filter(k=>!['table','chart'].includes(k)&&all.has(k)).map(k=>P.labels[k])].join('、');
   if(pages.length)notify(`${before}${pages.join('、')}ページ目に、枠に収まらない${names}があります。枠を大きくするか、文字サイズを小さくしてください。`,true);
   return pages.length>0;
  }

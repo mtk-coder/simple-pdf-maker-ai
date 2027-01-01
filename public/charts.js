@@ -240,7 +240,7 @@
       if(['line','area'].includes(data.kind))return lines(data,...size);
       return stackedBars(data,...size);
     };
-    return {layout,ranked,stacks,slices,fitted,paired,bins:more.bins,steps:more.steps,pareto:more.pareto,stages:more.stages};
+    return {spread:more.spread,layout,ranked,stacks,slices,fitted,paired,bins:more.bins,steps:more.steps,pareto:more.pareto,stages:more.stages};
   };
   if(typeof module!=="undefined")module.exports=make;else root.PdfCharts=make;
 })(globalThis);

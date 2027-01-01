@@ -1,4 +1,4 @@
-// 分析用のグラフとダッシュボードを、生成、採用、手直し、比較、固定、PDFまで確かめる。Codexだけを模擬する。
+// 分析用のグラフ、ダッシュボード、枠の図を、生成、採用、手直し、比較、固定、PDFまで確かめる。Codexだけを模擬する。
 // 環境変数 SHOTS にフォルダーを指定すると、PDFを残す。
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
@@ -10,12 +10,13 @@ const shots=process.env.SHOTS;
 process.env.FAKE_PLANNER='1';
 
 const kinds=T.available.map(t=>t.id).filter(id=>/^(chart\.(scatter|bubble|radar|histogram|waterfall|pareto|heatmap|gauge)|analysis\.funnel|company\.dashboard)$/.test(id));
+const frames=T.available.filter(t=>t.tools?.put_frame).map(t=>t.id);
 const page=id=>{
  const s=samples[id],type=T.find(id);
  return {title:type.label,background:'#ffffff',tone:'bg',slideType:id,blocks:[],input:{common:s.common,...(Object.keys(s.group).length?{group:{[type.group]:s.group}}:{}),content:{[id]:s.content}}};
 };
 
-run('stage 4: analysis charts and dashboards are generated, adopted, edited by hand, locked and printed',async({tab,temp,requests,saved,notice,openPage,load,pdf})=>{
+run('stage 4: analysis charts, dashboards and frames are generated, adopted, edited by hand, locked and printed',async({tab,temp,requests,saved,notice,openPage,load,pdf})=>{
  assert.equal(kinds.length,10);
  const design=theme=>({template:'business',font:'gothic',line:'normal',sizes:{h1:28,h2:24,h3:20,h4:16,h5:13},...(theme?{theme}:{})});
  const doc=(ids,theme,size=[1056,594])=>({version:1,title:'段階4（架空）',width:size[0],height:size[1],design:design(theme),pages:ids.map(page)});
@@ -41,6 +42,18 @@ run('stage 4: analysis charts and dashboards are generated, adopted, edited by h
  await open('chart.gauge');assert.equal(await tab.locator('#inspector button',{hasText:'を追加'}).count(),0);await put(await field(1,'v0'),'950');assert.match(await part().textContent(),/950万円/);
  await open('company.dashboard');await put(await field(1,'target'),'1,500');assert.match(await part().textContent(),/目標の90%/);await put(await field(1,'target'),'多め');await notice('数値だけにしてください');
  await tab.click('#undo');assert.match(await part().textContent(),/目標の112.5%/);
+
+ // 枠の図。区画の中身と名前、点の位置を直せる。範囲指定でも同じ欄を直せる。
+ for(const [size,theme] of [[[794,1123],null],[[1056,594],{corner:'round'}]]){
+  await load(doc(frames,theme,size));await generate(frames.length);
+  (await saved()).pages.forEach((p,i)=>{for(const key of ['missing','unverified','unused','conflicts'])assert.ok(!p.candidate[key],`${frames[i]} ${key} ${JSON.stringify(p.candidate[key])}`)});
+  await tab.click('#adoptAll');await notice('採用しました');const out=await pdf('frames.pdf');assert.equal(out.pages,frames.length);assert.equal(await cut(),0);
+  for(const w of ['↑効果','手間→','強み','自家焙煎の豆','業界内の競争','支援活動','購買物流','価値の提案','ホテルの喫茶'])assert.ok(out.text.includes(w.normalize('NFKC')),w);
+  if(shots)await fs.copyFile(path.join(temp,'frames.pdf'),path.join(shots,`stage4-frames-${size[0]}.pdf`));
+ }
+ const show=async id=>{await openPage(frames.indexOf(id)+1);await tab.click('#stage .block:has(.part)')};
+ await show('analysis.swot');assert.equal(await tab.locator('#inspector button',{hasText:'を追加'}).count(),0);await put(await field(1,'body'),'新しい強み\n2つ目');await put(await field(1,'name'),'得意なこと');assert.match(await part().textContent(),/得意なこと・新しい強み・2つ目/);
+ await show('analysis.positioning');const dots=()=>tab.locator('#stage circle.dot').evaluateAll(a=>a.map(e=>e.getAttribute('cx')));const were=await dots();await put(await field(1,'x'),'右の方');await notice('数値ではありません');assert.deepEqual(await dots(),were);await put(await field(1,'x'),'2000');assert.notDeepEqual(await dots(),were);
 
  // 固定したページは、もう一度作っても変わらない。
  const data=doc(['chart.pareto','chart.heatmap']);data.pages[0].locked=true;data.pages[0].blocks=[(await saved()).pages[kinds.indexOf('chart.pareto')].blocks.find(b=>b.part)];

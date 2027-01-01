@@ -23,7 +23,7 @@
     if(!Array.isArray(p?.blocks))throw new Error(page+'の blocks がありません。');
     if(p.blocks.length>limits.blocks)throw new Error(`${page}のブロックは${limits.blocks}個までです（現在${p.blocks.length}個）。`);
     const parts=p.blocks.filter(s=>s?.type==='part').length;
-    if(parts>P.limits.perPage)throw new Error(`${page}の表、グラフ、カード、流れ図、時間軸は、合わせて${P.limits.perPage}個までです（現在${parts}個）。`);
+    if(parts>P.limits.perPage)throw new Error(`${page}の表、グラフ、カード、図は、合わせて${P.limits.perPage}個までです（現在${parts}個）。`);
     return {title:checkedString(p.title,title,limits.title,page+'の見出し'),background:hex(p.background,'#ffffff'),...(D.tones.includes(p.tone)?{tone:p.tone}:{}),blocks:p.blocks.map((s,j)=>{
       const where=`${page}の${j+1}番目のブロック：`;
       if(!['text','shape','image','ink','part'].includes(s?.type))throw new Error(where+'未対応の種類です。');

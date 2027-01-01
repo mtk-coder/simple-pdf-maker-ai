@@ -28,6 +28,8 @@ PERIODS = {"日": "day", "週": "week", "月": "month", "四半期": "quarter", 
 DIRECTIONS = {"横": "horizontal", "縦": "vertical"}
 COMMA = "comma"  # 新しく作る表とカードの、桁区切りの既定
 BUNDLE = "cards"  # 1つずつの入力項目（メリットとデメリットなど）を、まとめてカードにするときの data_ref
+SCENES = ("flow", "timeline", "frame")  # 高さの範囲を見積もる図
+FRAME = {"pad": 12, "gap": 10}  # 枠の図の区画。public/frames.js と同じ
 FLOW = {"pad": 12, "gap": 36}  # 流れ図の箱。public/flows.js と同じ
 LARGE = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9, "trillion": 10 ** 12}
 
@@ -422,7 +424,7 @@ def context(request, definitions):
         "form": form, "texts": texts, "theme": theme, "english": in_english, "era": era, "contentArea": design.get("contentArea"), "headingInset": design.get("headingInset", 0),
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
         "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind")} for b in assets],
-        "limits": definitions["partLimits"],
+        "limits": definitions["partLimits"], "frames": definitions["frames"],
         "answer": {"theme": {"template": design.get("template"), "levels": {k: v["size"] for k, v in design["levels"].items()},
                              "lineHeight": design["lineHeight"], **theme},
                    "common": layers["common"], "group": {"id": group["id"], "label": group["label"], "values": layers["group"]},
@@ -555,6 +557,8 @@ class Page:
             tools.append(self.cards_tool(sourced))
         if "put_flow" in self.data["tools"]:
             tools.append(self.flow_tool())
+        if "put_frame" in self.data["tools"]:
+            tools.append(self.map_tool() if self.data["tools"]["put_frame"]["form"] == "map" else self.frame_tool())
         if "put_timeline" in self.data["tools"]:
             tools.append(self.timeline_tool(sourced))
         if "put_chart" in self.data["tools"]:
@@ -655,7 +659,7 @@ class Page:
                 lost = ref not in self.used and any(not self.on_page(field, w, page) for w in field["words"])
                 if self.mapped("put_cards", field) and not field["words"]:
                     lost = ref not in self.used  # 数値が主役の行は、部品で使ったかを見る
-                elif any(self.mapped(tool, field) is not None for tool in ("put_flow", "put_timeline")):
+                elif any(self.mapped(tool, field) is not None for tool in ("put_flow", "put_timeline", "put_frame")):
                     lost = ref not in self.used
                 elif field["key"] in self.data["tools"].get("put_cards", {}).get("fields", []) and field["layer"] == "content" and BUNDLE not in self.used:
                     lost = not self.on_page(field, field["shown"], page)
@@ -753,18 +757,18 @@ class Page:
 
     def add_part(self, kind, args, data):
         if sum(p["type"] == "part" for p in self.parts) >= self.limits["perPage"]:
-            raise Refused(f"表、グラフ、カード、流れ図、時間軸は、合わせて1ページに{self.limits['perPage']}個までです")
+            raise Refused(f"表、グラフ、カード、図は、合わせて1ページに{self.limits['perPage']}個までです")
         box = self.box(args)
         if self.data["english"]:
-            data = {**(data if kind in ("cards", "flow", "timeline") else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
+            data = {**(data if kind in ("cards", *SCENES) else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
         elif args.get("labels"):
             data = self.translate(kind, data, args["labels"])
         if kind in ("table", "cards") and not self.data["theme"].get("notation", {}).get("digits"):
             data = {**data, "digits": COMMA}  # テーマに設定がないとき。テーマであとから選んだ設定は、これより優先する
         if kind == "table":
             need = self.table_height(data, box["w"])
-        elif kind in ("cards", "flow", "timeline"):
-            need, most = {"cards": self.cards_height, "flow": self.flow_height, "timeline": self.timeline_height}[kind](data, box["w"])
+        elif kind in ("cards", *SCENES):
+            need, most = {"cards": self.cards_height, "flow": self.flow_height, "timeline": self.timeline_height, "frame": self.frame_height}[kind](data, box["w"])
             if box["h"] > most * 1.4 and box["h"] > most + 30 and ("wide", args["title"]) not in self.tight:
                 self.tight.add(("wide", args["title"]))
                 raise Refused(f"h: 中身に対して枠が高すぎ、大きな空白ができます。{need} から {math.ceil(most * 1.25)} くらいにし、余りはほかの部品に使うか、余白として残してください")
@@ -866,6 +870,45 @@ class Page:
             rows = [max(tall[i:i + columns]) + pad * 2 for i in range(0, len(nodes), columns)]
             body = sum(rows) + gap * (len(rows) - 1)
         need = math.ceil(body + notes) + 6
+        return need, need * 1.3 + 30
+
+    def frame_height(self, data, width):
+        """枠の図に必要な高さと、広げてよい高さ。数は public/frames.js に合わせる。"""
+        size, small, pad, notes = self.data["sizes"]["h4"], self.data["sizes"]["h5"], FRAME["pad"], self.notes_height(data)
+        big, line = math.ceil(size * 1.4), math.ceil(small * 1.4)
+        axes = sum(len(fold(f"↑ {data[k]}", small, width)) * line + 4 for k in ("xAxis", "yAxis") if data.get(k))
+        if data["form"] == "map":
+            need = math.ceil(220 + axes + notes + (line + 4) + (line * 2 + 6) * bool(data.get("ordinal"))) + 6
+            return max(need, 300), max(need * 1.5, width * .6)
+        frame = self.data["frames"][data["form"]]
+        names = frame["en" if self.data["english"] else "heads"]
+        def span(plan, c):
+            each, cs = (width - plan.get("gap", FRAME["gap"]) * (plan["columns"] - 1)) / plan["columns"], c[2] if len(c) > 2 else 1
+            return each * cs + plan.get("gap", FRAME["gap"]) * (cs - 1)
+        look = lambda c: c[4] if len(c) > 4 else ""
+        plan = frame
+        if "narrow" in frame and min(span(frame, c) for c in frame["cells"] if look(c) != "row") < size * 7 + pad * 2:
+            plan = frame["narrow"]
+        gap, tall, over = plan.get("gap", FRAME["gap"]), {}, []
+        for c, cell, name in zip(plan["cells"], data["cells"], names):
+            inner = span(plan, c) - pad * 2 - 12 * (look(c) == "arrow")
+            side = min(inner * .3, size * 9) if look(c) == "row" and cell.get("body") else 0
+            items = [s for s in (re.sub(r"^\s*[・\-*•]\s*", "", t).strip() for t in cell.get("body", "").split("\n")) if s]
+            room = (inner - side - 14 if side else inner) - size * (len(items) > 1)
+            title = cell.get("head") or ("" if data["form"] == "matrix" else name)
+            head, body = len(fold(title, size, max(size, side or inner))) if title else 0, sum(len(fold(s, size, max(size, room))) for s in items)
+            need = pad * 2 + (max(head, body) * big if side else head * big + (4 * bool(head) + body * big if body else 0))
+            rows = c[3] if len(c) > 3 else 1
+            tall.setdefault(c[1], big + pad * 2)
+            if rows == 1:
+                tall[c[1]] = max(tall[c[1]], need)
+            else:
+                over.append((c[1], rows, need))
+        for r, rows, need in over:
+            lack = need - sum(tall.get(i, big + pad * 2) for i in range(r, r + rows)) - gap * (rows - 1)
+            for i in range(r, r + rows):
+                tall[i] = tall.get(i, big + pad * 2) + max(0, lack) / rows
+        need = math.ceil(sum(tall.values()) + gap * (len(tall) - 1) + len(plan.get("captions", {})) * (line + 2) + axes + notes) + 6
         return need, need * 1.3 + 30
 
     def timeline_height(self, data, width):
@@ -1283,6 +1326,134 @@ class Page:
         self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] in [rule.get(k) for k in ("current", "start", "goal", "center")]}
         return answer
 
+    # 枠の図
+    def frame_ref(self):
+        return next((r for r, f in self.form.items() if self.mapped("put_frame", f) is not None), None)
+
+    def frame_style(self, axes):
+        lim = self.limits
+        return {**BOX, "title": text_arg(lim["title"], "図の上の見出し。要らなければ空"), "source": text_arg(lim["source"], "出典。入力にあるときだけ"),
+                **({f"{a}_axis": text_arg(lim["label"], f"{n}の名前") for a, n in (("x", "横軸。右ほど大きい向き。単位も書く"), ("y", "縦軸。上ほど大きい向き。単位も書く")) if self.data["english"] or not self.content_value(f"{a}Axis")} if axes else {})}
+
+    def frame_axes(self, args):
+        """軸の名前。フォームにあれば、それを使う。"""
+        out = {f"{a}Axis": self.own_text(f"{a}Axis", args, f"{a}_axis")[:self.limits["label"]] for a in "xy"}
+        self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] in out}
+        return {k: v for k, v in out.items() if v}
+
+    def frame_tool(self):
+        lim, form = self.limits, self.data["tools"]["put_frame"]["form"]
+        names, ref = self.data["frames"][form]["heads"], self.frame_ref()
+        cell = {"cell": {"type": "string", "enum": names}, "body": text_arg(lim["body"], "1行に1項目")}
+        style = self.frame_style(form == "matrix")
+        if form == "matrix":
+            style["names"] = {"type": "array", "maxItems": len(names), "description": "区画に付ける短い名前。入力から言えるときだけ", "items": obj({"cell": cell["cell"], "name": text_arg(lim["head"])})}
+        own = {"cells": {"type": "array", "minItems": 0 if ref else 1, "maxItems": len(names), "description": "フォームで空いている区画の、notes や blocks にある中身" if ref else "入力にある区画だけ", "items": obj(cell)}}
+        if ref:
+            own.update({"data_ref": {"type": "string", "enum": [ref]}, **self.words_arg({"body": text_arg(lim["body"])}, lim["rows"])})
+        return "put_frame", "決まった並びの区画の図を1つ置く。区画の名前、並び、線はアプリが描く。" + ("フォームの中身は data_ref から、アプリがそのまま写す。" if ref else "入力にない中身を作らない。"), obj(
+            {**style, **own}, tuple({**style, **own}.keys() - ({*BOX, "title", "data_ref"} | (set() if ref else {"cells"}))))
+
+    def put_frame(self, args):
+        form = self.data["tools"]["put_frame"]["form"]
+        if form == "map":
+            return self.put_map(args)
+        names, ref = self.data["frames"][form]["heads"], args.get("data_ref")
+        bodies, heads = {}, {}
+        if ref:
+            how, field = self.mapped("put_frame", self.form[ref]), self.form[ref]
+            rows = self.worded([{"body": (r.get(how["body"]) or "").strip()} for r in field["rows"]], args, ("body",))
+            for row, new in zip(field["rows"], rows):
+                name = row.get(how["cell"], "")
+                if name in names and new["body"]:
+                    bodies[name] = "\n".join(filter(None, [bodies.get(name), new["body"]]))
+                elif new["body"]:
+                    self.note_missing(f"「{new['body'][:30]}」の区画", "区画が選ばれていないため", "図に載せていません")
+        for cell in args.get("cells", []):
+            if not cell["body"].strip():
+                continue
+            if cell["cell"] in bodies:
+                raise Refused(f"cells: 「{cell['cell']}」は" + ("フォームにあります。書き写さずに data_ref を使ってください" if ref else "2回あります。1つにまとめてください"))
+            self.watch(cell["body"])
+            bodies[cell["cell"]] = cell["body"].strip()
+        if not bodies:
+            raise Refused("中身のある区画がありません。report_missing で知らせてください")
+        for item in args.get("names", []):
+            self.watch(item["name"])
+            heads[item["cell"]] = item["name"].strip()
+        empty = [n for n in names if n not in bodies]
+        cells = [{k: v for k, v in (("head", heads.get(n)), ("body", bodies.get(n))) if v} for n in names]
+        answer = self.add_part("frame", args, {"form": form, "title": args["title"], "source": self.group_value("source") or self.quoted(args.get("source", ""), "source"), **(self.frame_axes(args) if form == "matrix" else {}), "cells": cells})
+        if empty:
+            self.note_missing("、".join(empty), "入力にないため", "区画の名前だけを置き、中は空けました")
+        return answer
+
+    def map_tool(self):
+        lim, ref = self.limits, self.frame_ref()
+        order = lambda axis: {"type": "array", "items": {"type": "string"}, "maxItems": lim["points"], "description": f"{axis}へ並ぶ順の名前。数値がなく、入力に順番が書かれているときだけ、書かれた並びのまま"}
+        own = {"data_ref": {"type": "string", "enum": [ref]}} if ref else {"points": {"type": "array", "minItems": 1, "maxItems": lim["points"], "items": obj({"name": text_arg(lim["label"]), "x": {"type": "number"}, "y": {"type": "number"}}, ("x", "y"))}}
+        style = {**self.frame_style(True), "own": text_arg(lim["label"], "強調する、自社などの名前"), "x_order": order("左から右"), "y_order": order("下から上")}
+        names = {"names": {"type": "array", "maxItems": lim["points"], "description": "点の名前の英訳", "items": obj({"from": text_arg(lim["label"]), "to": text_arg(lim["label"])})}} if self.data["english"] else {}
+        return "put_frame", "2つの軸の図に点を置く。位置は、入力の数値か順番からアプリが計算する。座標を推測しない。" + ("数値は data_ref の入力から、アプリがそのまま写す。" if ref else ""), obj(
+            {**style, **own, **names}, tuple({**style, **names}.keys() - {*BOX, "title", *(f"{a}_axis" for a in "xy" if not self.content_value(f"{a}Axis"))}))
+
+    def check_order(self, names, where):
+        """並び順が、入力のどこかにその順で書かれているか。名前を並べただけの文は、順番とみなさない。"""
+        found = re.compile("|".join(sorted((re.escape(squeeze(n)) for n in names), key=len, reverse=True)))
+        cue = re.compile(r"順|[<>＜＞→≦≧]|(高|低|安|大き|小さ|多|少な|新し|古|強|弱|近|遠|右|左|上|下|広|狭).{0,6}から")
+        for text in self.data["texts"].values():
+            for part in re.split(r"[\n。]|\\n", text):
+                run = found.findall(squeeze(part))
+                size = len(names)
+                want = [squeeze(n) for n in names]
+                if cue.search(part) and any(run[i:i + size] in (want, want[::-1]) for i in range(len(run) - size + 1)):
+                    return
+        raise Refused(f"{where}: 「{'、'.join(names)[:80]}」という並びは入力にありません。並び順を推測せず、数値も順番もなければ report_missing で知らせてください")
+
+    def put_map(self, args):
+        ref, lost = args.get("data_ref"), {}
+        if ref:
+            how = self.mapped("put_frame", self.form[ref])
+            rows = [{"name": (r.get(how["name"]) or "").strip(), **{k: cell_number(r.get(how[k]) or "") for k in "xy"}} for r in self.form[ref]["rows"]]
+        else:
+            rows = [{"name": p["name"].strip(), "x": p.get("x"), "y": p.get("y")} for p in args["points"]]
+            for k in "xy":
+                self.check_numbers([p[k] for p in rows if p[k] is not None], {"sources": [r for r in self.sources if self.sources[r]] or list(self.sources)}, label_unit(args.get(f"{k}_axis", "")))
+            self.watch(*(p["name"] for p in rows))
+        ordinal = []
+        for axis, label in (("x", "横"), ("y", "縦")):
+            order = [n.strip() for n in args.get(f"{axis}_order", [])]
+            if any(p[axis] is not None for p in rows):
+                if order:
+                    raise Refused(f"{axis}_order: 数値があるので、順番は使えません")
+            elif order:
+                unknown = [n for n in order if squeeze(n) not in {squeeze(p["name"]) for p in rows}]
+                if unknown or len(set(map(squeeze, order))) < len(order) or len(order) < 2:
+                    raise Refused(f"{axis}_order: {'「' + unknown[0] + '」がありません' if unknown else '同じ名前を2回書かず、2つ以上並べてください'}")
+                self.check_order(order, f"{axis}_order")
+                rank = {squeeze(n): i for i, n in enumerate(order, 1)}
+                for p in rows:
+                    p[axis] = rank.get(squeeze(p["name"]))
+                ordinal.append(axis)
+        good = [p for p in rows if p["x"] is not None and p["y"] is not None]
+        if not good:
+            raise Refused("位置の決まる点がありません。位置は推測できないので、縦と横のそれぞれに、数値か、入力に書かれた順番が要ります。report_missing で利用者に知らせ、図なしで構成してください")
+        for i, p in enumerate(rows, 1):
+            if p not in good:
+                self.note_missing(f"「{p['name'] or f'{i}行目'}」の位置", "横か縦の数値も順番もないため", "図に載せていません")
+        shown = {squeeze(n["from"]): n["to"].strip() for n in args.get("names", [])}
+        points = [{"head": shown.get(squeeze(p["name"])) or p["name"], "x": p["x"], "y": p["y"]} for p in good]
+        own = self.content_value("own") or args.get("own", "")
+        at = next((i for i, p in enumerate(good) if own and squeeze(p["name"]) == squeeze(own)), None)
+        if own and at is None:
+            if not self.content_value("own"):
+                raise Refused(f"own: 「{own[:40]}」がありません")
+            self.note_missing(f"「{own[:40]}」の強調", "図の点に同じ名前がないため", "どの点も強調していません")
+        answer = self.add_part("frame", args, {"form": "map", "title": args["title"], "source": self.group_value("source") or self.quoted(args.get("source", ""), "source"), **self.frame_axes(args),
+                                               "points": points, **({"own": at} if at is not None else {}), **({"ordinal": ordinal} if ordinal else {})})
+        self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] == "own"}
+        return answer
+
     def spans_of(self, ref):
         """日付のある行と、使えない行の理由。"""
         field, how = self.form[ref], self.mapped("put_timeline", self.form[ref])
@@ -1412,7 +1583,8 @@ class Page:
         keys, unit = ["x", "y", *(["size"] if args["kind"] == "bubble" else [])], self.group_value("unit") or self.quoted(args.get("unit", ""), "unit")
         points, lost = self.points_of(args["data_ref"]) if "data_ref" in args else (args["points"], [])
         if "data_ref" not in args:
-            self.check_numbers([p[k] for p in points for k in keys], args, unit)
+            for k in keys:
+                self.check_numbers([p[k] for p in points], args, unit or label_unit(args.get(f"{k}_axis", "")))
             self.watch(*(p["name"] for p in points))
         for name in lost:
             self.note_missing(f"「{name}」の値", "横、縦、量のどれかがないため", "グラフに載せていません")
