@@ -78,7 +78,7 @@ class DefinitionTest(unittest.TestCase):
                         self.assertTrue(c["type"] != "choice" or c["options"])
                 if t.get("ready"):
                     self.assertTrue(t["guide"] and t["sketch"])
-        self.assertEqual(75, len(READY))
+        self.assertEqual(85, len(READY))
 
     def test_mappings_name_existing_fields(self):
         for t in TYPES["types"]:
@@ -573,6 +573,75 @@ class ChartTest(unittest.TestCase):
         self.refuses(p, "1200 は n1 にありません", "put_chart", **args, series=[{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1200]}])
         p.call("put_chart", {**args, "series": [{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1180]}]})
         self.refuses(p, "「ドル」は入力にありません", "put_chart", **{**args, "line_unit": "ドル"}, series=[{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1180]}])
+
+
+class AnalysisTest(unittest.TestCase):
+    """分析用のグラフは、行と設定をアプリが写す。描けない入力は、断るか知らせる。"""
+    refuses, chart = CardTest.refuses, ChartTest.chart
+
+    def test_points_come_from_the_form_rows(self):
+        rows = [{"name": "A", "x": "1", "y": "2"}, {"name": "B", "x": "3"}, {"x": "5", "y": "-6.5"}]
+        p = page("chart.scatter", content={"xy": rows, "xAxis": "価格（円）"})
+        p.call("put_chart", {**BOX, "h": 400, "kind": "scatter", "title": "", "data_ref": "f1", "x_axis": "無視", "y_axis": "来店"})
+        data = p.parts[-1]["data"]
+        self.assertEqual((["A", ""], ["価格（円）", "来店"], [[1, 5], [2, -6.5]]), (data["categories"], [s["name"] for s in data["series"]], [s["values"] for s in data["series"]]))
+        self.assertEqual("「B」の値", p.missing[0]["what"])
+        self.assertEqual([], p.unused())
+        self.refuses(page("chart.scatter", content={"xy": rows[1:2]}), "点が1つも", "put_chart", **{**BOX, "h": 400}, kind="scatter", title="", data_ref="f1", x_axis="a", y_axis="b")
+        self.refuses(page("chart.bubble", content={"items": [{"name": "A", "x": "1", "y": "2", "size": "-3"}]}), "負の量.*report_missing", "put_chart", **{**BOX, "h": 400}, kind="bubble", title="", data_ref="f1", x_axis="a", y_axis="b", size_axis="c")
+
+    def test_points_from_notes_must_be_given_numbers(self):
+        p = page("chart.scatter", note="Aは価格100円で来店30人、Bは200円で20人")
+        args = dict(BOX, h=400, kind="scatter", title="", x_axis="価格（円）", y_axis="来店（人）", sources=["n1"])
+        self.refuses(p, "25 は n1 にありません", "put_chart", **args, points=[{"name": "A", "x": 100, "y": 25}])
+        p.call("put_chart", {**args, "points": [{"name": "A", "x": 100, "y": 30}, {"name": "B", "x": 200, "y": 20}]})
+        self.assertEqual([[100, 200], [30, 20]], [s["values"] for s in p.parts[-1]["data"]["series"]])
+
+    def test_gauge_needs_a_range(self):
+        gauge = lambda p, **args: p.call("put_chart", {**BOX, "h": 300, "title": "", **args})
+        p = page("chart.gauge", content={"value": "80", "max": "200", "target": "150"})
+        self.refuses(p, "max", "put_chart", **{**BOX, "h": 300}, title="", max=300)
+        gauge(p)
+        self.assertEqual((200, 150, [80]), (p.parts[-1]["data"]["max"], p.parts[-1]["data"]["target"], p.parts[-1]["data"]["series"][0]["values"]))
+        self.assertEqual([], p.unused())
+        q = page("chart.gauge", note="達成率は72%、件数は30件")
+        gauge(q, value=72, unit="%", sources=["n1"])
+        self.assertEqual(100, q.parts[-1]["data"]["max"])
+        self.refuses(q, "上限が入力に.*report_missing", "put_chart", **{**BOX, "h": 300}, title="", value=30, unit="件", sources=["n1"])
+        self.refuses(q, "50 は n1 にありません", "put_chart", **{**BOX, "h": 300}, title="", value=30, max=50, unit="件", sources=["n1"])
+
+    def test_settings_are_checked(self):
+        rows = [["A", "10"], ["B", "30"], ["C", "20"]]
+        self.assertEqual(5, self.chart("chart.histogram", rows, content={"binWidth": "5"})[0]["binWidth"])
+        for kind, key, value in (("chart.histogram", "binWidth", "0.001"), ("chart.pareto", "threshold", "120"), ("chart.radar", "maxValue", "20")):
+            data, p = self.chart(kind, rows, content={key: value})
+            self.assertNotIn(key, data)
+            self.assertEqual(1, len(p.missing))
+            self.assertEqual([], p.unused())
+        with self.assertRaisesRegex(tools.Refused, "77 は入力にありません"):
+            self.chart("chart.radar", rows, max_value=77)
+        self.assertIs(False, self.chart("analysis.funnel", rows, content={"showRate": False})[0]["rate"])
+        self.assertNotIn("rate", self.chart("analysis.funnel", rows, content={"showRate": True}, show_rate=False)[0])
+        for kind, bad in (("chart.pareto", [["A", "-1"]]), ("analysis.funnel", [["A", "0"]]), ("chart.radar", rows[:2])):
+            with self.subTest(kind), self.assertRaisesRegex(tools.Refused, "report_missing"):
+                self.chart(kind, bad)
+        data, p = self.chart("chart.pareto", [["A", "1", "2"]], ("項目", "今年", "昨年"))
+        self.assertEqual((["今年"], "昨年"), ([s["name"] for s in data["series"]], p.missing[0]["what"]))
+
+    def test_waterfall_totals_are_calculated(self):
+        rows = [["期首", "100"], ["増", "30"], ["期末", "150"]]
+        data, p = self.chart("chart.waterfall", rows, content={"totals": ["期首", "期末"]}, totals=["増"])
+        self.assertEqual([0, 2], data["totals"])
+        self.assertIn("150、増減を足した結果は 130", p.conflicts[0]["detail"])
+        rows[2][1] = "130"
+        self.assertEqual([], self.chart("chart.waterfall", rows, content={"totals": ["期首", "期末"]})[1].conflicts)
+
+    def test_dashboard_cards_keep_targets(self):
+        p = page("company.dashboard", content={"items": [{"label": "来客", "value": "1,350", "unit": "人", "target": "1,200", "previous": "1,250"}, {"label": "点", "value": "4"}]})
+        self.assertEqual([{"head": "来客", "value": "1,350", "unit": "人", "target": "1,200", "previous": "1,250"}, {"head": "点", "value": "4"}], CardTest.cards(self, p, data_ref="f1")["cards"])
+        q = page("company.dashboard", note="来客は1350人、目標は1200人")
+        self.refuses(q, "1300 は n1 にありません", "put_cards", **{**BOX, "h": 300}, title="", sources=["n1"], cards=[{"head": "来客", "value": "1350", "unit": "人", "target": "1300"}])
+        self.refuses(q, "数字だけ", "put_cards", **{**BOX, "h": 300}, title="", sources=["n1"], cards=[{"head": "来客", "value": "1350", "unit": "人", "target": "多め"}])
 
 
 class FlowTest(unittest.TestCase):

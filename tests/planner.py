@@ -78,7 +78,7 @@ class Planner:
                 self.part(parts[field["ref"]], field["ref"], "")
                 shown = json.dumps(content if self.kind == "proposal.before-after" else field)  # 部品に載った画像は、別に置かない
                 self.left = [n for n in self.left if f'"asset": {n}' + "}" not in shown]
-            elif "value" in field and isinstance(field["value"], str) and field["value"] not in ("はい", "いいえ") and key not in ("recommended", "columns", "side", "mode", "top", "lineUnit", "current", "start", "goal") and not (key == "center" and self.kind in ("chart.donut", "flow.cycle")) and not self.bundled(key):
+            elif "value" in field and isinstance(field["value"], str) and field["value"] not in ("はい", "いいえ") and key not in ("recommended", "columns", "side", "mode", "top", "lineUnit", "current", "start", "goal", "xAxis", "yAxis", "sizeLabel", "maxValue", "binWidth", "totals", "threshold", "value", "min", "max", "target") and not (key == "center" and self.kind in ("chart.donut", "flow.cycle")) and not self.bundled(key):
                 self.text(field["value"] if len(field["value"]) > 12 else f"{field['label']}: {field['value']}", "h3" if len(field["value"]) < 40 else "h4")
             elif key == "milestones":
                 continue
@@ -86,10 +86,12 @@ class Planner:
                 self.text("\n".join("・" + "　".join(str(v) for v in row.values()) for row in field["value"]), "h3")
         if "cards" in parts:
             self.part("put_cards", "cards", "")
+        if self.kind == "chart.gauge" and "value" in content:
+            self.put("put_chart", 200, title="達成の度合い", label="売上")
         if self.notes:
             self.free(content)
         for key, field in group.items():
-            if isinstance(field.get("value"), str) and (key in ("organization", "subject") or key in ("source", "credit") and not parts):
+            if isinstance(field.get("value"), str) and (key in ("organization", "subject") or key in ("source", "credit") and not parts and self.kind != "chart.gauge"):
                 self.text(field["value"], "h5", color="muted")
         for number in list(self.left):
             self.asset(number, 200)
@@ -99,7 +101,8 @@ class Planner:
         return "cards" in self.refs("put_cards") and key in ("pros", "cons", "issue", "action", "result", "goals", "troubles")
 
     def part(self, name, ref, title):
-        reply = self.put(name, 300 if name == "put_chart" and self.page[1] > 800 else (200 if {"put_cards", "put_table"} & self.tools.keys() else 330) if name == "put_chart" else 20, title=title, data_ref=ref, **(self.chart() if name == "put_chart" else {}))
+        more = {"columns": 4} if name == "put_cards" and self.kind == "company.dashboard" else {}
+        reply = self.put(name, 300 if name == "put_chart" and self.page[1] > 800 else (200 if {"put_cards", "put_table"} & self.tools.keys() else 330) if name == "put_chart" else 20, title=title, data_ref=ref, **(self.chart() if name == "put_chart" else more))
         if not reply["ok"] and name == "put_cards" and "columns" in self.tools[name]["properties"]:  # 高さが足りないときは、列を増やす
             reply = self.put(name, 20, title=title, data_ref=ref, columns=4)
         assert reply["ok"], reply
@@ -107,13 +110,27 @@ class Planner:
     def chart(self):
         """グラフの種類と、フォームになければ決める必要のある設定。"""
         given = self.tools["put_chart"]["properties"]
-        return {"kind": given["kind"]["enum"][0], **({"line_series": ["客単価"]} if "line_series" in given and self.refs("put_chart") else {"line_series": ["目安"]} if "line_series" in given else {})}
+        axes = {k: n for k, n in (("x_axis", "横の値"), ("y_axis", "縦の値"), ("size_axis", "量")) if k in given}
+        return {"kind": given["kind"]["enum"][0], **axes, **({"line_series": ["客単価"]} if "line_series" in given and self.refs("put_chart") else {"line_series": ["目安"]} if "line_series" in given else {})}
 
     def free(self, content):
         """ページ上の指示だけにある内容。"""
         if "put_chart" in self.tools and not self.refs("put_chart"):
             more = [{"name": "目安", "values": [1200, 1600]}] if "line_series" in self.tools["put_chart"]["properties"] else []
-            self.put("put_chart", 300, **self.chart(), title="売上", unit="万円", categories=["4月", "5月"], series=[{"name": "売上" if more else "", "values": [1200, 1600]}, *more], sources=["n1"])
+            given = self.tools["put_chart"]["properties"]
+            own = {k: v for k, v in (("points", [{"name": "4月", "x": 1200, "y": 4, "size": 5}, {"name": "5月", "x": 1600, "y": 5, "size": 4}]), ("values", [1200, 1600])) if k in given}
+            if own.get("points") and "size" not in given["points"]["items"]["properties"]:
+                own["points"] = [{k: p[k] for k in ("name", "x", "y")} for p in own["points"]]
+            if "kind" not in given and "value" not in given:
+                pass
+            elif "kind" not in given:
+                self.put("put_chart", 200, title="5月の売上", label="5月", value=1200, max=1600, unit="万円", sources=["n1"])
+            elif own:
+                self.put("put_chart", 300, **self.chart(), title="売上", unit="万円", **own, sources=["n1"])
+            elif given["kind"]["enum"] == ["radar"]:
+                self.put("put_chart", 300, **self.chart(), title="売上", unit="万円", categories=["4月", "5月", "月の数"], series=[{"name": "", "values": [1200, 1600, 4]}], sources=["n1"])
+            else:
+                self.put("put_chart", 300, **self.chart(), title="売上", unit="万円", categories=["4月", "5月"], series=[{"name": "売上" if more else "", "values": [1200, 1600]}, *more], sources=["n1"])
         if "put_table" in self.tools and not self.refs("put_table"):
             more = {"calculate": ["4月（万円）", "5月（万円）"]} if "calculate" in self.tools["put_table"]["properties"] else {}
             self.put("put_table", 120, title="売上", columns=["分類", "4月（万円）", "5月（万円）"], rows=[["売上", "1200", "1600"]], sources=["n1"], **more)

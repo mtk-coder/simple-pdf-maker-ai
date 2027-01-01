@@ -87,6 +87,7 @@
     const rowOf=key=>{const m=/^new(\d+)$/.exec(key);return m?fresh[m[1]-1]===undefined?null:'r'+fresh[m[1]-1]:/^r\d+$/.test(key)?'r'+origin[key.slice(1)]:key};
     const origin=Object.fromEntries(list().filter(s=>/^r\d+$/.test(s.key)).map(s=>[s.key.slice(1),Number(s.key.slice(1))]));
     const add=e=>{
+      if(!P.editable({part:b.part,data}).add)throw new Error('行を足せない部品のため');
       const count=list().filter(s=>/^r\d+$/.test(s.key)).length,after=e.key==='head'?-1:/^r\d+$/.test(e.key)?origin[e.key.slice(1)]:count-1,to=(after??count-1)+1;
       attempt(d=>{P.editable({part:b.part,data}).add.run(d);if(to<count)P.move({part:b.part,data:d},count,to)});
       for(const k of Object.keys(origin))if(origin[k]>=to)origin[k]++;

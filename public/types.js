@@ -42,7 +42,7 @@
     rows.at(-1).push(cell);return rows;
   }
   // 表の大きさとセルの文字数の上限。グラフにできる項目と系列の数に合わせる。
-  const gridLimits=field=>field.type==='numberTable'?{columns:partLimits.series+1,rows:partLimits.categories,cell:partLimits.label,label:partLimits.label}
+  const gridLimits=field=>field.type==='numberTable'?{columns:partLimits.series+1,rows:field.rows??partLimits.categories,cell:partLimits.label,label:partLimits.label}
     :field.type==='table'?{columns:partLimits.columns,rows:partLimits.rows,cell:partLimits.cell,label:partLimits.label}:{columns:limits.columns,rows:limits.rows};
   const textLimit=type=>type==='longText'?limits.longText:limits.text;
 

@@ -10,7 +10,7 @@ const shots=process.env.SHOTS;
 process.env.FAKE_PLANNER='1'; // 模擬のCodexに、どの種類も tests/planner.py で組み立てさせる
 
 const first=['structure.cover','structure.agenda','structure.section','structure.summary','message.overview','message.explanation','message.conclusion','message.bullets','compare.table','compare.comparison','chart.bar','visual.photo-text'];
-const later=/^(structure\.progress|flow\.(flowchart|steps|phases|schedule|gantt|history|roadmap|cycle)|compare\.ranking|chart\..*|company\.awards)$/; // stage3-browser.cjs で確かめる
+const later=/^(structure\.progress|flow\.(flowchart|steps|phases|schedule|gantt|history|roadmap|cycle)|compare\.ranking|chart\..*|company\.(awards|dashboard)|analysis\.funnel)$/; // stage3-browser.cjs で確かめる
 const kinds=T.available.map(t=>t.id).filter(id=>!first.includes(id)&&!later.test(id));
 // 見本の入力の画像は番号なので、ページの画像の番号（ref）に直す。
 function page(id,src){
