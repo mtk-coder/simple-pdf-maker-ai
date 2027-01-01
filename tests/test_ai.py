@@ -51,6 +51,14 @@ class PromptTest(unittest.TestCase):
             self.assertIn(flag, args)
         self.assertNotIn("--image", ai.arguments(Path("x"), None))
 
+    def test_unrelated_tools_are_disabled(self):
+        args = ai.arguments(Path("x"), None)
+        off = {name for flag, name in zip(args, args[1:]) if flag == "--disable"}
+        self.assertLessEqual({"apps", "plugins", "goals", "view_image", "image_generation", "browser_use", "computer_use",
+                              "in_app_browser", "tool_suggest", "sleep_tool", "shell_tool", "hooks"}, off)
+        self.assertNotIn("code_mode_host", off)
+        self.assertEqual(["--disable", "apps"], [a for a in ai.arguments(Path("x"), None, ["apps"]) if a in ("--disable", *ai.UNRELATED)])
+
     def test_missing_codex(self):
         with mock.patch.object(ai.shutil, "which", return_value=None), self.assertRaises(ai.AIError) as caught:
             ai.generate(request())
@@ -62,6 +70,20 @@ class GenerateTest(unittest.TestCase):
         patch = mock.patch.object(ai, "codex_command", lambda: FAKE)
         patch.start()
         self.addCleanup(patch.stop)
+
+    def test_only_features_of_this_codex_are_disabled(self):
+        names = ai.disabled_features(FAKE, None)
+        self.assertEqual([n for n in ai.UNRELATED if n != "image_generation"], names)
+        with mock.patch.object(ai, "UNRELATED", ["shell_tool", "no_such_feature"]):
+            self.assertEqual("生成した表題1", ai.generate(request())["blocks"][1]["text"])
+
+    def test_unreadable_feature_list_never_exposes_tools(self):
+        for command in ([sys.executable, "-c", "raise SystemExit(2)"], [sys.executable, "-c", "print('x')"], ["no-such-codex"]):
+            with self.subTest(command):
+                self.assertEqual(ai.UNRELATED, ai.disabled_features(command, None))
+        with mock.patch.object(ai, "disabled_features", return_value=["no_such_feature"]), self.assertRaises(ai.AIError) as caught:
+            ai.generate(request())
+        self.assertEqual("unavailable", caught.exception.code)
 
     def test_returns_blocks(self):
         result = ai.generate(request(snapshot="data:image/png;base64,YWJj"))

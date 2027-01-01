@@ -6,6 +6,10 @@ TIMEOUT = 300
 TEXT_LIMIT = 400_000
 TONES = ["bg", "surface", "accent", "onAccent", "text", "muted"]
 LEVELS = ["h1", "h2", "h3", "h4", "h5"]
+# 紙面の組み立てに関係のないCodexの機能。code_mode_host を外すとツールを1つも呼べなくなるので、ここに入れない。
+UNRELATED = ["shell_tool", "hooks", "apps", "plugins", "goals", "view_image", "image_generation", "browser_use",
+             "browser_use_external", "computer_use", "in_app_browser", "tool_suggest", "sleep_tool",
+             "skill_mcp_dependency_install"]
 _FIELDS = {
     "type": {"type": "string", "enum": ["text", "shape", "asset"]},
     "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"},
@@ -109,10 +113,27 @@ def codex_command():
     return [path]
 
 
-def arguments(folder, image):
+def disabled_features(command, folder):
+    """外す機能のうち、今のCodexにあるもの。知らない名前を渡すと、Codexは起動せずに止まる。
+
+    一覧を調べられないときは全部を返す。無関係なツールが見えたまま生成するより、止まるほうがよい。
+    """
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        done = subprocess.run(command + ["features", "list"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, cwd=folder, timeout=15, **options)
+    except (OSError, subprocess.TimeoutExpired):
+        return list(UNRELATED)
+    known = {line.split()[0] for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()}
+    if done.returncode or "shell_tool" not in known:
+        return list(UNRELATED)
+    return [name for name in UNRELATED if name in known]
+
+
+def arguments(folder, image, disabled=UNRELATED):
     args = ["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
-            "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "hooks", "--web-search", "disabled",
-            "--no-subagents", "--effort", "low", "--color", "never", "--cd", str(folder),
+            "--sandbox", "read-only", *(part for name in disabled for part in ("--disable", name)),
+            "--web-search", "disabled", "--no-subagents", "--effort", "low", "--color", "never", "--cd", str(folder),
             "--output-schema", str(folder / "schema.json"), "--output-last-message", str(folder / "result.json")]
     if image:
         args += ["--image", str(folder / "page.png")]
@@ -170,10 +191,11 @@ def generate(request, cancelled=lambda: False, timeout=None):
         (folder / "prompt.txt").write_bytes(prompt.encode("utf-8", "replace"))
         if image:
             (folder / "page.png").write_bytes(image)
+        disabled = disabled_features(command, folder)
         options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
         with open(folder / "prompt.txt", "rb") as source, open(folder / "log.txt", "wb") as log:
             try:
-                process = subprocess.Popen(command + arguments(folder, image), stdin=source, stdout=log, stderr=log, cwd=folder, **options)
+                process = subprocess.Popen(command + arguments(folder, image, disabled), stdin=source, stdout=log, stderr=log, cwd=folder, **options)
             except OSError:
                 raise AIError("unavailable", "Codex CLIを起動できませんでした。インストールを確認してください。") from None
             try:

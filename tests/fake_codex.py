@@ -9,7 +9,18 @@ def block(**values):
     return {**base, **values}
 
 
+# 本物と同じく、知らない機能名を渡されたら起動せずに止まる。image_generation のない版を模擬する。
+FEATURES = ["apps", "browser_use", "browser_use_external", "code_mode_host", "computer_use", "goals", "hooks", "in_app_browser",
+            "plugins", "shell_tool", "skill_mcp_dependency_install", "sleep_tool", "tool_suggest", "view_image"]
+
+
 def main():
+    if sys.argv[1:] == ["features", "list"]:
+        print("\n".join(f"{name:<40} stable             true" for name in FEATURES))
+        return
+    for flag, name in zip(sys.argv, sys.argv[1:]):
+        if flag == "--disable" and name not in FEATURES:
+            sys.exit(f"Error: Unknown feature flag: {name}")
     prompt = sys.stdin.buffer.read().decode("utf-8")
     args = sys.argv[1:]
     data = json.loads(re.search(r"<page_data>\n(.*)\n</page_data>", prompt, re.S).group(1))

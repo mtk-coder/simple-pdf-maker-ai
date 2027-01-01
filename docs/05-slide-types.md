@@ -105,7 +105,7 @@ sequenceDiagram
 | `mcp_servers.slide.default_tools_approval_mode="approve"` | 確認待ちで止まらないようにする。このサーバーだけに効く |
 | `mcp_servers.slide.tool_timeout_sec=10` | 1回の呼び出しの上限。公式の既定は60秒 |
 | `approval_policy="never"` | 読み取り専用で許されない操作を、確認なしで断る |
-| `--disable` で `apps`、`plugins`、`goals`、`view_image`、`image_generation`、`browser_use`、`computer_use`、`in_app_browser`、`tool_suggest`、`sleep_tool` など | 紙面の組み立てに関係ないツールを外す |
+| `--disable` で `apps`、`plugins`、`goals`、`view_image`、`image_generation`、`browser_use`、`computer_use`、`in_app_browser`、`tool_suggest`、`sleep_tool` など | 紙面の組み立てに関係ないツールを外す。今の生成には入れた。知らない名前を渡すとCodexが止まるので、`codex features list` にある名前だけを渡す |
 
 `-c` は手元のヘルプで非推奨とされているが、利用者の設定ファイルを書き換えずにMCPサーバーを渡せる方法として使う。`--profile` は利用者の `CODEX_HOME` への書き込みが必要なので使わない。Codexの更新で使えなくなったときは、「Codexの版が合わない」と案内する。
 
@@ -510,7 +510,7 @@ sequenceDiagram
 2. 種類の定義、選択画面、`slideType` の保存。生成にまだ使わない間は、開発用の指定がないと画面に出さない。
 3. `slide_tools.py` と `ai.py` の連携、足りない情報の表示、全ページ修正。ここで選択画面を公開する。
 
-不要なツールを外す `--disable` の指定は、今の生成にも当てはまるので、段階1より前の小さなPRで入れる。
+不要なツールを外す `--disable` の指定は、今の生成にも当てはまるので、段階1とは別の小さなPRで先に入れた（[実装観点](02-implementation.md) の3.1）。
 
 ## 9. テスト観点
 
