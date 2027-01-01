@@ -78,18 +78,18 @@ class DefinitionTest(unittest.TestCase):
                         self.assertTrue(c["type"] != "choice" or c["options"])
                 if t.get("ready"):
                     self.assertTrue(t["guide"] and t["sketch"])
-        self.assertEqual(65, len(READY))
+        self.assertEqual(75, len(READY))
 
     def test_mappings_name_existing_fields(self):
         for t in TYPES["types"]:
             fields = {f["key"]: f for f in tools.fields_of(TYPES, t)}
             for name, rule in t.get("tools", {}).items():
-                self.assertIn(name, ("put_table", "put_chart", "put_asset", "put_cards"))
+                self.assertIn(name, ("put_table", "put_chart", "put_asset", "put_cards", "put_flow", "put_timeline"))
                 self.assertLessEqual(set(rule.get("fields", [])), set(fields), t["id"])
                 for key, how in rule.get("from", {}).items():
                     with self.subTest(t["id"], field=key):
                         columns = {c["key"] for c in fields[key].get("columns", [])}
-                        used = [how[k] for k in ("head", "value", "unit", "image", "label") if k in how] + how.get("body", []) + how.get("order", []) + how.get("pivot", [])
+                        used = [how[k] for k in ("head", "value", "unit", "image", "label", "date", "end", "lane", "period", "owner") if k in how] + ([how["body"]] if isinstance(how.get("body"), str) else how.get("body", [])) + how.get("order", []) + how.get("pivot", [])
                         used += how["calculate"] if isinstance(how.get("calculate"), list) else []
                         self.assertLessEqual(set(used), columns)
                         self.assertLessEqual({*how.get("images", []), *([how["total"]] if "total" in how else [])}, set(fields))
@@ -440,7 +440,7 @@ class EveryTypeTest(unittest.TestCase):
                             self.assertTrue(reply["ok"] or re.search("以上の高さ|高すぎ|ページの中に", reply["error"]), reply)
                         names = next(t for t in TYPES["types"] if t["id"] == kind).get("tools", {})
                         made = {b.get("part") for b in p.parts}
-                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table"), ("put_chart", "chart")) if tool in names})
+                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table"), ("put_chart", "chart"), ("put_flow", "flow"), ("put_timeline", "timeline")) if tool in names})
                         if form:
                             self.assertEqual([], p.missing)
                             self.assertEqual(len(planner.sample(kind)["blocks"]), len(p.placed))
@@ -573,6 +573,76 @@ class ChartTest(unittest.TestCase):
         self.refuses(p, "1200 は n1 にありません", "put_chart", **args, series=[{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1200]}])
         p.call("put_chart", {**args, "series": [{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1180]}]})
         self.refuses(p, "「ドル」は入力にありません", "put_chart", **{**args, "line_unit": "ドル"}, series=[{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1180]}])
+
+
+class FlowTest(unittest.TestCase):
+    refuses = CardTest.refuses
+
+    def make(self, p, name, **args):
+        args = {"title": "", **BOX, **args, "h": 8}
+        reply = attempt(p, name, args)
+        if not reply["ok"] and re.search("以上", reply["error"]):
+            p.call(name, {**args, "h": int(re.search(r"(\d+) 以上", reply["error"])[1])})
+        elif not reply["ok"]:
+            raise tools.Refused(reply["error"])
+        return p.parts[-1]["data"]
+
+    def test_steps_are_copied_and_settings_win(self):
+        steps = [{"head": "受付", "body": "名前を聞く", "owner": "企画"}, {"head": "案内"}]
+        p = page("flow.flowchart", content={"steps": steps, "start": "来店", "goal": "着席"})
+        self.assertEqual({"shape": "arrow", "title": "", "source": "", "steps": steps, "start": "来店", "goal": "着席", "direction": "vertical"}, self.make(p, "put_flow", data_ref=p.flow_refs[0], start="別の言葉", direction="vertical"))
+        self.assertEqual([], p.unused())
+        q = page("flow.flowchart", content={"steps": steps}, group={"direction": "horizontal", "showOwner": False, "showNumbers": True})
+        data = self.make(q, "put_flow", data_ref=q.flow_refs[0])
+        self.assertEqual(("horizontal", True, False), (data["direction"], data["numbered"], "owner" in data["steps"][0]))
+        self.assertTrue(self.make(page("flow.steps", content={"steps": steps}), "put_flow", data_ref="f1")["numbered"])
+        self.assertNotIn("numbered", self.make(r := page("flow.steps", content={"steps": steps}, group={"showNumbers": False}), "put_flow", data_ref=r.flow_refs[0]))
+
+    def test_current_step_and_large_cycles(self):
+        steps = [{"head": h} for h in ("計画", "工事", "開店")]
+        for given, found in (("工事", 1), ("2", 1), ("３段目", 2), ("検査", None)):
+            p = page("structure.progress", content={"steps": steps, "current": given})
+            self.assertEqual(found, self.make(p, "put_flow", data_ref=p.flow_refs[0]).get("current"))
+            self.assertEqual(found is None, bool(p.missing))
+        p = page("flow.cycle", content={"steps": [{"head": f"段{i}"} for i in range(9)], "center": "改善"})
+        self.assertEqual("arrow", self.make(p, "put_flow", data_ref=p.flow_refs[0])["shape"])
+        self.assertIn("9個", p.missing[0]["reason"])
+
+    def test_dates_are_copied_and_bad_rows_are_reported(self):
+        spans = [{"name": "工事", "start": "2027-05", "end": "2027-06-20"}, {"name": "研修", "end": "2027-07"}, {"name": "逆", "start": "2027-05-10", "end": "2027-04"}, {"name": "同じ月", "start": "2027-05-10", "end": "2027-05"}]
+        p = page("flow.gantt", content={"spans": spans, "milestones": [{"date": "2027-07-10", "name": "再開"}, {"name": "未定"}]}, group={"periodUnit": "month"})
+        data = self.make(p, "put_timeline", data_ref=p.time_refs[0])
+        self.assertEqual([{"date": "2027-05", "end": "2027-06-20", "head": "工事"}, {"date": "2027-05-10", "end": "2027-05", "head": "同じ月"}], data["items"])
+        self.assertEqual(([{"date": "2027-07-10", "head": "再開"}], "month"), (data["milestones"], data["unit"]))
+        self.assertEqual(["「研修」の日付", "「逆」の日付", "節目「未定」の日付"], [m["what"] for m in p.missing])
+        self.assertEqual([], p.unused())
+        self.assertEqual([], page("flow.schedule", content={"events": [{"head": "日付なし"}]}).time_refs)
+
+    def test_dates_from_notes_need_every_part(self):
+        p = page("flow.schedule", note="4月20日に業者を決める。令和9年7月10日に再開")
+        item = lambda date: dict(sources=["n1"], items=[{"date": date, "head": "再開"}])
+        self.refuses(p, "2028年 は n1 にありません", "put_timeline", **BOX, title="", **item("2028-07-10"))
+        self.refuses(p, "21日 は n1 にありません", "put_timeline", **BOX, title="", **item("--04-21"))
+        self.refuses(p, "日付ではありません", "put_timeline", **BOX, title="", **item("2027-02-30"))
+        self.assertEqual("2027-07-10", self.make(p, "put_timeline", **item("2027-07-10"))["items"][0]["date"])
+        self.refuses(page("flow.schedule", note="2027年4月1日と5月2日"), "全部を年なし", "put_timeline", **BOX, title="", sources=["n1"], items=[{"date": "2027-04-01", "head": "a"}, {"date": "--05-02", "head": "b"}])
+        q = page("flow.gantt", note="4月から6月まで工事")
+        self.refuses(q, "items: 必要です", "put_timeline", **BOX, title="", sources=["n1"])
+        self.assertEqual("--06", self.make(q, "put_timeline", sources=["n1"], items=[{"date": "--04", "end": "--06", "head": "工事"}])["items"][0]["end"])
+
+    def test_words_keep_numbers_and_english_is_required_once(self):
+        english = {**DESIGN, "theme": {"writing": {"language": "英語"}}}
+        p = page("flow.flowchart", content={"steps": [{"head": "40席を整える"}], "start": "来店"}, design=english)
+        ref = p.flow_refs[0]
+        self.refuses(p, "日本語のまま", "put_flow", **BOX, title="Flow", data_ref=ref)
+        self.refuses(p, "数値か桁の単位が違い", "put_flow", **BOX, title="Flow", data_ref=ref, words=[{"number": 1, "head": "Set 50 seats"}])
+        data = self.make(p, "put_flow", title="Flow", data_ref=ref, start="Arrival", words=[{"number": 1, "head": "Set 40 seats"}])
+        self.assertEqual(("en", "Arrival", "Set 40 seats"), (data["lang"], data["start"], data["steps"][0]["head"]))
+
+    def test_heights_are_checked(self):
+        p = page("flow.flowchart", content={"steps": [{"head": "受付"}, {"head": "案内"}]})
+        self.refuses(p, "以上の高さ", "put_flow", **{**BOX, "h": 10}, title="", data_ref="f1")
+        self.refuses(p, "枠が高すぎ", "put_flow", **{**BOX, "h": 700}, title="", data_ref="f1")
 
 
 class CommaTest(unittest.TestCase):

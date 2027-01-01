@@ -32,7 +32,7 @@ run('stage 3: charts, flows and timelines are generated, adopted, edited by hand
   (await saved()).pages.forEach((p,i)=>{for(const key of ['missing','unverified','unused','conflicts'])assert.ok(!p.candidate[key],`${kinds[i]} ${key} ${JSON.stringify(p.candidate[key])}`)});
   await tab.click('#adoptAll');await notice('採用しました');
   const out=await pdf('all.pdf');assert.equal(out.pages,kinds.length);assert.equal(await cut(),0);assert.doesNotMatch(await tab.locator('#notice').textContent(),/収まらない|重なって/);
-  for(const w of ['420万円','その他:清掃、保険','1.焼き魚定食','全6件のうち、上位5件','途切れた所は、値がありません','客単価(右軸)','2,740'])assert.ok(out.text.includes(w.normalize('NFKC')),w);
+  for(const w of ['420万円','その他:清掃、保険','1.焼き魚定食','全6件のうち、上位5件','途切れた所は、値がありません','客単価(右軸)','2,740','お客様が連絡','担当:受付','2027年4月20日','2027年5月12日〜6月20日','業者の決定','10〜12月','毎月の見直し','地域の味コンテスト'])assert.ok(out.text.includes(w.normalize('NFKC')),w);
   if(shots)await fs.copyFile(path.join(temp,'all.pdf'),path.join(shots,`stage3-${size[0]}.pdf`));
  }
 
@@ -41,6 +41,13 @@ run('stage 3: charts, flows and timelines are generated, adopted, edited by hand
  const slices=()=>tab.locator('#stage path.slice').evaluateAll(a=>a.map(e=>e.getAttribute('d')));const before=await slices();
  await put(await field(1,'v0'),'1,210');assert.match(await tab.locator('#stage .part').textContent(),/1,420万円/);assert.notDeepEqual(await slices(),before);
  await put(await field(1,'v0'),'-5');await notice('元の値に戻しました');assert.match(await tab.locator('#stage .part').textContent(),/1,420万円/);
+
+ // 流れ図と時間軸。読めない日付は元に戻し、直すと棒の長さと並びが変わる。
+ await openPage(kinds.indexOf('flow.gantt')+1);await tab.click('#stage .block:has(.part)');
+ const spans=()=>tab.locator('#stage rect.span').evaluateAll(a=>a.map(e=>Number(e.getAttribute('width'))));const long=await spans();
+ await put(await field(1,'end'),'いつか');await notice('日付として読めません');assert.deepEqual(await spans(),long);
+ await put(await field(1,'end'),'2027年6月30日');const longer=await spans();assert.ok(longer[1]>long[1]);assert.equal((await saved()).pages[kinds.indexOf('flow.gantt')].blocks.find(b=>b.part==='timeline').data.items[0].end,'2027-06-30');
+ await openPage(kinds.indexOf('flow.flowchart')+1);await tab.click('#stage .block:has(.part)');await tab.locator('#inspector button',{hasText:'段を追加'}).click();assert.match(await tab.locator('#stage .part').textContent(),/段5/);assert.equal(await tab.locator('#stage path.arrow').count(),6);
 
  // テーマの「付けない」が、桁区切りの既定より優先される。以前の表は変わらない。
  const cost={...page('proposal.cost',src)},old={title:'以前',background:'#ffffff',blocks:[{type:'part',part:'table',x:64,y:64,w:600,h:200,data:{columns:[{label:'項目'},{label:'金額'}],rows:[['内装','30000']]}}]};
