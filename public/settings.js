@@ -225,12 +225,14 @@
       if(s.op==='copyStyle')copyStyle(find(s.from).b,list.map(x=>x.b));else runBlocks(doc,p,list.map(x=>x.b),s);
       some.add(p);lines.push({page:at(p),block:list.map(x=>nameOf(x.b)).slice(0,3).join('、')+(list.length>3?` ほか${list.length-3}個`:''),label:o.label,from:'',to:[s.op==='scale'?`${s.value}％`:'',{page:'紙面を基準に',margin:'余白の内側に',each:'選んだものどうしで'}[s.to]??'',s.op==='copyStyle'?nameOf(find(s.from).b)+'と同じ':''].filter(Boolean).join(' ')||'する',...from(s)})})}
     // ページの操作。番号は、どれも元の資料のページを指す。
+    const added=new Map();
     for(const s of kind('pages')){const o=pageOps.get(s.op);if(o)attempt(o.label,()=>{
       if(['add','duplicate'].includes(s.op)&&doc.pages.length>=M.limits.pages)throw new No(`資料は${M.limits.pages}ページまでのため`);
       if(s.op==='add'){
         const p=M.freshPage(doc.pages.length+1);if(s.title)p.title=String(s.title).slice(0,M.limits.title);if(T.ready(s.type))p.slideType=s.type;
-        const near=s.page?doc.pages.indexOf(pageOf(s,true)):-1;if(s.page&&near<0)throw new No('消すページのため');
-        doc.pages.splice(near+1,0,p);some.add(p);lines.push({page:0,label:o.label,from:'',to:`${s.page?`${s.page}ページ目の後`:'先頭'}に「${p.title}」${p.slideType?`（${T.label(p.slideType)}）`:''}`,...from(s)});return;
+        // 最後のページの後なら、並べ替えや削除があっても末尾に足す。同じ所へ続けて足すときは、指示の順に並べる。
+        const after=added.get(s.page)??(s.page?pageOf(s,true):null),end=s.page===first.length,near=end?doc.pages.length-1:after?doc.pages.indexOf(after):-1;if(after&&near<0)throw new No('消すページのため');
+        added.set(s.page,p);doc.pages.splice(near+1,0,p);some.add(p);lines.push({page:0,label:o.label,from:'',to:`${s.page?`${s.page}ページ目の後`:'先頭'}に「${p.title}」${p.slideType?`（${T.label(p.slideType)}）`:''}`,...from(s)});return;
       }
       const p=pageOf(s,s.op!=='delete'),i=doc.pages.indexOf(p);if(i<0)throw new No('消すページのため');
       if(s.op==='duplicate'){const c=copyPage(p);doc.pages.splice(i+1,0,c);some.add(c)}

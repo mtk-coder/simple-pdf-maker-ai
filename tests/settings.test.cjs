@@ -59,6 +59,8 @@ test('ページの設定と操作',()=>{
  assert.deepEqual(r.failed,[]);assert.deepEqual([r.doc.pages[1].background,r.doc.pages[1].title,r.doc.pages[1].slideType],['#eeeeee','新しい見出し','structure.cover']);assert.deepEqual(r.affected,[1]);
  r=run(d,{kind:'pages',op:'delete',page:3},{kind:'pages',op:'add',page:2,title:'まとめ'},{kind:'pages',op:'duplicate',page:1},{kind:'pages',op:'move',page:2,to:1});
  assert.deepEqual(r.doc.pages.map(p=>p.title),['二','一','一（複製）','まとめ']);assert.deepEqual(r.origins,[1,0,null,null]);assert.deepEqual(r.removed,[2]);assert.deepEqual(S.dangers(r),['・3ページ目: 「三」を消す']);
+ r=run(d,{kind:'pages',op:'move',page:3,to:2},{kind:'pages',op:'add',page:3,title:'甲'},{kind:'pages',op:'add',page:3,title:'乙'},{kind:'pages',op:'add',page:1,title:'丙'},{kind:'pages',op:'add',page:1,title:'丁'});
+ assert.deepEqual(r.doc.pages.map(p=>p.title),['一','丙','丁','三','二','甲','乙']);
  const only=doc({title:'一',background:'#ffffff',blocks:samples()});assert.equal(run(only,{kind:'pages',op:'delete',page:1}).failed.length,1);
 });
 test('フォームの全種類の入力を、案から入れられる',()=>{

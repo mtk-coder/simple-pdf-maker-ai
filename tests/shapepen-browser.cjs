@@ -44,7 +44,7 @@ run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told 
  assert.equal(await shape().locator('path').count(),2);const tidy=(await drawn())[0];
  await button('描いたまま').click();assert.equal(await shape().locator('path').count(),0);assert.equal(await shape().locator('polyline').count(),2);assert.equal((await drawn())[0].asDrawn,true);assert.deepEqual(await pressed(),['drawShape']);
  await shot('shapepen-as-drawn');await button('整えた形').click();assert.deepEqual((await drawn())[0],tidy);
- await tab.locator('#inspector select:not([data-setting])').selectOption('ellipse');assert.deepEqual(await forms(),['ellipse']);assert.deepEqual((await drawn())[0].points,tidy.points);await undo();assert.deepEqual(await drawn(),[tidy]);
+ await tab.locator('#inspector [data-setting=form]').selectOption('ellipse');assert.deepEqual(await forms(),['ellipse']);assert.deepEqual((await drawn())[0].points,tidy.points);await undo();assert.deepEqual(await drawn(),[tidy]);
  // 矢印を2本に分けて描いても、四角を4本で描いても1つになる。「線ごとに分ける」で戻せる。十字は2本のまま。
  await stroke([[450,700],[620,700]]);assert.deepEqual(await forms(),['rect','line']);await stroke([[595,682],[620,700],[595,718]]);assert.deepEqual(await forms(),['rect','arrow']);
  await undo();assert.deepEqual(await forms(),['rect','line']);await tab.keyboard.press('Control+Shift+z');await button('線ごとに分ける').click();assert.deepEqual(await forms(),['rect','line',null]);await undo();

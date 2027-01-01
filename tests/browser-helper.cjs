@@ -27,7 +27,7 @@ async function run(name,test){
   const url=await new Promise((ok,bad)=>{server.stdout.once('data',s=>ok(s.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]));server.once('exit',bad);server.once('error',bad)});
   browser=await chromium.launch({executablePath:process.env.CHROMIUM});
   const tab=waitOnLoad(await browser.newPage({viewport:{width:1440,height:1400}})),errors=[],requests=[];
-  tab.setDefaultTimeout(8000);
+  tab.setDefaultTimeout(20000); // 生成のたびに、読み分けと紙面の2回、模擬のAIを起動する
   tab.on('pageerror',e=>errors.push(e.message));
   tab.on('request',r=>{if(r.url().endsWith('/api/ai/page'))requests.push(r.postDataJSON())});
   const saved=()=>raw(tab).then(JSON.parse);
