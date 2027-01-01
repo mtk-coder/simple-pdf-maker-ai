@@ -1,0 +1,68 @@
+// 絵の説明と線のまとまり、図形ペンの図形の保存と、AIとの受け渡し。画面には依存しない。
+const test=require('node:test'),assert=require('node:assert/strict');
+const M=require('../public/model.js'),G=require('../public/generation.js'),D=require('../public/design.js');
+const strip=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
+const text=(more={})=>({id:M.id(),type:'text',x:64,y:60,w:300,h:60,text:'本文',font:20,color:'#1b2634',fill:'transparent',bold:false,level:'h3',colorTone:'text',...more});
+const pen=(strokes,more={})=>({...M.fromStrokes(strokes,'#ce2545'),note:true,...more});
+const shape=(strokes,more={})=>({...M.fromDrawing(strokes,'#17456e'),colorTone:'accent',...more});
+const walk=p=>p.slice(1).flatMap((b,i)=>Array.from({length:10},(_,k)=>[p[i][0]+(b[0]-p[i][0])*k/10,p[i][1]+(b[1]-p[i][1])*k/10])).concat([p.at(-1)]);
+const ARROW=[walk([[400,300],[600,300]]),walk([[575,280],[600,300],[575,320]])],LOOP=walk([[50,50],[380,50],[380,130],[50,130],[50,52]]);
+const open=(blocks,more={})=>M.normalize({version:1,design:M.fresh().design,pages:[{blocks,...more}]});
+const heights=blocks=>new Map(blocks.map(b=>[b.id,b.h]));
+const ai=(more={})=>({type:'text',x:64,y:60,w:300,h:60,text:'新しい本文',level:'h3',bold:false,color:'text',fill:'none',shape:'rect',asset:0,replaces:0,...more});
+
+test('説明、線の区切り、図形の形は、保存し直しても同じ。古い資料には何も足さない',()=>{
+  const blocks=[text(),pen(ARROW,{description:'ここに\n矢印'}),{id:'s',type:'shape',note:true,x:1,y:2,w:30,h:40,shape:'rect',fill:'#dcecfb',description:'ロゴ'},shape(ARROW),shape([LOOP],{asDrawn:true,own:{color:'accent'},colorTone:undefined}),shape([walk([[0,0],[80,0]])])];
+  const d=open(blocks);assert.deepEqual(strip(d.pages[0].blocks),strip(blocks));assert.deepEqual(strip(M.normalize(M.copy(d))),strip(d));
+  const old={type:'ink',x:1,y:2,w:30,h:40,points:[[0,0],[1,1]],color:'#ce2545',stroke:4};
+  for(const more of [{},{note:true},{note:true,done:true}])assert.deepEqual(strip(open([{...old,...more}]).pages[0].blocks[0]),{...old,...more});
+});
+test('壊れた区切りと長すぎる説明は場所を付けて断り、知らない形と、指示でないものの説明は取り込まない',()=>{
+  const ink=more=>({type:'ink',points:[[0,0],[.5,0],[1,1]],...more}),first=s=>open([s]).pages[0].blocks[0];
+  for(const starts of [[0],[3],[2,1],[1.5],'1',[1,1]])assert.throws(()=>first(ink({starts})),/1ページ目の1番目のブロック：手描きの線の区切り/);
+  assert.throws(()=>first(ink({note:true,description:'あ'.repeat(M.limits.description+1)})),/説明は1000文字まで/);assert.throws(()=>first(ink({note:true,description:5})),/説明は文字列/);
+  for(const more of [{form:'star'},{form:'constructor'},{description:'x'},{note:true,form:'rect',corners:[[0,0],[1,1]]},{note:true,description:'  '},{starts:[]}]){const b=first(ink(more));for(const k of ['form','corners','description','starts'])assert.ok(!(k in b),JSON.stringify(more))}
+  for(const corners of [[[0,0]],[[0,0],[1,'x']],'x'])assert.ok(!first(ink({form:'line',corners})).corners);assert.deepEqual(first(ink({form:'line',corners:[[0,0],[9,1]]})).corners,[[0,0],[1,1]]);
+});
+test('描いた線は、見分けても元のまま残る。正方形に近い四角は正方形にそろえる',()=>{
+  const b=shape([walk([[100,100],[200,100],[200,194],[100,194],[100,102]])]);assert.equal(b.form,'rect');assert.equal(b.w,b.h);
+  const back=M.strokesOf(b)[0];assert.ok(Math.abs(back[0][0]-100)<.01&&Math.abs(back[0][1]-100)<.01);assert.deepEqual(M.strokesOf(shape(ARROW)).map(s=>s.length),ARROW.map(s=>s.length));
+});
+test('説明と何本かの線は、どの生成の方法でも、位置と形と一緒にAIへ渡る',()=>{
+  const blocks=[text(),pen(ARROW,{description:'右向きの矢印'}),pen([LOOP]),{type:'shape',note:true,x:400,y:500,w:90,h:80,shape:'round',description:'ロゴを置く場所'},pen(ARROW,{description:'済んだ',done:true})];
+  for(const [mode,more] of [['page',{}],['all',{}],['range',{}],['page',{method:'tools'}],['all',{slideType:'message.bullets'}]]){
+    const {notes}=G.request(open(blocks,more),0,mode),[arrow,loop,frame]=notes;assert.equal(notes.length,3);
+    assert.equal(arrow.description,'右向きの矢印');assert.equal(arrow.strokes.length,2);assert.deepEqual([arrow.strokes[0][0],arrow.strokes[0].at(-1),arrow.strokes[1].at(-1)],[[400,300],[600,300],[575,320]]);assert.ok(!arrow.points);
+    assert.ok(loop.points&&!loop.strokes&&!('description' in loop));assert.deepEqual(frame,{kind:'shape',x:400,y:500,w:90,h:80,shape:'round',description:'ロゴを置く場所'});
+  }
+});
+test('囲みは、何本かの線の絵でも1本ずつ見る。図形ペンの図形は囲みにならない',()=>{
+  const hit=(...b)=>{const d=open([text(),...b]);return G.range(d,d.pages[0])};
+  assert.equal(hit(pen([LOOP,...ARROW])).targets.length,1);assert.equal(hit(pen([LOOP,...ARROW])).outlines,1);assert.equal(hit(pen(ARROW)).outlines,0);assert.equal(hit(shape([LOOP])).outlines,0);
+});
+test('図形ペンの図形は、形と向きを添えた完成物としてAIへ渡る。画像の代わりにはならない',()=>{
+  const d=open([text(),shape(ARROW),shape([LOOP],{asDrawn:true})]),assets=G.request(d,0,'page').blocks.filter(b=>b.type==='asset');
+  assert.deepEqual(assets.map(b=>[b.asset,b.kind,b.form,b.direction]),[[1,'手描き','矢印','右'],[2,'手描き',undefined,undefined]]);
+  const plan=more=>G.shortage(open([more],{slideType:'visual.floor-plan'}).pages[0]);assert.match(plan(shape(ARROW))??'',/画像が必要/);assert.equal(plan(shape(ARROW,{asDrawn:true})),null);
+});
+test('返答から漏れた図形は元の場所に残り、指示があるときに限って消せる',()=>{
+  const arrow=shape(ARROW),note={type:'text',note:true,x:400,y:700,w:200,h:40,text:'矢印を消して',font:20,color:'#7a1733',fill:'transparent'};
+  const run=(blocks,result,mode='page')=>{const d=open(blocks);return G.propose(result,d,0,mode,heights)},inked=r=>r.candidate.blocks.filter(b=>b.type==='ink');
+  const same=b=>assert.deepEqual(strip(b),strip(open([arrow]).pages[0].blocks[0]));
+  for(const removed of [undefined,[],[7],'1'])same(inked(run([text(),arrow,note],{blocks:[ai()],removed}))[0]);
+  const gone=run([text(),arrow,note],{blocks:[ai()],removed:[1]});assert.deepEqual(inked(gone),[]);assert.equal(gone.dropped,1);
+  same(inked(run([text(),arrow],{blocks:[ai()],removed:[1]}))[0]);assert.equal(run([text(),arrow],{blocks:[ai()]}).dropped,0);
+  // 置き直したものは、場所だけが変わる。同じ図形は1つだけ。
+  const moved=inked(run([text(),arrow],{blocks:[ai(),ai({type:'asset',asset:1,x:400,y:500,w:208,h:48}),ai({type:'asset',asset:1,x:0,y:0})]}));assert.equal(moved.length,1);assert.deepEqual([moved[0].form,moved[0].points,moved[0].colorTone],['arrow',arrow.points,'accent']);
+  // 図形だけが残る返答は、紙面の内容がないので失敗のまま。
+  assert.throws(()=>run([text(),arrow],{blocks:[]}),/紙面の内容がありません/);
+  // 範囲指定。対象の図形も、範囲の外の図形も残る。重なり順も同じ。
+  const loop=pen([LOOP]),inside=shape([walk([[60,125],[300,125]])]),words={...note,text:'短く'};
+  const part=run([inside,text(),arrow,loop,words],{blocks:[ai({text:'短い',replaces:2})]},'range').candidate.blocks;assert.deepEqual(part.map(b=>b.form??b.text),['line','短い','arrow']);
+  assert.deepEqual(run([inside,text(),arrow,loop,words],{blocks:[ai({text:'短い',replaces:2})],removed:[1,2]},'range').candidate.blocks.map(b=>b.form??b.text),['短い','arrow'],'範囲の外は、消すと返されても残る');
+});
+test('図形の色は、選ぶまでテーマに従う。取り込んだ線も、テーマの色に合わせられる',()=>{
+  const d=open([shape(ARROW)]),b=d.pages[0].blocks[0];d.design.template='pop';D.apply(d);assert.equal(b.color,D.templates.pop.colors.accent);
+  D.setColor(b,'color','#008844');d.design.template='natural';D.apply(d);assert.equal(b.color,'#008844');D.resetColors(b,d.design);assert.equal(b.color,D.templates.natural.colors.accent);
+  const old=open([{type:'ink',points:[[0,0],[1,1]],color:'#ce2545'}]).pages[0].blocks[0];assert.ok(D.isLoose(old));D.followTheme(old,[]);assert.equal(old.colorTone,'accent');assert.ok(!old.fillTone);
+});

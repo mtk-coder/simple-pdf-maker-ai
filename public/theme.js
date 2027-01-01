@@ -91,6 +91,14 @@
     const highlight=theme.accentColor??accent;
     return {bg,surface,accent,onAccent:pick(['#ffffff',text],[accent]),text,muted,highlight,onHighlight:pick(['#ffffff',text],[highlight]),accentText:adjust(accent,[bg,surface]),highlightText:adjust(highlight,[bg,surface])};
   }
+  // 部品1つに選んだ色（design.js の partColors）を、配色に重ねる。選んでいない色はテーマのまま使い、選んだ色の上に載る文字だけを読める色に直す。
+  function withOwn(c,own){
+    if(!own||!Object.keys(own).length)return c;
+    const bg=isHex(own.fill)?own.fill:c.bg,clear=own.surface==='transparent',surface=clear?bg:own.surface??c.surface,accent=own.accent??c.accent,text=own.text??c.text;
+    let muted=c.muted;if(own.text||own.fill)for(let t=.35;t>=0;t-=.05){muted=mix(text,bg,t);if(reads(muted,[bg]))break}
+    const on=pick(['#ffffff',text],[accent]);
+    return {...c,bg,surface:clear?'transparent':surface,accent,text,muted,...(own.accent?{onAccent:on,highlight:accent,onHighlight:on}:{}),accentText:adjust(accent,[bg,surface])};
+  }
   // 選んだ色のままでは読みにくく、文字色を変えた組み合わせ。
   function colorWarnings(c){
     return [['メイン','accent'],['アクセント','highlight']].filter(([,k])=>c[k+'Text']&&c[k+'Text']!==c[k]&&c[k]!==c.bg&&(k==='accent'||c.highlight!==c.accent)).map(([name])=>name);
@@ -203,6 +211,6 @@
     if(frame)out.drawnByApp=frame.items.map(i=>i.kind==='logo'?'ロゴ':i.text);
     return Object.keys(out).length?out:null;
   }
-  const exports={fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,amounts,cardValue,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
+  const exports={withOwn,isHex,fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,amounts,cardValue,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfTheme=exports;
 })(globalThis);

@@ -61,6 +61,12 @@ run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told 
  await tab.mouse.click(...await at([200,40]));await tab.getByLabel('線の色').fill('#aa3300');await tab.getByLabel('線の色').dispatchEvent('change');await tab.getByLabel('線の太さ').fill('9');await tab.getByLabel('線の太さ').press('Tab');
  now=(await drawn())[0];assert.deepEqual([now.color,now.stroke],['#aa3300',9]);const look=await shape().locator('path').first().evaluate(e=>[e.getAttribute('stroke'),e.getAttribute('stroke-width')]);assert.deepEqual(look,['#aa3300','9']);
 
+ // 色は右パネルの「色」の一覧にあり、テーマの色に戻せる。選んでいない図形は、テーマを変えると一緒に変わる。
+ assert.deepEqual(now.own,{color:'accent'});await tab.click('#themeColors');assert.deepEqual([(await drawn())[0].color,(await drawn())[0].colorTone],[was.color,'accent']);
+ await tab.click('#tabSettings');await tab.locator('#designTemplate').selectOption('pop');assert.notEqual((await drawn())[0].color,was.color);assert.equal(await tab.inputValue('#shapeColor'),(await drawn())[0].color);await tab.click('#undo');await tab.click('#undo');assert.deepEqual(await drawn(),[now]);await tab.click('#tabPage');
+ // 図形ペンの色を選ぶと、その色で描く。
+ await tab.fill('#shapeColor','#008844');await tab.click('#drawShape');await stroke([[450,700],[600,800]]);const green=(await drawn())[1];assert.deepEqual([green.color,green.own],['#008844',{color:'accent'}]);await undo();await tab.click('#move');
+
  // PDFに、線の図形として出る。再読込、JSON、複製でも残る。
  const printed=await pdf('shapes.pdf');assert.match(printed.text,/一の本文/);assert.equal(await tab.locator('#printer .drawn path').count(),1);assert.equal(await tab.locator('#printer .touch').count(),0);assert.doesNotMatch(printed.raw,/\/Subtype ?\/Image/);
  const kept=plain((await saved()).pages);await tab.reload();assert.deepEqual(plain((await saved()).pages),kept);assert.deepEqual(await pressed(),['move']);

@@ -47,7 +47,7 @@ run('theme settings: three groups, colours, logo, header and footer, locked page
  // 固定したページは見た目を保ち、ページの増減で番号だけが変わる。
  await tab.click('#lock');const before=await tab.locator('#stage').innerHTML();await tab.click('#tabSettings');await fill('companyText','別の会社');await tab.click('#setLook');await color('mainColor','#7a1f5c');
  assert.equal(await tab.locator('#stage').innerHTML(),before);
- await openPageFrom(1);await tab.click('#addPage');await openPage(3);assert.deepEqual(await items(),['社外秘','2027年4月1日','架空商店','架空の報告','3']);
+ await openPageFrom(1);await tab.click('#addPage');await tab.click('.picker-auto');await openPage(3);assert.deepEqual(await items(),['社外秘','2027年4月1日','架空商店','架空の報告','3']);
  await openPage(4);assert.ok((await items()).includes('別の会社'));
 
  // 本文と重なれば知らせる。

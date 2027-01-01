@@ -20,7 +20,7 @@ run('46 types: chosen, filled in, generated, adopted and printed with cards, com
  const src=await tab.evaluate(()=>{const c=document.createElement('canvas');c.width=300;c.height=200;const g=c.getContext('2d');g.fillStyle='#7aa0c0';g.fillRect(0,0,300,200);return c.toDataURL('image/png')});
  const doc=(ids,theme)=>({version:1,title:'全種類（架空）',width:1056,height:594,design:design(theme),pages:ids.map(id=>page(id,src))});
  // 選択画面に出て、探せる。
- await tab.click('#chooseType');assert.equal(await tab.locator('.picker-groups button').count(),11);await tab.fill('#typePicker input[type=search]','評価');assert.ok((await tab.locator('#typePicker').textContent()).includes('評価表'));await tab.keyboard.press('Escape');if(await tab.locator('#typePicker').isVisible())await tab.keyboard.press('Escape');
+ await tab.click('#chooseType');assert.equal(await tab.locator('.picker-groups button').count(),10);await tab.fill('#typePicker input[type=search]','評価');assert.ok((await tab.locator('#typePicker').textContent()).includes('評価表'));await tab.keyboard.press('Escape');if(await tab.locator('#typePicker').isVisible())await tab.keyboard.press('Escape');
 
  await load(doc(kinds));const before=await saved();
  await tab.click('#generateAll');await tab.locator('#notice').filter({hasText:'46ページの修正案ができました'}).waitFor({timeout:60000});

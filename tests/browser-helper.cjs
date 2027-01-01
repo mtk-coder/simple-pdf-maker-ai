@@ -15,7 +15,8 @@ const ready=tab=>tab.waitForFunction(()=>document.documentElement.dataset.ready=
 // 保存を待ってから読む。止まっているときは、残っている元のデータを返す。
 const settled=tab=>tab.waitForFunction(()=>document.documentElement.dataset.ready==='true'&&document.querySelector('#saveBox').dataset.state!=='saving');
 // 開いた直後と再読込の直後は、復元が終わるまで待つ。
-function waitOnLoad(tab){for(const name of ['goto','reload']){const original=tab[name].bind(tab);tab[name]=async(...args)=>{const r=await original(...args);await ready(tab);return r}}return tab}
+// 初めて開いたときの種類の選択は、page-start-browser.cjs だけで確かめる。ほかのテストは、使ったことのあるブラウザーとして始める。
+function waitOnLoad(tab){tab.addInitScript(()=>{try{localStorage.setItem('simple-pdf-maker-welcomed','1')}catch{}});for(const name of ['goto','reload']){const original=tab[name].bind(tab);tab[name]=async(...args)=>{const r=await original(...args);await ready(tab);return r}}return tab}
 const raw=async tab=>{await settled(tab);return db(tab)};
 const put=async(tab,json)=>{await settled(tab);await db(tab,json)};
 async function run(name,test){
