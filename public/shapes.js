@@ -2,7 +2,9 @@
 (function(root){
   "use strict";
   // 保存データに残る識別子なので、公開後にキーを変えたり消したりしない。
-  const forms=Object.freeze({line:'線',arrow:'矢印',rect:'四角',round:'角丸の四角',ellipse:'円・楕円',triangle:'三角',diamond:'ひし形'});
+  // 名前は、ほかの設定と同じ一覧（block-settings.json）に書く。
+  const {basic}=typeof module!=='undefined'?require('./block-settings.json'):root.BlockSettings;
+  const forms=Object.freeze({...basic.find(f=>f.key==='form').options});
   const has=form=>typeof form==='string'&&Object.hasOwn(forms,form);
   // これより小さい線は、点や書き損じとみなして図形にしない。
   const SMALL=14;

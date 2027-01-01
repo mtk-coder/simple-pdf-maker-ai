@@ -32,7 +32,8 @@
   // 手描きが、今の文字や図に重ねて書いてあるか。下線、丸囲み、蛍光ペンなど。
   const marked=(b,blocks)=>blocks.some(q=>!q.note&&['text','part','image'].includes(q.type)&&meets(b,q));
   // 手描きの大きさは、大きさについての指示があるときだけ変える。そのときも縦横比は保つ。
-  const asksSize=p=>pending(p).some(b=>/大き|小さ|拡大|縮小|サイズ|縮め|広げ|倍/.test(b.text??b.description??''));
+  // 大きさの指示を、もう設定の変更で反映していれば（applied）、ここでは変えない。
+  const asksSize=(p,applied=[])=>!applied.some(a=>/大きさ|文字サイズ|ページサイズ|拡大|幅|高さ/.test(a.split('：')[0]))&&pending(p).some(b=>/大き|小さ|拡大|縮小|サイズ|縮め|広げ|倍/.test(b.text??b.description??''));
   // AIの示した枠の中央に、元の大きさのまま置く。場所が同じなら、元の値をそのまま使う。
   function handBox(b,at,area,resize){
     if(['x','y','w','h'].every(k=>Math.abs(at[k]-b[k])<=1))return {x:b.x,y:b.y,w:b.w,h:b.h};
@@ -170,17 +171,18 @@
   }
 
   // ratioOf は、画像の元の縦横比を返す。
-  function request(doc,index,mode,ratioOf=b=>b.w/b.h){
+  // applied は、先に反映した設定の説明。同じ指示に、設定と紙面の両方が書いてあるときだけ渡す。
+  function request(doc,index,mode,ratioOf=b=>b.w/b.h,applied=[]){
     const p=doc.pages[index],typed=usesTools(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
     const aimed=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
     return {mode,...(!typed?{}:p.slideType?{slideType:p.slideType,input:T.current(p,number)}:{method:p.method}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
-      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
+      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),...(applied.length?{applied}:{}),
       blocks:shown(p,typed).map(b=>{
         const style=typed||part?L.describe(b):null,mark=b=>({...aimed(b),...(style?{style}:{})});
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(tidy(b)?{form:S.forms[b.form],...(b.form==='arrow'?{direction:S.facing(b)}:{})}:{}),...(isHand(b)?{hand:true,...(marked(b,finished(p))?{over:true}:{}),...(asksSize(p)?{}:{keep:true}),strokes:sketch(b)}:{}),...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(tidy(b)?{form:S.forms[b.form],...(b.form==='arrow'?{direction:S.facing(b)}:{})}:{}),...(isHand(b)?{hand:true,...(marked(b,finished(p))?{over:true}:{}),...(asksSize(p,applied)?{}:{keep:true}),strokes:sketch(b)}:{}),...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
       })};
   }
 
@@ -229,7 +231,7 @@
   // 返答の段階が5種類のどれでもないときは、置き換える文字の段階か、本文にする。
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
-  function convert(result,doc,index,part=null){
+  function convert(result,doc,index,part=null,applied=[]){
     const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),sources=new Map(),styles=new Map(),before=part?part.targets:shown(p,typed),report={changes:[],missing:[],recolored:[],restyled:[]};
     const origin=new Map(); // 手描きなどの素材が、どれの続きか
     // 範囲の中の部品の中身。位置が返らなくても、直した部品は元の場所に残す。
@@ -258,7 +260,7 @@
       const held=s.type==='asset'?kept[s.asset-1]:before[(part?s.replaces:typed?s.source:0)-1];
       if(held?.pin)Object.assign(at,box(held));
       else if(held?.angle){const given={...box(s),angle:held.angle},r=A.bounds(given);Object.assign(at,given.w>=8&&given.h>=8&&r.x>=area.x-4&&r.y>=area.y-4&&r.x+r.w<=right+4&&r.y+r.h<=bottom+4?box(given):box(held))}
-      if(held&&isHand(held)&&!held.pin)Object.assign(at,handBox(held,box(s),area,asksSize(p)));
+      if(held&&isHand(held)&&!held.pin)Object.assign(at,handBox(held,box(s),area,asksSize(p,applied)));
       const fillTone=['bg','surface','accent',...extra].includes(s.fill)?s.fill:null;
       if(s.type==='asset'){
         const original=kept[s.asset-1];
@@ -338,11 +340,11 @@
   }
 
   // 返答から、ページの修正案を作る。measure は、各文章に必要な高さを返す。
-  function propose(result,doc,index,mode,measure){
+  function propose(result,doc,index,mode,measure,applied=[]){
     const p=doc.pages[index],part=mode==='range'?range(doc,p):null,findings=M.findings(result);
     // 作れる部分がなく、足りない情報だけが返った。修正案は作らない。
     if(findings.missing&&!result.blocks?.length)return {candidate:null,dropped:0,missing:findings.missing};
-    const {blocks,merge,dropped,report}=convert(result,doc,index,part);
+    const {blocks,merge,dropped,report}=convert(result,doc,index,part,applied);
     if(part){
       // 置き換えた文章も、フォームの値と照らし合わせる。
       const texts=(result.blocks??[]).flatMap(s=>{const old=part.targets[s?.replaces-1];return old?.type==='text'&&s.type==='text'&&typeof s.text==='string'?[{before:old.text,now:s.text}]:[]});

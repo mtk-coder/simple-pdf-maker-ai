@@ -1,5 +1,5 @@
 // 手描きペンで書いた字や絵が、描いたままPDFに残り、まとまりとして扱え、AIの生成でも消えないことを、実際の画面で確かめる。
-// 場面の名前（writing、pens、limits、output、ai）を付けると、分けて走らせられる。
+// 場面の名前（writing、pens、limits、output、ai）か 1/3 などの引数で、分けて走らせられる。
 const assert=require('node:assert/strict'),path=require('node:path');
 const run=require('./browser-helper.cjs'),M=require('../public/model.js');
 
@@ -117,7 +117,7 @@ const scenes={
   await tab.click('#lock');await tab.click('#tabSettings');await tab.locator('#designTemplate').selectOption('pop');assert.deepEqual(plain(await drawn()),plain(was));
  },
  // どの生成の方法でも、描いたまま残る。消えるのは指示したときだけ。
- async ai({tab,drawn,requests,load,saved,note,notice,openPage,undo,stroke,shot}){
+ async ai({tab,drawn,requests,load,saved,note,notice,idle,openPage,undo,shot}){
   const one=hand([...KANA(450,700),...KANA(490,700)].map(walk),{look:{clear:20}}),pages=doc().pages;for(const p of pages)p.blocks.push(one);await load(doc(pages));const ink=(await drawn())[0];
   const same=(b,name)=>{assert.ok(b,name);for(const k of ['hand','color','stroke','points','starts','w','h','look'])assert.deepEqual(b[k],ink[k],`${name} ${k}`)},inked=p=>p.candidate.blocks.filter(b=>b.type==='ink');
   const ask=async(n,words)=>{await openPage(n);await note(words);requests.length=0;await tab.click('#generate');await notice('修正案ができました');const p=(await saved()).pages[n-1];await tab.click('#discard');await undo();await undo();await undo();return p};
@@ -130,23 +130,18 @@ const scenes={
   // 範囲指定と全ページ修正。固定したページは変わらない。
   await load(doc(pages));await tab.click('#addShape');for(const [i,v] of [30,30,370,130].entries()){await tab.locator('#inspector .geom input').nth(i).fill(String(v));await tab.keyboard.press('Tab')}
   await tab.click('#generateRange');await notice('修正案ができました');const p=(await saved()).pages[0];same(inked(p)[0],'範囲の外');assert.deepEqual([inked(p)[0].x,inked(p)[0].y],[ink.x,ink.y]);await tab.click('#discard');
-  await openPage(3);await tab.click('#lock');const locked=plain((await saved()).pages[2]);await tab.click('#generateAll');await tab.locator('#busy').waitFor();await tab.waitForFunction(()=>document.querySelector('#busy').hidden);const end=(await saved()).pages;same(inked(end[0])[0],'全ページ');same(inked(end[1])[0],'全ページ');assert.deepEqual(plain(end[2]),locked);
+  await openPage(3);await tab.click('#lock');const locked=plain((await saved()).pages[2]);await tab.click('#generateAll');await idle();const end=(await saved()).pages;same(inked(end[0])[0],'全ページ');same(inked(end[1])[0],'全ページ');assert.deepEqual(plain(end[2]),locked);
  },
 };
 
-const only=process.argv.slice(2);
-for(const name of only)if(!scenes[name])throw new Error('場面がありません: '+name);
-run(`the freehand pen keeps handwriting as drawn (${only.join(', ')||'all'})`,async kit=>{
+run.scenes('the freehand pen keeps handwriting as drawn',Object.fromEntries(Object.entries(scenes).map(([name,scene])=>[name,kit=>{
  const {tab,saved}=kit;
  const at=async([x,y])=>{const r=await tab.locator('#stage').boundingBox(),k=r.width/794;return [r.x+x*k,r.y+y*k]};
- const more={at,
+ return scene({...kit,at,
   drawn:async(n=0)=>(await saved()).pages[n].blocks.filter(b=>b.type==='ink'&&!b.note),
   stroke:async(points,up=true)=>{await tab.mouse.move(...await at(points[0]));await tab.mouse.down();for(const p of points.slice(1))await tab.mouse.move(...await at(p),{steps:6});if(up)await tab.mouse.up()},
   tap:async p=>tab.mouse.click(...await at(p)),
   undo:()=>tab.click('#undo'),redo:()=>tab.click('#redo'),
   button:name=>tab.locator('#inspector').getByRole('button',{name,exact:true}),
-  pressed:()=>tab.evaluate(()=>['move','draw','drawHand','drawShape'].filter(id=>document.getElementById(id).getAttribute('aria-pressed')==='true')),
-  shot:name=>process.env.SHOTS&&tab.screenshot({path:path.join(process.env.SHOTS,name+'.png')}),
- };
- for(const name of only.length?only:Object.keys(scenes)){const from=Date.now();await scenes[name]({...kit,...more});console.log(`  ${name} ${((Date.now()-from)/1000).toFixed(0)}秒`)}
-});
+  pressed:()=>tab.evaluate(()=>['move','draw','drawHand','drawShape'].filter(id=>document.getElementById(id).getAttribute('aria-pressed')==='true'))});
+}])));

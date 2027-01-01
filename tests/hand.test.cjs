@@ -53,6 +53,8 @@ test('AIには、手描きの場所、形、重ねて書いたものかを伝え
   }
   const [big]=sent([many]);assert.ok(big.strokes.length<=12&&big.strokes.flat().length<=60);
   assert.equal(sent([text(),hand(SIGN),note('サインを大きくして')])[0].keep,undefined);assert.equal(sent([text(),hand(SIGN),note('本文を短く')])[0].keep,true);
+  // 大きさの指示を、もう設定で反映していれば、手描きの大きさは変えさせない。文字にある「大きく」だけでは止めない。
+  const both=open([text(),hand(SIGN),note('本文を大きくして、短くまとめて')]),kept=applied=>G.request(both,0,'page',undefined,applied).blocks.find(b=>b.hand).keep;assert.deepEqual([kept(),kept(['資料全体の文字サイズ（本文）：20 → 22']),kept(['資料全体の資料名：「大きさ」'])],[undefined,true,undefined]);
   const tidy=sent([hand([walk([[450,300],[600,300]])],{form:'line'})])[0];assert.deepEqual([tidy.form,tidy.hand,tidy.strokes],['線',undefined,undefined]);
 });
 test('生成しても、手描きは中身も大きさも変わらず、いちばん前に残る。消えるのは指示したときだけ',()=>{
@@ -66,6 +68,7 @@ test('生成しても、手描きは中身も大きさも変わらず、いち�
     // 紙面の端からはみ出さない。大きくする指示では、縦横比を保つ。
     const edge=inked(run([text(),b],{blocks:[ai(),ai({type:'asset',asset:1,x:780,y:1110,w:10,h:10})]},'page',more))[0];assert.ok(edge.x+edge.w<=794&&edge.y+edge.h<=1123&&edge.w===b.w);
     const grown=inked(run([text(),b,note('サインを大きくして')],{blocks:[ai(),ai({type:'asset',asset:1,x:100,y:500,w:b.w*2,h:b.h*3})]},'page',more))[0];assert.ok(Math.abs(grown.w-b.w*2)<1&&Math.abs(grown.h-b.h*2)<1);assert.deepEqual(grown.points,was.points);
+    const applied=G.propose({blocks:[ai(),ai({type:'asset',asset:1,x:100,y:500,w:b.w*2,h:b.h*3})]},open([text(),b,note('本文を大きく、短く')],more),0,'page',heights,['資料全体の文字サイズ（本文）：20 → 22']);assert.deepEqual([inked(applied)[0].w,inked(applied)[0].h],[b.w,b.h]);
     assert.deepEqual(inked(run([text(),b,note('サインを消して')],{blocks:[ai()],removed:[1]},'page',more)),[]);assert.equal(inked(run([text(),b],{blocks:[ai()],removed:[1]},'page',more)).length,1);
   }
   // 文字の枠が新しく重なったら知らせる。もともと重ねてあった下線は知らせない。

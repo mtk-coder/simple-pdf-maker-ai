@@ -1,45 +1,12 @@
-// テーマ設定（全ページ共通）の項目、検証、色の計算、ロゴとヘッダー・フッターの配置。項目はここだけに定義し、設定画面はここから作る。
+// テーマ設定（全ページ共通）の項目、検証、色の計算、ロゴとヘッダー・フッターの配置。
 // 値があるものだけを design.theme に残す。何も設定しない資料は、見た目もAIへの指示も変わらない。画面には依存しない。
 (function(root){
   "use strict";
-  const option=(id,label)=>({id,label});
-  const slots=[option('headerLeft','ヘッダー 左'),option('headerCenter','ヘッダー 中央'),option('headerRight','ヘッダー 右'),option('footerLeft','フッター 左'),option('footerCenter','フッター 中央'),option('footerRight','フッター 右')];
-  const corners=[option('topLeft','左上'),option('topRight','右上'),option('bottomLeft','左下'),option('bottomRight','右下')];
-  // キーと選択肢のIDは保存データに残るので、公開後に変えたり消したりしない。
+  // 項目の名前、選択肢、置き場所は document-settings.json だけに書く。ここでは、画面が使う形に直す。
+  const defs=typeof module!=="undefined"?require('./document-settings.json'):root.DocumentSettings;
+  const types={flag:'boolean',words:'textarea'};
   // tab は設定画面の置き場所、now はすぐに反映するか（ないものは次のAI生成から）、ai はAIへ渡すときのまとまり、auto は空欄の表示。
-  const fields=[
-    {key:'mainColor',label:'メイン',type:'color',tab:'look',group:'色',now:true,tone:'accent',ai:'colors'},
-    {key:'accentColor',label:'アクセント',type:'color',tab:'look',group:'色',now:true,tone:'highlight',ai:'colors'},
-    {key:'bgColor',label:'背景',type:'color',tab:'look',group:'色',now:true,tone:'bg',ai:'colors'},
-    {key:'margin',label:'左右の余白',type:'choice',tab:'look',group:'余白',auto:'デザインに合わせる',options:[option('narrow','狭い'),option('normal','標準'),option('wide','広い')],ai:'look'},
-    {key:'headingStyle',label:'見出しの飾り',type:'choice',tab:'look',group:'見出し',now:true,options:[option('underline','下線'),option('band','帯'),option('left','左線'),option('none','なし')],ai:'look'},
-    {key:'corner',label:'図形の角',type:'choice',tab:'look',group:'図形',now:true,detail:true,options:[option('square','角ばった'),option('round','丸い')],ai:'look'},
-    {key:'shadow',label:'図形に影を付ける',type:'boolean',tab:'look',group:'図形',now:true,detail:true,ai:'look'},
-    {key:'rules',label:'罫線の量',type:'choice',tab:'look',group:'表とグラフ',now:true,detail:true,options:[option('less','少なめ'),option('normal','標準'),option('more','多め')],ai:'look'},
-    {key:'chartColors',label:'系列の色',type:'choice',tab:'look',group:'表とグラフ',now:true,detail:true,options:[option('distinct','見分けやすさ優先'),option('warm','暖色'),option('cool','寒色')],ai:'look'},
-    {key:'audience',label:'読み手',type:'text',tab:'text',group:'読み手と目的',suggest:['社内','顧客','取引先','経営層','初心者','専門家','一般の方'],ai:'writing'},
-    {key:'purpose',label:'目的',type:'text',tab:'text',group:'読み手と目的',suggest:['提案','報告','説明','案内','依頼','教育','紹介'],ai:'writing'},
-    {key:'tone',label:'文体',type:'choice',tab:'text',group:'文章の調子',options:[option('polite','です・ます'),option('plain','である'),option('short','体言止め')],ai:'writing'},
-    {key:'amount',label:'情報量',type:'choice',tab:'text',group:'文章の調子',options:[option('less','少なめ（発表用）'),option('normal','標準'),option('more','多め（配布用）')],ai:'writing'},
-    {key:'language',label:'AIが書く言語',type:'choice',tab:'text',group:'言語',options:[option('ja','日本語'),option('en','英語')],ai:'writing'},
-    {key:'formality',label:'かたさ',type:'choice',tab:'text',group:'文章の調子',detail:true,options:[option('soft','やわらかい'),option('normal','標準'),option('formal','かたい')],ai:'writing'},
-    {key:'era',label:'年の書き方',type:'choice',tab:'text',group:'表記のルール',detail:true,options:[option('western','西暦'),option('japanese','和暦')],ai:'notation'},
-    {key:'digits',label:'数字の桁区切り',type:'choice',tab:'text',group:'表記のルール',detail:true,options:[option('comma','付ける（1,200）'),option('none','付けない（1200）')],ai:'notation'},
-    {key:'useWords',label:'使ってほしい言葉',type:'textarea',limit:200,tab:'text',group:'表記のルール',detail:true,ai:'notation'},
-    {key:'avoidWords',label:'避けたい言葉',type:'textarea',limit:200,tab:'text',group:'表記のルール',detail:true,ai:'notation'},
-    {key:'logo',label:'ロゴ',type:'logo',tab:'frame',group:'ロゴ',now:true},
-    {key:'logoPosition',label:'ロゴの位置',type:'choice',tab:'frame',group:'ロゴ',now:true,auto:'右上',options:corners},
-    {key:'logoPages',label:'ロゴを出すページ',type:'choice',tab:'frame',group:'ロゴ',now:true,auto:'全ページ',options:[option('all','全ページ'),option('cover','表紙だけ')]},
-    {key:'pageNumber',label:'ページ番号',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'出さない',options:slots},
-    {key:'docTitle',label:'資料名',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'出さない',options:slots},
-    {key:'companyText',label:'会社名',type:'text',tab:'frame',group:'ヘッダー・フッター',now:true},
-    {key:'company',label:'会社名の位置',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'フッター 左',options:slots},
-    {key:'dateText',label:'日付',type:'date',tab:'frame',group:'ヘッダー・フッター',now:true},
-    {key:'date',label:'日付の位置',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'ヘッダー 右',options:slots},
-    {key:'labelText',label:'表示する文字',type:'text',tab:'frame',group:'ヘッダー・フッター',now:true,suggest:['社外秘','部外秘','関係者限り','案']},
-    {key:'label',label:'表示する文字の位置',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'ヘッダー 左',options:slots},
-    {key:'frameOnCover',label:'表紙にも出す',type:'boolean',tab:'frame',group:'ヘッダー・フッター',now:true},
-  ];
+  const fields=defs.document.filter(f=>f.at==='theme').map(f=>({...f,type:types[f.kind]??f.kind,...(f.options?{options:Object.entries(f.options).map(([id,label])=>({id,label}))}:{})}));
   const byKey=new Map(fields.map(f=>[f.key,f]));
   const textLimit=60;
   const defaults={logoPosition:'topRight',logoPages:'all',company:'footerLeft',date:'headerRight',label:'headerLeft'};

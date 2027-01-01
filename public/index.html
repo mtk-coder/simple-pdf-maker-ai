@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/theme.js"></script><script defer src="/block-settings.js"></script><script defer src="/look.js"></script><script defer src="/arrange.js"></script><script defer src="/design.js"></script><script defer src="/slide-types.js"></script><script defer src="/analytics.js"></script><script defer src="/volumes.js"></script><script defer src="/charts.js"></script><script defer src="/flows.js"></script><script defer src="/frames.js"></script><script defer src="/relations.js"></script><script defer src="/icons.js"></script><script defer src="/parts.js"></script><script defer src="/types.js"></script><script defer src="/shapes.js"></script><script defer src="/model.js"></script><script defer src="/generation.js"></script><script defer src="/type-dialogs.js"></script><script defer src="/autosave.js"></script><script defer src="/connection.js"></script><script defer src="/look-panel.js"></script><script defer src="/editor.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/document-settings.js"></script><script defer src="/theme.js"></script><script defer src="/block-settings.js"></script><script defer src="/look.js"></script><script defer src="/arrange.js"></script><script defer src="/design.js"></script><script defer src="/slide-types.js"></script><script defer src="/analytics.js"></script><script defer src="/volumes.js"></script><script defer src="/charts.js"></script><script defer src="/flows.js"></script><script defer src="/frames.js"></script><script defer src="/relations.js"></script><script defer src="/icons.js"></script><script defer src="/parts.js"></script><script defer src="/types.js"></script><script defer src="/shapes.js"></script><script defer src="/model.js"></script><script defer src="/settings.js"></script><script defer src="/generation.js"></script><script defer src="/type-dialogs.js"></script><script defer src="/autosave.js"></script><script defer src="/connection.js"></script><script defer src="/look-panel.js"></script><script defer src="/settings-panel.js"></script><script defer src="/editor.js"></script></head>
 <body>
 <header>
   <div><strong>Simple PDF Maker</strong><small>指示を書いて、AIが仕上げる。</small></div>
@@ -16,7 +16,7 @@
  <div class="tabs" role="tablist" aria-label="左側の設定"><button id="tabPage" role="tab" aria-controls="panelPage" aria-selected="true">ページ</button><button id="tabSettings" role="tab" aria-controls="panelSettings" aria-selected="false" tabindex="-1">設定</button></div>
  <div id="panelPage" role="tabpanel" aria-labelledby="tabPage">
  <label>資料名<input id="docTitle" maxlength="140"></label>
- <label>ページサイズ<select id="size"><option value="794,1123">A4 縦</option><option value="1123,794">A4 横</option><option value="1056,594">16:9 横</option><option value="custom">読み込みサイズ</option></select></label>
+ <label>ページサイズ<select id="size"><option value="custom">読み込みサイズ</option></select></label>
  <ol id="outline"></ol><button id="addPage" class="full">＋ ページ</button>
  <div class="line"><button id="pageUp" aria-label="ページを前に">↑</button><button id="pageDown" aria-label="ページを後に">↓</button><button id="dupPage">複製</button><button id="delPage">削除</button></div>
  <button id="lock" class="full" aria-pressed="false">このページを固定</button>
@@ -51,7 +51,7 @@
   <label id="zoomLabel">倍率 <select id="zoom"><option value="fit">フィット</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.5">150%</option></select></label>
  </div>
  <div id="typeBox" class="line" role="group" aria-labelledby="typeHead"><span id="typeHead">このページの種類</span><strong id="typeName"></strong><button id="chooseType">種類を選ぶ</button><button id="fillType">内容を入力</button><span class="hint">紙面は、次の生成で変わります。</span></div>
- <div id="work"><div id="compare" hidden><div class="line"><strong id="compareTitle"></strong><button id="adopt" class="primary">採用</button><button id="redoAi">やり直し</button><button id="discard">元のままにする</button><button id="adoptAll">すべて採用</button></div><div id="findings" hidden></div><div id="panes"></div></div><div id="stageBox"><div id="stage"></div></div></div>
+ <div id="work"><div id="compare" hidden><div class="line"><strong id="compareTitle"></strong><button id="adopt" class="primary">採用</button><button id="redoAi">やり直し</button><button id="discard">元のままにする</button><button id="adoptAll">すべて採用</button><button id="dropPlan">設定の変更だけやめる</button></div><div id="plan" hidden></div><div id="findings" hidden></div><div id="panes"></div></div><div id="stageBox"><div id="stage"></div></div></div>
  <footer>「AIへの指示」の囲みから書いたものは、PDFに残りません。手描きペンの線と、図形ペンの図形は残ります。生成すると、ページの内容が<span id="sentTo">OpenAIのCodexへ送られます。</span></footer>
 </article>
 <aside class="panel">
