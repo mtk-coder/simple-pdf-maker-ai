@@ -450,7 +450,7 @@ stage.classList.toggle('drawing',drawing);
  const tabs=[['tabPage','panelPage'],['tabSettings','panelSettings']],showTab=tabList(tabs);
  const showSetting=tabList([['setLook','panelLook'],['setText','panelText'],['setFrame','panelFrame'],['setAi','panelAi']]);
  // 状態を調べるのは、見えているときだけ。再読込で同じタブに戻ったときも、ここを通る。
- const connection=PdfConnection($('panelAi'));for(const id of ['tabSettings','setAi'])on(id,()=>{if($('panelAi').checkVisibility())connection.refresh()});
+ const connection=PdfConnection($('panelAi'),ai=>{$('sentTo').textContent=ai.chosen==='claude'?'AnthropicのClaudeへ送られ、使った分の料金がかかります。':'OpenAIのCodexへ送られます。'});for(const id of ['tabSettings','setAi'])on(id,()=>{if($('panelAi').checkVisibility())connection.refresh()});
  const guideToConnection=()=>{showTab('tabSettings');showSetting('setAi');$('setAi').focus();connection.refresh()};
  function tabList(tabs){
  function showTab(id){for(const [tab,panel] of tabs){const on=tab===id;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1;$(panel).hidden=!on}}
@@ -587,14 +587,15 @@ stage.classList.toggle('drawing',drawing);
    return canvas.toDataURL('image/png');
   }catch{return null}
  }
- async function requestPage(i,mode,signal){
+ async function requestPage(i,mode,signal,provider,spent){
   const ratios=new Map(await Promise.all(G.finished(doc.pages[i]).filter(b=>b.type==='image').map(async b=>{const img=new Image();img.src=b.src;try{await img.decode();return [b.id,img.naturalWidth/img.naturalHeight]}catch{return [b.id,b.w/b.h]}})));
   const body=JSON.stringify({...G.request(doc,i,mode,b=>ratios.get(b.id)||b.w/b.h),snapshot:await snapshot(doc.pages[i])});
   let r;
-  try{r=await fetch('/api/ai/page',{method:'POST',headers:{'Content-Type':'application/json'},body,signal})}
+  try{r=await fetch('/api/ai/page',{method:'POST',headers:{'Content-Type':'application/json',...(provider==='codex'?{}:{'X-AI-Provider':provider})},body,signal})}
   catch(e){if(signal.aborted)throw e;throw Object.assign(Error('アプリのサーバーに接続できません。起動しているか確認してください。'),{stop:true})}
   const result=await r.json().catch(()=>({}));
-  if(!r.ok)throw Object.assign(Error(result.error||'AIの処理に失敗しました。'),{stop:['unavailable','limit','login'].includes(result.code),connect:['unavailable','login'].includes(result.code)});
+  if(Number.isFinite(result.cost))spent.push(result.cost);
+  if(!r.ok)throw Object.assign(Error(result.error||'AIの処理に失敗しました。'),{stop:['unavailable','limit','login','changed'].includes(result.code),connect:['unavailable','login','changed'].includes(result.code)});
   return G.propose(result,doc,i,mode,blocks=>textHeights(blocks,doc.pages[i]));
  }
  function setBusy(next){
@@ -618,6 +619,9 @@ stage.classList.toggle('drawing',drawing);
   // 明らかに足りないページは、利用枠を使わずに知らせる。
   if(mode!=='range')for(const i of work){const short=G.shortage(doc.pages[i]);if(short)errors.set(i,short)}
   if(errors.size===work.length){report(mode,work,results,errors,null);return}
+  // 途中で選び直されても、この生成は始めたときのAIだけを使う。違っていれば、サーバーが止める。
+  const {chosen:provider,limit}=connection.state,spent=[],count=work.length-errors.size;
+  if(provider==='claude'&&mode==='all'&&!confirm(`Claudeで${count}ページを生成しますか？\n\n使った分の料金がかかります。上限は1ページ約${connection.money(limit)}、${count}ページで約${connection.money(limit*count)}です（最後の返答の分だけ、少し超えることがあります）。`)){notify('生成しませんでした。元の内容は変わっていません。');return}
   let cancelled=false,stopped=null,connect=false;
   const progress=()=>{
    const where=mode==='all'?`全ページを修正中… ${results.size+errors.size} / ${work.length}ページ`:`${work[0]+1}ページ目${mode==='range'?'の範囲を修正':'を生成'}中…`;
@@ -629,21 +633,21 @@ stage.classList.toggle('drawing',drawing);
   const worker=async()=>{
    while(queue.length&&!cancelled&&!stopped){
     const i=queue.shift();
-    try{results.set(i,await requestPage(i,mode,controller.signal))}
+    try{results.set(i,await requestPage(i,mode,controller.signal,provider,spent))}
     catch(e){if(cancelled)return;errors.set(i,e.message);if(e.stop)stopped=e.message;connect||=Boolean(e.connect)}
     progress();
    }
   };
   try{await Promise.all(Array.from({length:Math.min(3,work.length)},worker))}
   finally{clearInterval(timer);setBusy(null)}
-  if(cancelled||doc!==source){notify('生成を中止しました。元の内容は変わっていません。');return}
+  if(cancelled||doc!==source){notify('生成を中止しました。元の内容は変わっていません。'+(provider==='claude'?'中止するまでに使った分の料金は、かかることがあります。':''));return}
   // 足りない情報だけが返ったページ。元の内容は変えない。
   const lacking=new Map([...results].filter(([,r])=>!r.candidate));for(const i of lacking.keys())results.delete(i);
   if(results.size)change(()=>{sel=null;for(const [i,r] of results)doc.pages[i].candidate=r.candidate;if(!page().candidate)pi=Math.min(...results.keys())});
-  report(mode,work,results,errors,stopped,lacking);
+  report(mode,work,results,errors,stopped,lacking,provider==='claude'?{spent,count}:null);
   if(connect)guideToConnection();
  }
- function report(mode,work,results,errors,stopped,lacking=new Map()){
+ function report(mode,work,results,errors,stopped,lacking=new Map(),paid=null){
   const messages=[],failed=work.filter(i=>!results.has(i)&&!lacking.has(i)).map(i=>i+1);
   if(results.size)messages.push((mode==='all'&&work.length>1?`${results.size}ページの修正案ができました。`:`${work[0]+1}ページ目の修正案ができました。`)+'見比べて選んでください。採用するまで、元の内容は変わりません。');
   if(failed.length)messages.push(`${failed.join('、')}ページ目は${mode==='all'?'修正':'生成'}できませんでした。元の内容は変わっていません。${stopped??[...new Set(errors.values())].join(' ')}`);
@@ -652,6 +656,8 @@ stage.classList.toggle('drawing',drawing);
   if(dropped.length)messages.push(`${dropped.join('、')}ページ目で、画像、手描き、表、グラフのどれかが外されました。意図と違うときは「やり直し」を使ってください。`);
   const over=overflowing().filter(n=>results.has(n-1));if(over.length)messages.push(overflowMessage(over));
   messages.push(...frameMessages(i=>results.has(i)));
+  if(paid?.spent.length){const total=paid.spent.reduce((a,b)=>a+b,0);messages.push(`今回の費用の目安: 約${connection.money(total)}${paid.spent.length<paid.count?'（分かった分だけ）':''}。実際の請求は、Claude Consoleで確かめてください。`)}
+  else if(paid&&results.size)messages.push('今回の費用は確かめられませんでした。Claude Consoleで確かめてください。');
   notify(messages.join('\n'),failed.length+lacking.size>0);
  }
  on('generate',()=>generate([pi],'page'));
@@ -688,7 +694,7 @@ stage.classList.toggle('drawing',drawing);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)store.flush();else store.check()});
  // 復元が終わるまでは操作を受け付けず、空の資料を見せない。
  const parts=document.querySelectorAll('header,main');for(const el of parts){el.inert=true;el.classList.add('starting')}
- buildTheme();
+ buildTheme();connection.load();
  const ready=restore().catch(()=>{restoreFailed=true;store.pause();notify('自動保存を利用できません。閉じる前に「JSONを保存」を使ってください。',true)}).then(()=>{
   for(const el of parts){el.inert=false;el.classList.remove('starting')}
   render();reopenDraft();document.documentElement.dataset.ready='true';

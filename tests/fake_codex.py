@@ -161,6 +161,37 @@ def account(args):
     print("Successfully logged out", file=sys.stderr)
 
 
+def reply(data, notes):
+    """ツールを使わない方法の返答。"""
+    if data.get("area"):
+        targets = [b for b in data["blocks"] if b["target"]]
+        # 範囲外への書き込みも混ぜ、アプリ側で防げることを確かめる。
+        blocks = [block(**{k: b[k] for k in "xywh"}, text=f"直した文章{b['number']}", replaces=b["number"]) for b in targets]
+        blocks.insert(0, block(type="shape", x=0, y=0, w=2000, h=2000, fill="surface", replaces=99))
+        # 表や図の中身は、指示の「r0.v0=1600」「+r0」「-r1」をそのまま変更にする。範囲外への変更も混ぜる。
+        part = next((b for b in targets if b.get("fields")), None)
+        more = {}
+        if part:
+            edits = [dict(target=99, op="set", key="r0.c0", value="範囲外")]
+            edits += [dict(target=part["number"], op="add", key=k, value="") for k in re.findall(r"\+(r\d+|head)", notes)]
+            edits += [dict(target=part["number"], op="set", key=k, value=v) for k, v in re.findall(r"((?:r|new|head)\d*\.\w+)=(\S+)", notes)]
+            edits += [dict(target=part["number"], op="remove", key=k, value="") for k in re.findall(r"-(r\d+)", notes)]
+            blocks = [b for b in blocks if b["replaces"] != part["number"]] + [block(type="asset", asset=part["asset"], replaces=part["number"], **{k: part[k] for k in "xywh"})]
+            more = {"edits": edits, "unable": ["折れ線に変える"] if "折れ線" in notes else []}
+        return {"blocks": [] if "消して" in notes and not part else blocks, **more}
+    blocks = [
+        block(type="shape", x=0, y=0, w=data["width"], h=140, fill="accent"),
+        block(y=40, h=70, text=f"生成した表題{data['page']}", level="h1"),
+        block(y=180, h=20, text="日本語の本文です。漢字、ひらがな、カタカナ、全角記号「」を含み、枠の幅に合わせて折り返します。" * 2),
+        block(y=200, h=20, text="5種類以外の大きさ", level="huge", fontSize=55),
+        block(y=220, h=40, text="次の見出し", level="h2", color="accent"),
+    ]
+    blocks += [block(type="asset", asset=n + 1, y=500, w=200, h=100) for n in range(data["assetCount"])]
+    if "空" in notes:
+        blocks = []
+    return {"blocks": blocks}
+
+
 def main():
     if sys.argv[1:] == ["--version"]:
         print("codex-cli 0.180.0")
@@ -193,34 +224,8 @@ def main():
     if "壊れた" in notes:
         out.write_text("not json", encoding="utf-8")
         return
-    if data.get("area"):
-        targets = [b for b in data["blocks"] if b["target"]]
-        # 範囲外への書き込みも混ぜ、アプリ側で防げることを確かめる。
-        blocks = [block(**{k: b[k] for k in "xywh"}, text=f"直した文章{b['number']}", replaces=b["number"]) for b in targets]
-        blocks.insert(0, block(type="shape", x=0, y=0, w=2000, h=2000, fill="surface", replaces=99))
-        # 表や図の中身は、指示の「r0.v0=1600」「+r0」「-r1」をそのまま変更にする。範囲外への変更も混ぜる。
-        part = next((b for b in targets if b.get("fields")), None)
-        more = {}
-        if part:
-            edits = [dict(target=99, op="set", key="r0.c0", value="範囲外")]
-            edits += [dict(target=part["number"], op="add", key=k, value="") for k in re.findall(r"\+(r\d+|head)", notes)]
-            edits += [dict(target=part["number"], op="set", key=k, value=v) for k, v in re.findall(r"((?:r|new|head)\d*\.\w+)=(\S+)", notes)]
-            edits += [dict(target=part["number"], op="remove", key=k, value="") for k in re.findall(r"-(r\d+)", notes)]
-            blocks = [b for b in blocks if b["replaces"] != part["number"]] + [block(type="asset", asset=part["asset"], replaces=part["number"], **{k: part[k] for k in "xywh"})]
-            more = {"edits": edits, "unable": ["折れ線に変える"] if "折れ線" in notes else []}
-        out.write_text(json.dumps({"blocks": [] if "消して" in notes and not part else blocks, **more}, ensure_ascii=False), encoding="utf-8")
-        return
-    blocks = [
-        block(type="shape", x=0, y=0, w=data["width"], h=140, fill="accent"),
-        block(y=40, h=70, text=f"生成した表題{data['page']}", level="h1"),
-        block(y=180, h=20, text="日本語の本文です。漢字、ひらがな、カタカナ、全角記号「」を含み、枠の幅に合わせて折り返します。" * 2),
-        block(y=200, h=20, text="5種類以外の大きさ", level="huge", fontSize=55),
-        block(y=220, h=40, text="次の見出し", level="h2", color="accent"),
-    ]
-    blocks += [block(type="asset", asset=n + 1, y=500, w=200, h=100) for n in range(data["assetCount"])]
-    if "空" in notes:
-        blocks = []
-    out.write_text(json.dumps({"blocks": blocks}, ensure_ascii=False), encoding="utf-8")
+    out.write_text(json.dumps(reply(data, notes), ensure_ascii=False), encoding="utf-8")
 
 
-main()
+if __name__ == "__main__":
+    main()

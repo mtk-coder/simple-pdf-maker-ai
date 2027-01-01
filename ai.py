@@ -1,4 +1,4 @@
-"""Page generation through the locally installed, already signed-in Codex CLI."""
+"""Page generation: prompts, checks, and the locally installed Codex CLI. claude.py runs the same work on Claude."""
 import base64, functools, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -201,7 +201,7 @@ TOOL_TASKS = {
 class AIError(Exception):
     def __init__(self, code, message):
         super().__init__(message)
-        self.code = code
+        self.code, self.cost = code, None  # cost は、失敗するまでに使った費用の目安（ドル）
 
 
 class Cancelled(Exception):
@@ -381,7 +381,39 @@ def parse_parts(folder):
     return {k: result[k] for k in ("blocks", "missing", "conflicts", "unverified", "unused")}
 
 
-def generate(request, cancelled=lambda: False, timeout=None):
+class CodexRun:
+    """1ページ分の起動と、結果の受け取り。AIごとに違うところだけを持つ（claude.py の Run も同じ形）。"""
+    label, grace = "Codex CLI", 0
+
+    def start(self, folder, prompt, image, names, schema):
+        command = codex_command()
+        (folder / "prompt.txt").write_bytes(prompt.encode("utf-8", "replace"))
+        if names is None:
+            (folder / "schema.json").write_text(json.dumps(schema), encoding="utf-8")
+        if image:
+            (folder / "page.png").write_bytes(image)
+        return command + arguments(folder, image, disabled_features(command, folder), names), folder / "prompt.txt", None
+
+    def cost(self, folder):
+        return None
+
+    def watch(self, folder):
+        pass
+
+    def finished(self, folder):
+        return True
+
+    def check(self, folder, returncode):
+        if returncode:
+            raise explain((folder / "log.txt").read_text(encoding="utf-8", errors="replace"))
+
+    def answer(self, folder):
+        result = folder / "result.json"
+        return result.read_text(encoding="utf-8", errors="replace") if result.exists() else ""
+
+
+def generate(request, cancelled=lambda: False, timeout=None, engine=None):
+    engine = engine or CodexRun()
     build_prompt(request)
     context = None
     if (request.get("slideType") or request.get("method") == "tools") and request["mode"] != "range":
@@ -395,43 +427,47 @@ def generate(request, cancelled=lambda: False, timeout=None):
     parts = [] if context else editable_parts(request)
     schema = {**SCHEMA, "required": ["blocks", "edits", "unable"], "properties": {**SCHEMA["properties"], "edits": EDITS, "unable": {"type": "array", "items": {"type": "string"}}}} if parts else SCHEMA
     image = decode_snapshot(request.get("snapshot"))
-    command = codex_command()
     limit = TIMEOUT if timeout is None else timeout
     with tempfile.TemporaryDirectory(prefix="pdf-maker-", ignore_cleanup_errors=True) as name:
         folder = Path(name)
         if context:
             (folder / "context.json").write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8", errors="replace")
-        else:
-            (folder / "schema.json").write_text(json.dumps(schema), encoding="utf-8")
-        (folder / "prompt.txt").write_bytes(prompt.encode("utf-8", "replace"))
-        if image:
-            (folder / "page.png").write_bytes(image)
-        disabled = disabled_features(command, folder)
-        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
-        ended = False
-        with open(folder / "prompt.txt", "rb") as source, open(folder / "log.txt", "wb") as log:
-            try:
-                process = subprocess.Popen(command + arguments(folder, image, disabled, names), stdin=source, stdout=log, stderr=log, cwd=folder, **options)
-            except OSError:
-                raise AIError("unavailable", "Codex CLIを起動できませんでした。インストールを確認してください。") from None
-            try:
-                deadline = time.monotonic() + limit
-                while process.poll() is None:
-                    if cancelled():
-                        raise Cancelled()
-                    if time.monotonic() > deadline:
-                        raise AIError("timeout", "AIの処理が時間内に終わりませんでした。指示を減らすか、もう一度試してください。")
-                    # 終了の合図か上限で、ツールの側が終わりを知らせる。返答の文章は使わないので待たない。
-                    if context and (folder / slide_tools.DONE).exists():
-                        ended = True
+        command, entry, env = engine.start(folder, prompt, image, names, schema)
+        try:
+            returncode, done = execute(engine, command, entry, env, folder, cancelled, limit, bool(context))
+            if not done:
+                engine.check(folder, returncode)
+            result = parse_parts(folder) if context else parse_result(engine.answer(folder), allow_empty=request["mode"] == "range", request=request if parts else None)
+        except AIError as error:
+            error.cost = engine.cost(folder)
+            raise
+        cost = engine.cost(folder)
+        return result if cost is None else {**result, "cost": cost}
+
+
+def execute(engine, command, entry, env, folder, cancelled, limit, tools):
+    """AIのプログラムを動かして終わりを待つ。(終了コード, ツールの側が終わりを知らせたか) を返す。"""
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    done = lambda: tools and (folder / slide_tools.DONE).exists()
+    with open(entry, "rb") as source, open(folder / "log.txt", "wb") as log:
+        try:
+            process = subprocess.Popen(command, stdin=source, stdout=log, stderr=log, cwd=folder, env=env, **options)
+        except OSError:
+            raise AIError("unavailable", f"{engine.label}を起動できませんでした。インストールを確認してください。") from None
+        try:
+            deadline, waited = time.monotonic() + limit, None
+            while process.poll() is None:
+                if cancelled():
+                    raise Cancelled()
+                engine.watch(folder)
+                # 終了の合図か上限で、ツールの側が終わりを知らせる。返答の文章は使わないので待たない。費用の知らせだけは少し待つ。
+                if done():
+                    waited = waited or time.monotonic() + engine.grace
+                    if time.monotonic() >= waited or engine.finished(folder):
                         break
-                    time.sleep(.1)
-            finally:
-                stop(process)
-        if process.returncode and not ended and not (folder / slide_tools.DONE).exists():
-            raise explain((folder / "log.txt").read_text(encoding="utf-8", errors="replace"))
-        if context:
-            return parse_parts(folder)
-        result = folder / "result.json"
-        return parse_result(result.read_text(encoding="utf-8", errors="replace") if result.exists() else "",
-                            allow_empty=request["mode"] == "range", request=request if parts else None)
+                elif time.monotonic() > deadline:
+                    raise AIError("timeout", "AIの処理が時間内に終わりませんでした。指示を減らすか、もう一度試してください。")
+                time.sleep(.1)
+        finally:
+            stop(process)
+    return process.returncode, done()

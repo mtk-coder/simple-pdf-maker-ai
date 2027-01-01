@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 import sys
 import threading
 import time
@@ -166,6 +167,10 @@ class PartEditTest(unittest.TestCase):
 
 class EndpointTest(unittest.TestCase):
     def setUp(self):
+        # このPCで選んだAIに左右されないよう、設定のない場所を見せる。
+        patch = mock.patch.dict(os.environ, SIMPLE_PDF_MAKER_HOME=str(Path(__file__).with_name("no-such-folder")))
+        patch.start()
+        self.addCleanup(patch.stop)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)

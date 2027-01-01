@@ -10,7 +10,7 @@ const put=(name,text)=>fs.writeFileSync(path.join(home,name),text),drop=name=>fs
 const calls=name=>{try{return fs.readFileSync(path.join(home,'calls'),'utf8').split(/\r?\n/).filter(l=>l===name).length}catch{return 0}};
 
 run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retry, success, logout, guidance from generation, tabs',async({tab,temp,saved,notice,note,requests})=>{
- const panel=tab.locator('#panelAi'),button=key=>panel.locator(`[data-action=${key}]`),says=text=>panel.locator('[role=status]').filter({hasText:text}).waitFor({timeout:20000});
+ const whole=tab.locator('#panelAi'),panel=whole.locator('[data-provider=codex]'),button=key=>panel.locator(`[data-action=${key}]`),says=text=>panel.locator('[role=status]').filter({hasText:text}).waitFor({timeout:20000});
  const auth=async text=>panel.locator('dd').nth(2).filter({hasText:text}).waitFor();
  const shot=async name=>{if(process.env.SHOTS)await tab.screenshot({path:path.join(process.env.SHOTS,`ai-connect-${name}.png`),clip:{x:0,y:0,width:1000,height:760}})};
  const stored=async()=>{await tab.waitForFunction(()=>document.querySelector('#saveBox').dataset.state!=='saving');return tab.locator('#saveBox').getAttribute('data-state')};
@@ -28,7 +28,7 @@ run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retr
  // 未ログインで生成すると、元の内容を変えずに、ここへ案内する。
  await tab.click('#tabPage');await note('表紙を作って');const before=await saved();
  await tab.click('#generate');await notice('「AIの接続」でログインしてから');
- assert.deepEqual(await saved(),before);assert.ok(await panel.isVisible());await auth('未ログイン');await shot('guide');
+ assert.deepEqual(await saved(),before);assert.ok(await whole.isVisible());await auth('未ログイン');await shot('guide');
 
  // 待っている間に取り消せる。続けて押しても、ログインは1つだけ。
  await button('login').dblclick();await says('ブラウザーで開いた公式の画面');
@@ -63,7 +63,7 @@ run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retr
  assert.equal(await tab.evaluate(()=>document.querySelector('main').inert),true);
  // 別の画面からも、生成中はログインを変えられない。
  const other=await tab.context().browser().newPage();await other.goto(tab.url());await other.click('#tabSettings');await other.click('#setAi');
- await other.locator('#panelAi [role=status]').filter({hasText:'生成中は'}).waitFor();assert.equal(await other.locator('[data-action=logout]').isDisabled(),true);
+ await other.locator('[data-provider=codex] [role=status]').filter({hasText:'生成中は'}).waitFor();assert.equal(await other.locator('[data-provider=codex] [data-action=logout]').isDisabled(),true);
  const refused=await other.evaluate(()=>fetch('/api/ai/connection/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()));
  assert.match(refused.error,/生成中/);assert.equal(calls('logout'),0);await other.close();
  await tab.click('#cancelAi');await notice('中止しました');
@@ -71,10 +71,10 @@ run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retr
  // ログアウトは確認を出す。断れば何も起きない。
  await tab.click('#tabSettings');let asked='';
  const answer=ok=>tab.once('dialog',d=>{asked=d.message();return ok?d.accept():d.dismiss()});
- await tab.waitForFunction(()=>!document.querySelector('[data-action=logout]').disabled);
+ await tab.waitForFunction(()=>!document.querySelector('[data-provider=codex] [data-action=logout]').disabled);
  answer(false);await button('logout').click();assert.match(asked,/このPCのCodex全体/);assert.equal(calls('logout'),0);
  await button('status').click();
- await tab.waitForFunction(()=>!document.querySelector('[data-action=logout]').disabled);
+ await tab.waitForFunction(()=>!document.querySelector('[data-provider=codex] [data-action=logout]').disabled);
  answer(true);await button('logout').click();await auth('未ログイン');assert.equal(calls('logout'),1);
  put('auth','apikey');await button('status').click();await auth('APIキーでログイン中');
 
