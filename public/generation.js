@@ -3,7 +3,6 @@
   "use strict";
   const node=typeof module!=="undefined";
   const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel;
-  const MAX_BLOCKS=400;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   const assets=p=>p.blocks.filter(b=>!b.note&&['image','ink'].includes(b.type));
   const hasWork=p=>finished(p).length>0||pending(p).length>0;
@@ -94,7 +93,7 @@
       }else if(s.type==='shape'&&fillTone){
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
-        const b={id:M.id(),type:'text',...at,text:s.text.trim().slice(0,16000),font:24,color:'#1e2230',fill:'transparent',bold:s.bold===true,
+        const b={id:M.id(),type:'text',...at,text:s.text.trim().slice(0,M.limits.text),font:24,color:'#1e2230',fill:'transparent',bold:s.bold===true,
           role:Object.hasOwn(D.roles,s.role)?s.role:'body',colorTone:['text','muted','accent','onAccent'].includes(s.color)?s.color:'text'};
         if(fillTone)b.fillTone=fillTone;
         add(b,s);
@@ -102,7 +101,7 @@
     }
     if(!part&&!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
-    if(all.length>MAX_BLOCKS)throw new Error('AIの返答の要素が多すぎました。');
+    if(all.length>M.limits.blocks)throw new Error('AIの返答の要素が多すぎました。');
     for(const b of blocks)if(b.type==='text'){
       const onAccent=readable(all,b);
       if(onAccent)b.colorTone='onAccent';else if(b.colorTone==='onAccent')b.colorTone='text';
@@ -176,7 +175,7 @@
     const {blocks,background,tone}=p.candidate;delete p.candidate;
     const notes=p.blocks.filter(b=>b.note);
     p.before={title:p.title,background:p.background,blocks:M.copy(p.blocks),...(p.tone?{tone:p.tone}:{})};
-    const room=Math.max(0,MAX_BLOCKS-blocks.length);
+    const room=Math.max(0,M.limits.blocks-blocks.length);
     p.blocks=[...blocks,...(room?notes.slice(-room):[]).map(b=>({...b,done:true}))];
     p.background=background;
     if(tone)p.tone=tone;else delete p.tone;
