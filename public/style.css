@@ -456,6 +456,12 @@ article {
     cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l2-8L18 8l6 6L10 28z' fill='%231f5f99' stroke='white' stroke-width='1.5'/%3E%3Crect x='21' y='2' width='9' height='8' fill='white' stroke='%231f5f99' stroke-width='2'/%3E%3C/svg%3E") 2 30, cell
 }
 
+/* 手描きペンは、緑のペンと波線のカーソルにする */
+#stage[data-tool=hand],
+#stage[data-tool=hand] * {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l2-8L18 8l6 6L10 28z' fill='%23226644' stroke='white' stroke-width='1.5'/%3E%3Cpath d='M13 29q3-5 6 0t6 0t5-2' fill='none' stroke='%23226644' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E") 2 30, text
+}
+
 #stage:not([data-tool=move]) .handle,
 #stage:not([data-tool=move]) .turn {
     display: none
@@ -476,6 +482,8 @@ article {
 
 .block.tidy,
 .block.tidy svg,
+.block.hand,
+.block.hand svg,
 .block.shaded,
 .block.shaded svg {
     overflow: visible
@@ -696,6 +704,19 @@ footer {
 
 #draw[aria-pressed=true]:hover {
     background: #7a1733
+}
+
+#drawHand[aria-pressed=true] {
+    background: #226644;
+    border-color: #226644
+}
+
+#drawHand[aria-pressed=true]:hover {
+    background: #174a31
+}
+
+.pen-size {
+    width: 3.4em
 }
 
 .tools {

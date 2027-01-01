@@ -124,7 +124,7 @@
   // テーマに従っていない、取り込んだ色や以前に直した色か。
   const isLoose=b=>!b.note&&!b.own&&(['text','ink'].includes(b.type)?!b.colorTone:b.type==='shape'&&!b.fillTone);
   function followTheme(b,blocks){
-    if(b.type==='ink'){b.colorTone='accent';return}
+    if(b.type==='ink'){b.colorTone=b.hand?'text':'accent';return}
     L.set(b,borderColor.look,undefined,fonts);
     if(b.fill!=='transparent')b.fillTone??='surface';
     if(b.type==='text')b.colorTone={accent:'onAccent',highlight:'onHighlight'}[b.fillTone??under(blocks,b)?.fillTone]??'text';

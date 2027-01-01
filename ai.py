@@ -65,6 +65,12 @@ DRAWN_LOOK = "線の太さ（stroke）、線の種類、影などの見た目は
 # 図形ペンの図形か手描きの線があるページだけに足す。消すときの知らせ方は、生成の方法で違う。
 DRAWN = """- kind が「手描き」の asset は、利用者が完成物として描いた図形や線です。form は形、direction は矢印の見えている向きです。形と色は変えられません。{look}指しているもの、囲んでいるもの、つないでいるものとの位置の関係を保ち、ほかの部品の場所が大きく変わらないかぎり、同じ場所と大きさで置きます。**消すのは、notes でそう指示されたときだけです。** 消すときは、{how}
 """
+# 手描きペンの線があるページだけに、DRAWN に続けて足す。
+HAND = """  - hand が true の手描きは、利用者が手で書いた文字、サイン、絵です。strokes はおおまかな形で、読み方は画像で確かめます。**書き換えず、清書せず、同じ内容を text や図形で作り直しません。**
+  - over が true なら、下の文字や図に付けた印（下線、丸囲み、蛍光ペンなど）です。相手との位置の関係を保ちます。相手の場所を変えるときは、手描きも同じだけ動かします。
+  - over がなければ、**その枠に文章、表、グラフ、カード、図、画像を重ねません。** 枠の場所を空けて、ほかの部品を並べます。
+  - keep が true なら、大きさを変えません。なければ、指示に合わせて縦横比を保ったまま変えます。
+"""
 PROMPT = """あなたは日本語資料の編集デザイナーです。利用者は指示役で、紙面を完成させるのはあなたです。
 次のデータにある1ページだけを作り、JSONで返してください。コマンドやファイルは使わず、返答だけを作ります。
 
@@ -260,7 +266,7 @@ def build_prompt(request):
         drawn = "".join("、" + k for k in SCENES if any(b.get("kind") == k for b in parts))
         prompt, task = prompt.replace("表とグラフは位置", "fields のない表とグラフは位置"), task + PART_EDITS.replace("流れ図、時間軸は、中身も", f"流れ図、時間軸{drawn}は、中身も")
     figures = "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸")), *((FIGURES.replace("流れ図と時間軸", k), (k,)) for k in SCENES)) if any(isinstance(b, dict) and b.get("kind") in kinds and b not in parts for b in request["blocks"]))
-    figures += DRAWN.replace("{look}", DRAWN_LOOK * (request["mode"] == "range")).replace("{how}", "blocks に入れず、removed にその asset の番号を書きます。なければ [] にします。") * bool(drawn_assets(request))
+    figures += DRAWN.replace("{look}", DRAWN_LOOK * (request["mode"] == "range")).replace("{how}", "blocks に入れず、removed にその asset の番号を書きます。なければ [] にします。") * bool(drawn_assets(request)) + hand_rules(request)
     return prompt.replace("{places}", PLACES + drawing_rules(request)).replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", figures).replace("{task}", task).replace("{data}", page_data(data))
 
 
@@ -272,6 +278,10 @@ def editable_parts(request):
 def drawn_assets(request):
     """利用者が図形ペンなどで描いた完成物。"""
     return [b for b in request["blocks"] if isinstance(b, dict) and b.get("type") == "asset" and b.get("kind") == "手描き"]
+
+
+def hand_rules(request):
+    return HAND * any(b.get("hand") is True for b in drawn_assets(request))
 
 
 def drawing_rules(request):
@@ -318,7 +328,7 @@ def build_tool_prompt(request, context):
     names = [name for name, _, _ in slide_tools.Page(context).definitions()]
     given = f"利用者がフォームに入れた内容{'とテーマ' if context['theme'] else ''}を読みます。値には番号が付きます。empty は、あなたに任された項目です。" if typed else "利用者が資料全体に決めたテーマを読みます。"
     parts = {
-        "{places}": PLACES + drawing_rules(request), "{drawn}": DRAWN.replace("{look}", DRAWN_LOOK).replace("{how}", "put_asset の代わりに remove_asset を呼びます。") * bool(drawn_assets(request)), "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
+        "{places}": PLACES + drawing_rules(request), "{drawn}": DRAWN.replace("{look}", DRAWN_LOOK).replace("{how}", "put_asset の代わりに remove_asset を呼びます。") * bool(drawn_assets(request)) + hand_rules(request), "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
         "{first}": f"- 最初に {slide_tools.READ} を呼び、{given}\n" if slide_tools.READ in names else "",
         "{kind}": f"{title}\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}{FLOW_RULES * bool({'put_flow', 'put_timeline'} & set(names))}{FRAME_RULES * ('put_frame' in names)}{RELATION_RULES * ('put_relation' in names)}{KIND_RULE * typed}".rstrip("\n"),
         "{data_names}": "フォームの入力、" * typed + "blocks、題名、画像", "{basis}": "種類" if typed else "notes ", "{form}": FORM_RULES * typed,

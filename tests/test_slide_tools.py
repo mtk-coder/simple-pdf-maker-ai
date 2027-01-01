@@ -1115,6 +1115,35 @@ class LastStageTest(unittest.TestCase):
         self.assertNotIn("remove_asset", [n for n, _, _ in page("message.explanation", blocks=[drawn]).definitions()])
         self.assertNotIn("remove_asset", [n for n, _, _ in page("message.explanation", note="書く", blocks=[self.PHOTO]).definitions()])
 
+    def test_handwriting_is_never_covered_or_resized(self):
+        hand = dict(type="asset", kind="手描き", hand=True, keep=True, x=300, y=300, w=200, h=50)
+        words, over = {**BOX, "h": 40, "text": "本文", "level": "h4"}, {"x": 280, "y": 310, "w": 300, "h": 40}
+        # まだ置いていなければ元の場所、置いた後はその場所を空けさせる。面は下に敷ける。
+        p = page("message.explanation", blocks=[hand])
+        self.refuses(p, "asset 1、x 300", "put_text", **{**words, **over})
+        p.call("put_shape", {**over, "shape": "rect", "fill": "surface"})
+        self.assertEqual({"x": 300, "y": 600, "w": 200, "h": 50}, p.call("put_asset", dict(x=100, y=575, w=600, h=100, asset=1))["box"])
+        p.call("put_text", {**words, **over})
+        self.refuses(p, "y 600", "put_text", **{**words, **over, "y": 610})
+        # 先に置いた文章の上にも置けない。もともと文字に重ねて書いた印は、重ねられる。
+        p = page("message.explanation", blocks=[hand])
+        p.call("put_text", {**words, "y": 500})
+        self.refuses(p, "先に置いた文章や図", "put_asset", x=100, y=500, w=200, h=50, asset=1)
+        p = page("message.explanation", blocks=[{**hand, "over": True}])
+        p.call("put_text", {**words, **over})
+        p.call("put_asset", dict(x=300, y=300, w=200, h=50, asset=1))
+        # 大きさの指示があるときも、縦横比を保つ。
+        p = page("message.explanation", blocks=[{**hand, "keep": False}])
+        self.assertEqual({"x": 100, "y": 650, "w": 400, "h": 100}, p.call("put_asset", dict(x=100, y=600, w=400, h=200, asset=1))["box"])
+        # 避けられないときに、生成そのものは止めない。紙面の多くを覆う絵は、避けさせない。
+        p = page("message.explanation", blocks=[hand])
+        for _ in range(3):
+            self.refuses(p, "重なっています", "put_text", **{**words, **over})
+        p.call("put_text", {**words, **over})
+        page("message.explanation", blocks=[{**hand, "x": 20, "y": 20, "w": 750, "h": 900}]).call("put_text", {**words, **over})
+        # 図形ペンの図形には、今までどおり重ねられる。
+        page("message.explanation", blocks=[{k: v for k, v in hand.items() if k != "hand"}]).call("put_text", {**words, **over})
+
     def test_arrows_are_offered_only_for_described_drawings(self):
         self.assertNotIn("arrow-right", self.schema(page("message.explanation", note="矢印"), "put_shape")["shape"]["enum"])
         p = page("message.explanation", notes=[{"kind": "pen", "x": 1, "y": 1, "w": 9, "h": 9, "description": "右向きの矢印"}])

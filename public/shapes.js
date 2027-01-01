@@ -200,6 +200,48 @@
     const [a,z]=ends(b),side=axis=>b.flip?.includes(axis)?-1:1,t=Math.atan2((z[1]-a[1])*b.h*side('y'),(z[0]-a[0])*b.w*side('x'))*180/Math.PI+(b.angle??0);
     return ['右','右下','下','左下','左','左上','上','右上'][(Math.round(t/45)%8+8)%8];
   }
-  const exports={forms,arrows,has,recognize,path,facing,boundsOf};
+
+  // ---- 手描きペンの線。形は見分けず、揺れだけをならす ----
+  // 点から線までの離れ方が near までに収まるよう、点を間引く。長い線でも止まらないよう、再帰を使わない。
+  function thin(points,near){
+    const keep=new Set([0,points.length-1]),todo=[[0,points.length-1]];
+    while(todo.length){
+      const [a,z]=todo.pop();let far=near,at=0;
+      for(let i=a+1;i<z;i++){const d=toSegment(points[i],points[a],points[z]);if(d>far){far=d;at=i}}
+      if(at){keep.add(at);todo.push([a,at],[at,z])}
+    }
+    return points.filter((_,i)=>keep.has(i));
+  }
+  // 手の揺れをならし、点を減らす。どの点も元の位置から SHIFT より動かさないので、角も小さい字もつぶれない。両端は動かさない。
+  const SHIFT=.8,NEAR=.25;
+  function steady(points){
+    let p=points.filter((q,i)=>!i||dist(q,points[i-1])>0);if(p.length<3)return p.map(q=>[...q]);
+    const from=p;
+    for(let k=0;k<3;k++)p=p.map((q,i)=>{
+      const a=p[i-1],z=p[i+1];if(!a||!z)return q;
+      // 離れた点どうしは混ぜない。速く書いた線の曲がり角を残すため。
+      if(Math.max(dist(a,q),dist(q,z))>6)return q;
+      const to=[(a[0]+2*q[0]+z[0])/4,(a[1]+2*q[1]+z[1])/4],d=dist(to,from[i]),s=d>SHIFT?SHIFT/d:1;
+      return [from[i][0]+(to[0]-from[i][0])*s,from[i][1]+(to[1]-from[i][1])*s];
+    });
+    return thin(p,NEAR);
+  }
+  // 点を通る、なめらかな曲線の SVG の d。鋭い角は角のまま残す。点だけの線は、丸い点になる長さ0の線にする。
+  function curve(points){
+    const n=v=>Math.round(v*100)/100,at=p=>p.map(n).join(' '),last=points.length-1;
+    let out='M'+at(points[0]);if(!last)return out+'L'+at(points[0]);
+    // 各点での向き。前後の長さが大きく違っても膨らまないよう、手の長さは短いほうに合わせる。
+    const hands=points.map((p,i)=>{
+      if(!i||i===last)return null;const a=points[i-1],z=points[i+1],d=dist(a,p),e=dist(p,z);if(!d||!e)return null;
+      const u=[(p[0]-a[0])/d,(p[1]-a[1])/d],v=[(z[0]-p[0])/e,(z[1]-p[1])/e];if(u[0]*v[0]+u[1]*v[1]<.5)return null; // 60°より鋭い角
+      const t=[u[0]+v[0],u[1]+v[1]],size=Math.hypot(...t),reach=Math.min(d,e)/3;return [t[0]/size*reach,t[1]/size*reach];
+    });
+    for(let i=1;i<=last;i++){
+      const a=points[i-1],z=points[i],h=hands[i-1],k=hands[i];
+      out+=h||k?`C${at(h?[a[0]+h[0],a[1]+h[1]]:a)} ${at(k?[z[0]-k[0],z[1]-k[1]]:z)} ${at(z)}`:'L'+at(z);
+    }
+    return out;
+  }
+  const exports={forms,arrows,has,recognize,path,facing,boundsOf,steady,curve};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfShapes=exports;
 })(globalThis);
