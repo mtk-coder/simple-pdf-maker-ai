@@ -981,6 +981,18 @@ dialog textarea {
     color: #8c1c35
 }
 
+.choices label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0
+}
+
+.panel .choices input {
+    width: auto;
+    margin: 0
+}
+
 .connection button {
     margin-top: 6px
 }

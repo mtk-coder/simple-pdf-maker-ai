@@ -1,4 +1,4 @@
-"""AIの接続。Codexは必ず模擬に差し替える。本物のログインには触らない。"""
+"""AIの接続。Codexも Claude も必ず模擬に差し替える。本物のログインには触らない。"""
 import contextlib
 import http.client
 import io
@@ -16,9 +16,12 @@ from pathlib import Path
 from unittest import mock
 
 import ai
+import claude
 import connections
 from editor import Handler
 from tests.test_ai import FAKE, request
+
+FAKE_CLAUDE = [sys.executable, str(Path(__file__).with_name("fake_claude.py"))]
 
 
 def alive(pid):
@@ -37,7 +40,7 @@ class Base(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
         self.connection = connections.Connection(connections.Codex())
-        for patch in (mock.patch.object(ai, "codex_command", lambda: FAKE), mock.patch.dict(os.environ, FAKE_CODEX_HOME=folder.name),
+        for patch in (mock.patch.object(ai, "codex_command", lambda: FAKE), mock.patch.dict(os.environ, FAKE_CODEX_HOME=folder.name, SIMPLE_PDF_MAKER_HOME=str(self.home / "app")), mock.patch.object(claude, "command", lambda: FAKE_CLAUDE),
                       mock.patch.dict(connections.CONNECTIONS, codex=self.connection)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -223,9 +226,9 @@ class ConnectionTest(Base):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(browser)], capture_output=True)
 
 
-class ConnectionEndpointTest(Base):
-    def setUp(self):
-        super().setUp()
+class Serve:
+    """テストの中で、本物の受付を動かす。"""
+    def serve(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -239,6 +242,12 @@ class ConnectionEndpointTest(Base):
         connection.request(method, "/api/ai/connection/" + action, body, {k: v for k, v in sent.items() if v is not None})
         response = connection.getresponse()
         return response, response.read()
+
+
+class ConnectionEndpointTest(Serve, Base):
+    def setUp(self):
+        super().setUp()
+        self.serve()
 
     def test_other_sites_cannot_change_or_read_the_login(self):
         self.put("auth", "chatgpt")

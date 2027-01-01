@@ -158,9 +158,9 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get("Content-Length","0"))
             if not 0 < length <= MAX: raise ValueError("invalid length")
             self.connection.settimeout(20)
-            result=connections.generate(json.loads(self.rfile.read(length)),self.disconnected)
+            result=connections.generate(json.loads(self.rfile.read(length)),self.disconnected,self.headers.get("X-AI-Provider",connections.DEFAULT))
         except ai.Cancelled: return
-        except ai.AIError as error: return self.send_json(502,{"error":str(error),"code":error.code})
+        except ai.AIError as error: return self.send_json(502,{"error":str(error),"code":error.code,**({"cost":error.cost} if error.cost else {})})
         except (ValueError, OSError, RecursionError):
             return self.send_json(400,{"error":"AIへ渡す内容を読み取れませんでした。画面を再読込して、もう一度試してください。","code":"request"})
         self.send_json(200,result)
