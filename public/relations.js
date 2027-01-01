@@ -246,6 +246,43 @@
       return {...out,needed:best.needed,fits:best.over<1,turned:!!best.right};
     }
 
+    // ---- 特性要因図。右端の結果へ向かう背骨に、要因の枝を上下交互に付ける ----
+    function fishbone(data,width,height,sizes){
+      const center=data.center?.trim(),nodes=data.nodes,{kids,roots}=forest(nodes),big=sizes.h4,small=sizes.h5,line=lineOf(small),cols=Math.ceil(roots.length/2),TAIL=12,SLOPE=22;
+      let best=null;
+      for(const size of [...new Set([big,small])]){
+        const core=Math.min(width*.24,Math.max(size*6,120)),colW=(width-core-TAIL-64)/cols,room=colW-16-SLOPE;if(!center||room<small*6)continue;
+        const result=fold(center,size,core-PAD*2),ch=result.length*lineOf(size)+PAD*2.4;
+        // 枝につく要因。1つ目の段は横線の上に、その下の段は線の下に「・」で書く。
+        const under=(i,d)=>kids[i].flatMap(k=>[...fold('・'+[nodes[k].head,nodes[k].body?.replace(/\n/g,' ')].filter(Boolean).join(data.lang==='en'?': ':'：'),small,room-d*small).map(text=>({text,in:d*small,node:k})),...under(k,d+1)]);
+        const bones=roots.map(r=>{
+          const headW=Math.min(colW-10,size*9+PAD*2),head=[...fold(nodes[r].head??'',size,headW-PAD*2).filter(Boolean)],about=(nodes[r].body??'').split('\n').filter(s=>s.trim()).flatMap(s=>fold(s,small,headW-PAD*2)),ribs=kids[r].map(k=>{const top=[...fold(nodes[k].head??nodes[k].body,small,room),...(nodes[k].head&&nodes[k].body?nodes[k].body.split('\n').flatMap(s=>fold(s,small,room)):[])].map(text=>({text,in:0,node:k})),low=under(k,0);return {node:k,top,low,h:(top.length+low.length)*line+5}});
+          return {node:r,head,about,headW,headH:head.length*lineOf(size)+about.length*line+PAD*1.5,ribs,h:sum(ribs.map(x=>x.h))+8*(ribs.length+1)};
+        });
+        const sides=[bones.filter((_,i)=>i%2===0),bones.filter((_,i)=>i%2)],heads=sides.map(s=>Math.max(0,...s.map(b=>b.headH))),least=sides.map((s,k)=>Math.max(s.length?56:0,ch/2,...s.map(b=>b.h))),needed=sum(heads)+sum(least),extra=clamp((height-needed)/2,0,70);
+        if(!best||needed>height+1&&best.needed>height+1&&needed<best.needed*.9||best.needed>height+1&&needed<=height+1)best={size,core,colW,room,result,ch,sides,heads,least:least.map((v,k)=>sides[k].length?v+extra:v),needed:needed+extra*sides.filter(s=>s.length).length};
+      }
+      if(!best)return tree({...data,direction:'right'},width,height,sizes);
+      const out={shapes:[],texts:[]},{size,core,colW,sides,heads,least}=best,spine=heads[0]+least[0],end=width-core,blocks=sides.flat().flatMap(b=>b.ribs.map(r=>r.h)),slants=least.map(h=>Math.min(56,h*.32,h*SLOPE/Math.max(1,...blocks)));
+      out.shapes.push({kind:'line',tone:'accent',arrow:true,spine:true,points:[[0,spine],[end,spine]]});
+      sides.forEach((list,k)=>list.forEach((b,i)=>{
+        // 枝は、外側の端（要因の箱）から、右下か右上へ向かって背骨に着く。
+        const dir=k?-1:1,tall=least[k],slant=slants[k],foot=colW*(i+1)+56,far=spine-dir*tall,xAt=y=>foot-slant*Math.abs(spine-y)/tall;
+        out.shapes.push({kind:'line',tone:'accent',thin:true,bone:b.node,points:[[foot-slant,far],[foot,spine]]});
+        const box={x:clamp(foot-slant-b.headW/2,0,width-b.headW),y:k?far:far-b.headH,w:b.headW,h:b.headH};out.shapes.push({kind:'box',tone:'surface',node:b.node,...box});
+        let y=box.y+PAD*.75;for(const [text,s,bold] of [...b.head.map(t=>[t,size,true]),...b.about.map(t=>[t,small,false])]){out.texts.push({x:box.x+box.w/2,y:y+lineOf(s)/2,text,size:s,bold,anchor:'middle',node:b.node});y+=lineOf(s)}
+        const gap=(tall-sum(b.ribs.map(r=>r.h)))/(b.ribs.length+1);let at=(k?spine:far)+gap;
+        for(const r of b.ribs){
+          const rib=at+r.top.length*line+2,nearest=k?at+r.h:at,x=xAt(nearest)-best.room-6;
+          r.top.forEach((t,j)=>out.texts.push({x,y:at+line*(j+.5),text:t.text,size:small,anchor:'start',node:t.node}));
+          out.shapes.push({kind:'line',tone:'muted',branch:true,rib:r.node,points:[[x,rib],[xAt(rib),rib]]});
+          r.low.forEach((t,j)=>out.texts.push({x:x+t.in,y:rib+3+line*(j+.5),text:t.text,size:small,anchor:'start',node:t.node}));at+=r.h+gap;
+        }
+      }));
+      out.shapes.push({kind:'box',tone:'mark',center:true,x:end,y:spine-best.ch/2,w:core,h:best.ch});best.result.forEach((text,i)=>out.texts.push({x:end+core/2,y:spine+(i-(best.result.length-1)/2)*lineOf(size),text,size,bold:true,anchor:'middle',tone:'onMark'}));
+      return {...out,needed:Math.max(best.needed,spine+best.ch/2),fits:true,bones:true};
+    }
+
     // ---- マインドマップ ----
     function mind(data,width,height,sizes){
       const nodes=data.nodes,{kids,roots}=forest(nodes),leaves=i=>kids[i].length?sum(kids[i].map(leaves)):1,deepOf=list=>Math.max(0,...list.map(function d(i){return 1+Math.max(0,...kids[i].map(d))})),total=sum(roots.map(leaves));
@@ -359,7 +396,7 @@
       if(!shared&&data.overlap){needed+=5;for(const text of fold(`${data.lang==='en'?'Overlap: ':'重なるところ：'}${data.overlap}`,small,width)){out.texts.push({x:0,y:needed+lineOf(small)/2,text,size:small,bold:true,anchor:'start',below:true});needed+=lineOf(small)}needed+=3}
       return {...out,needed,fits:l.ok,inside};
     }
-    const forms={tree,graph,lanes:graph,mind,hub,network,pyramid,venn};
+    const forms={tree,fishbone,graph,lanes:graph,mind,hub,network,pyramid,venn};
     const relation=(data,width,height,sizes)=>framed(data,width,height,sizes,room=>forms[data.form](data,width,room,sizes));
     return {relation,forms:Object.keys(forms)};
   };

@@ -78,7 +78,7 @@ class DefinitionTest(unittest.TestCase):
                         self.assertTrue(c["type"] != "choice" or c["options"])
                 if t.get("ready"):
                     self.assertTrue(t["guide"] and t["sketch"])
-        self.assertEqual(107, len(READY))
+        self.assertEqual(115, len(READY))
 
     def test_mappings_name_existing_fields(self):
         for t in TYPES["types"]:
@@ -139,7 +139,7 @@ class InputTest(unittest.TestCase):
         self.assertIn("{layout}{task}", ai.build_tool_prompt(r, tools.context(r, TYPES)))
 
     def test_bad_shapes_are_rejected(self):
-        for bad in (request("no.such"), request("chart.sankey"), request(slideType=3), {**request(), "design": {}}, request(blocks=[{"type": "asset"}])):
+        for bad in (request("no.such"), request(slideType=3), {**request(), "design": {}}, request(blocks=[{"type": "asset"}])):
             with self.assertRaises(ValueError), mock.patch.object(ai, "codex_command", lambda: FAKE):
                 ai.generate(bad)
 
@@ -945,6 +945,105 @@ class MappedTableTest(unittest.TestCase):
         p = page("structure.next-steps", content={"items": [{"task": "決める"}]}, design={**DESIGN, "theme": {"writing": {"language": "英語"}}})
         self.refuses(p, "「やること」 の英語がありません", "put_table", **BOX, title="Next", data_ref="f1")
         self.assertEqual("Task", self.table(p, title="Next", data_ref="f1", labels=[{"from": "やること", "to": "Task"}])["columns"][0]["label"])
+
+
+class LastStageTest(unittest.TestCase):
+    """箱ひげ図、ツリーマップ、サンキー図、特性要因図、地図、間取り、インフォグラフィック、アイコン。"""
+    refuses = ToolTest.refuses
+    PHOTO = dict(type="asset", kind="画像", x=0, y=0, w=300, h=200, ratio=1.5)
+
+    def schema(self, p, name):
+        return next(s for n, _, s in p.definitions() if n == name)["properties"]
+
+    def test_sankey_copies_the_flows_and_refuses_loops(self):
+        flow = lambda *rows: {"flows": [dict(zip(("from", "to", "value"), r)) for r in rows]}
+        p = page("chart.sankey", content=flow(("検索", "画面", "1,200"), ("画面", "来店", "1000"), ("電話", "", "5"), ("画面", "取り消し", "200")), group={"unit": "件"})
+        ref = self.schema(p, "put_chart")["data_ref"]["enum"][0]
+        self.assertNotIn("flows", self.schema(p, "put_chart"))
+        p.call("put_chart", {**BOX, "kind": "sankey", "title": "予約", "data_ref": ref, "emphasis": ["来店"]})
+        data = p.parts[0]["data"]
+        self.assertEqual((["検索", "画面", "画面"], ["画面", "来店", "取り消し"], [1200, 1000, 200], [1], "件"), (data["categories"], data["targets"], data["series"][0]["values"], data["emphasis"], data["unit"]))
+        self.assertIn("電話 → 先なし", p.missing[0]["what"])
+        self.refuses(p, "「天気」がありません", "put_chart", **BOX, kind="sankey", title="予約", data_ref=ref, emphasis=["天気"])
+        for rows, reason in (((("a", "b", "1"), ("b", "c", "1"), ("c", "a", "1")), "元の場所に戻って.*a、b、c"), ((("a", "a", "1"),), "元の場所に戻って"), ((("a", "b", "-1"),), "負の量"), ((("a", "b", "0"),), "量が1つもない")):
+            p = page("chart.sankey", content=flow(*rows))
+            self.refuses(p, reason, "put_chart", **BOX, kind="sankey", title="", data_ref=ref if ref in p.form else list(p.form)[-1])
+
+    def test_flows_groups_and_samples_from_notes_need_real_numbers(self):
+        note = "検索から画面へ1200件、画面から来店へ1000件。朝は3分、5分、9分、昼は8分、12分"
+        p = page("chart.sankey", note=note)
+        flow = {"kind": "sankey", "title": "予約", "sources": ["n1"], "unit": "件"}
+        self.refuses(p, "1100", "put_chart", **BOX, **flow, flows=[{"from": "検索", "to": "画面", "value": 1100}])
+        p.call("put_chart", {**BOX, **flow, "flows": [{"from": "検索", "to": "画面", "value": 1200}, {"from": "画面", "to": "来店", "value": 1000}]})
+        self.assertEqual(["画面", "来店"], p.parts[0]["data"]["targets"])
+        p = page("chart.box-plot", note=note)
+        self.refuses(p, "10", "put_chart", **BOX, kind="box", title="", sources=["n1"], groups=[{"name": "朝", "values": [3, 10]}])
+        p.call("put_chart", {**BOX, "h": 340, "kind": "box", "title": "待ち時間", "sources": ["n1"], "groups": [{"name": "朝", "values": [3, 5, 9]}, {"name": "昼", "values": [8, 12]}]})
+        self.assertEqual([[3, 5, 9], [8, 12, None]], [s["values"] for s in p.parts[0]["data"]["series"]])
+        p = page("chart.treemap", note="食事は300、飲み物は100")
+        self.refuses(p, "groups: 項目と同じ2個", "put_chart", **BOX, kind="treemap", title="", sources=["n1"], categories=["定食", "お茶"], series=[{"name": "", "values": [300, 100]}], groups=["食事"])
+
+    def test_box_plot_keeps_values_without_row_names(self):
+        p = page("chart.box-plot", content={"data": {"columns": ["", "朝", "昼"], "rows": [["", "3", "8"], ["", "5", ""], ["", "9", "12"]]}})
+        p.call("put_chart", {**BOX, "kind": "box", "title": "", "data_ref": "f1"})
+        self.assertEqual([[3, 5, 9], [8, None, 12]], [s["values"] for s in p.parts[0]["data"]["series"]])
+
+    def test_treemap_joins_the_groups_by_name(self):
+        data = {"columns": ["品目", "売上"], "rows": [["定食", "300"], ["お茶", "100"], ["弁当", "50"]]}
+        p = page("chart.treemap", content={"data": data, "groups": [{"name": "定食", "group": "食事"}, {"name": "お 茶", "group": "飲み物"}, {"name": "うどん", "group": "食事"}]})
+        self.assertNotIn("groups", self.schema(p, "put_chart"))
+        p.call("put_chart", {**BOX, "kind": "treemap", "title": "", "data_ref": self.schema(p, "put_chart")["data_ref"]["enum"][0]})
+        self.assertEqual(["食事", "飲み物", ""], p.parts[0]["data"]["groups"])
+        self.assertIn("うどん", p.missing[0]["what"])
+        self.assertEqual([], p.unused())
+        bad = page("chart.treemap", content={"data": {**data, "rows": [["定食", "-3"]]}})
+        self.refuses(bad, "負の値", "put_chart", **BOX, kind="treemap", title="", data_ref="f1")
+
+    def test_english_labels_reach_groups_and_targets(self):
+        p = page("chart.sankey", content={"flows": [{"from": "検索", "to": "来店", "value": "5"}]}, design={**DESIGN, "theme": {"writing": {"language": "英語"}}})
+        p.call("put_chart", {**BOX, "kind": "sankey", "title": "Visits", "data_ref": next(r for r, f in p.form.items() if f["key"] == "flows"), "labels": [{"from": "検索", "to": "Search"}, {"from": "来店", "to": "Visit"}]})
+        self.assertEqual((["Search"], ["Visit"], "en"), tuple(p.parts[0]["data"][k] for k in ("categories", "targets", "lang")))
+
+    def test_nothing_covers_a_map_or_a_plan(self):
+        for kind in ("visual.map", "visual.floor-plan"):
+            p = page(kind, content={"image": 1}, blocks=[self.PHOTO])
+            p.call("put_shape", dict(x=50, y=50, w=700, h=500, shape="rect", fill="surface"))  # 後ろの面は置ける
+            answer = p.call("put_asset", dict(x=64, y=64, w=600, h=400, asset=1, fit="cover"))
+            self.assertEqual(({"x": 64, "y": 64, "w": 600, "h": 400}, "contain"), (answer["box"], p.parts[-1]["fit"]), kind)
+            self.refuses(p, "重なっています", "put_shape", x=300, y=300, w=20, h=20, shape="ellipse", fill="accent")
+            self.refuses(p, "重なっています", "put_text", x=80, y=420, w=300, h=80, text="会場", level="h4")
+            p.call("put_text", dict(x=64, y=464, w=600, h=60, text="駅から5分", level="h4"))
+            p = page(kind, content={"image": 1}, blocks=[self.PHOTO])
+            p.call("put_text", dict(x=64, y=300, w=600, h=60, text="説明", level="h4"))
+            self.refuses(p, "先に置いた文章", "put_asset", x=64, y=64, w=600, h=400, asset=1)
+            self.assertNotIn(1, p.placed)
+        p = page("visual.photo-text", content={"image": 1}, blocks=[self.PHOTO])
+        p.call("put_asset", dict(x=64, y=64, w=600, h=400, asset=1))
+        p.call("put_text", dict(x=80, y=100, w=300, h=80, text="写真の上", level="h4"))
+
+    def test_icons_come_from_the_form_and_blanks_are_chosen(self):
+        p = page("visual.icons", content={"items": [{"icon": "lock", "head": "鍵付きで保管"}, {"head": "電話で相談", "body": "平日だけ"}]})
+        schema = self.schema(p, "put_cards")
+        self.assertIn("2番目", schema["icons"]["description"])
+        self.assertEqual(20, len(schema["icons"]["items"]["properties"]["icon"]["enum"]))
+        ref = schema["data_ref"]["enum"][0]
+        self.refuses(p, "選ばれた絵記号は変えられません", "put_cards", **BOX, title="", data_ref=ref, icons=[{"card": 1, "icon": "star"}])
+        p.call("put_cards", {**BOX, "h": 160, "title": "", "data_ref": ref, "icons": [{"card": 2, "icon": "phone"}]})
+        self.assertEqual([{"icon": "lock", "head": "鍵付きで保管"}, {"icon": "phone", "head": "電話で相談", "body": "平日だけ"}], p.parts[0]["data"]["cards"])
+        p = page("visual.icons", note="電話で相談できる")
+        p.call("put_cards", {**BOX, "h": 120, "title": "", "sources": ["n1"], "cards": [{"head": "電話で相談", "icon": "phone"}]})
+        self.assertEqual("phone", p.parts[0]["data"]["cards"][0]["icon"])
+        other = page("company.dashboard", note="電話で相談できる")
+        self.assertNotIn("icon", self.schema(other, "put_cards")["cards"]["items"]["properties"])
+
+    def test_fishbone_keeps_parents_and_needs_a_result(self):
+        nodes = [{"name": "人"}, {"name": "人数が足りない", "parent": "人"}]
+        p = page("analysis.fishbone", content={"result": "待ち時間が長い", "nodes": nodes})
+        p.call("put_relation", {**BOX, "title": "", "data_ref": self.schema(p, "put_relation")["data_ref"]["enum"][0]})
+        self.assertEqual(("fishbone", "待ち時間が長い", [{"head": "人"}, {"head": "人数が足りない", "parent": 0}]), tuple(p.parts[0]["data"][k] for k in ("form", "center", "nodes")))
+        p = page("analysis.fishbone", content={"nodes": nodes})
+        self.assertIn("center", self.schema(p, "put_relation"))
+        self.refuses(p, "結果の言葉", "put_relation", **BOX, title="", center=" ", data_ref="f1")
 
 
 if __name__ == "__main__":

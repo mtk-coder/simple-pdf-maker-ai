@@ -16,7 +16,7 @@ const page=id=>{
  return {title:type.label,background:'#ffffff',tone:'bg',slideType:id,blocks:[],input:{common:s.common,...(Object.keys(s.group).length?{group:{[type.group]:s.group}}:{}),content:{[id]:s.content}}};
 };
 
-const relations=T.available.filter(t=>t.tools?.put_relation).map(t=>t.id);
+const relations=T.available.filter(t=>t.tools?.put_relation&&t.id!=='analysis.fishbone').map(t=>t.id);
 
 run('stage 4: analysis charts, dashboards, frames and relations are generated, adopted, edited by hand, locked and printed',async({tab,temp,requests,saved,notice,openPage,load,pdf})=>{
  assert.equal(kinds.length,10);

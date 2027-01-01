@@ -23,6 +23,7 @@ DONE_MARKS = {"○×": ("○", "×"), "✓": ("✓", "—"), "言葉": ("済み"
 HAS_MARKS = {"○×": ("○", "×"), "✓": ("✓", "—"), "言葉": ("対応", "非対応")}
 YES, NO = {"○", "〇", "◯", "✓", "✔", "☑", "はい", "あり", "有", "対応"}, {"×", "✕", "✗", "いいえ", "なし", "無", "非対応", "未対応"}
 # カードの配置。public/parts.js の CARD と同じ。
+ICON = 52  # 絵記号の大きさ。public/parts.js の ICON と同じ
 CARD = {"gap": 16, "arrow": 34, "pad": 14, "least": 150}
 PERIODS = {"日": "day", "週": "week", "月": "month", "四半期": "quarter", "年": "year"}
 DIRECTIONS = {"横": "horizontal", "縦": "vertical"}
@@ -99,6 +100,11 @@ def label_unit(label):
 
 def near(a, b):
     return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+
+
+def overlaps(a, b, slack=3):
+    """2つの枠が重なるか。端が触れるくらいは数えない。"""
+    return all(a[p] + a[s] > b[p] + slack and b[p] + b[s] > a[p] + slack for p, s in ("xw", "yh"))
 
 
 def has_number(value, sources, unit=""):
@@ -425,6 +431,8 @@ def context(request, definitions):
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
         "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind")} for b in assets],
         "limits": definitions["partLimits"], "frames": definitions["frames"],
+        # アプリに同梱した絵記号の番号と呼び名。使う種類だけに渡す。
+        "icons": {o["id"]: o["label"] for f in kind["fields"] for c in f.get("columns", []) if c["key"] == "icon" for o in c["options"]} if kind.get("tools", {}).get("put_cards", {}).get("icons") else {},
         "answer": {"theme": {"template": design.get("template"), "levels": {k: v["size"] for k, v in design["levels"].items()},
                              "lineHeight": design["lineHeight"], **theme},
                    "common": layers["common"], "group": {"id": group["id"], "label": group["label"], "values": layers["group"]},
@@ -565,10 +573,10 @@ class Page:
             tools.append(self.timeline_tool(sourced))
         if "put_chart" in self.data["tools"]:
             rule = self.data["tools"]["put_chart"]
-            points = rule["kind"][0] in ("scatter", "bubble")
+            points, flows = rule["kind"][0] in ("scatter", "bubble"), rule["kind"] == ["sankey"]
             style = {**BOX, "kind": {"type": "string", "enum": rule["kind"]}, "title": text_arg(lim["title"]),
                      **({"direction": {"type": "string", "enum": ["vertical", "horizontal"]}} if "bar" in rule["kind"] and "sort" not in rule else {}),
-                     "emphasis": {"type": "array", "items": {"type": "string"}, "maxItems": lim["categories"], "description": "強調する項目の名前"},
+                     "emphasis": {"type": "array", "items": {"type": "string"}, "maxItems": lim["categories"], "description": "強調する流れの、元か先の名前" if flows else "強調する項目の名前"},
                      "unit": text_arg(lim["unit"], "入力にある単位"), "source": text_arg(lim["source"], "出典。入力にあるときだけ")}
             names = {"type": "array", "items": {"type": "string"}, "maxItems": lim["series"]}
             options = {key: schema for key, schema in {
@@ -593,9 +601,15 @@ class Page:
             own = {"data_ref": {"type": "string", "enum": self.chart_refs}} if self.chart_refs else {
                 "points": {"type": "array", "minItems": 1, "maxItems": lim["points"], "items": obj({"name": text_arg(lim["label"]), **{k: {"type": "number"} for k in ("x", "y", *(["size"] if rule["kind"][0] == "bubble" else []))}})}, **sourced} if points else {
                 "values": {"type": "array", "minItems": 1, "maxItems": lim["values"], "items": {"type": "number"}, "description": "元の値。区間ごとの数ではない"}, **sourced} if rule["kind"] == ["histogram"] else {
+                "groups": {"type": "array", "minItems": 1, "maxItems": lim["series"], "description": "グループごとの元の値。中央値などの計算はアプリがする", "items": obj({"name": text_arg(lim["label"]), "values": {
+                    "type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": lim["values"]}})}, **sourced} if rule["kind"] == ["box"] else {
+                "flows": {"type": "array", "minItems": 1, "maxItems": lim["flows"], "description": "流れ。元、先、量。途中の場所は、先と元に同じ名前を書く",
+                          "items": obj({"from": text_arg(lim["label"]), "to": text_arg(lim["label"]), "value": {"type": "number"}})}, **sourced} if flows else {
                 "categories": {"type": "array", "items": text_arg(lim["label"]), "minItems": 1, "maxItems": lim["categories"]},
                 "series": {"type": "array", "minItems": 1, "maxItems": lim["series"], "items": obj({"name": text_arg(lim["label"]), "values": {
                     "type": "array", "items": {"type": ["number", "null"]}, "maxItems": lim["categories"]}})}, **sourced}
+            if rule["kind"] == ["treemap"] and not self.chart_refs:
+                options["groups"] = own["groups"] = {"type": "array", "items": {"type": "string", "maxLength": lim["label"]}, "maxItems": lim["categories"], "description": "項目ごとの分類の名前。categories と同じ順と数。分類が入力にあるときだけ"}
             if style:
                 tools.append(("put_chart", "グラフを1つ置く。" + ("数値は data_ref の入力から、アプリがそのまま写す。" if self.chart_refs else number_note + "値がないところは null。"),
                               obj({**style, **own, **english_labels}, ("direction", "emphasis", "unit", "source", "labels", *options))))
@@ -696,6 +710,14 @@ class Page:
             raise Refused(f"y、h: 上端と下端には、アプリがヘッダー、フッター、ロゴを描きます。縦は {area['top']} から {area['bottom']} までに収めてください")
         return {"x": x, "y": y, "w": w, "h": h}
 
+    def keep_clear(self, box):
+        """地図と図面には、何も重ねさせない。書き加えたものが、元の図の一部に見えるため。"""
+        if self.data["tools"].get("put_asset", {}).get("clear"):
+            hit = next((p for p in self.parts if p["type"] == "asset" and overlaps(p, box)), None)
+            if hit:
+                raise Refused(f"x、y、w、h: 図（x {hit['x']}、y {hit['y']}、w {hit['w']}、h {hit['h']}）に重なっています。図の上には何も置けません。説明は、図の外に置いてください")
+        return box
+
     def quoted(self, value, name):
         """単位や出典のように、作ってはいけない短い文が入力にあるか。"""
         if value.strip() and squeeze(value) not in self.all_text:
@@ -714,7 +736,7 @@ class Page:
     def put_text(self, args):
         if not args["text"].strip():
             raise Refused("text: 文章がありません")
-        box, size = self.box(args), self.data["sizes"][args["level"]]
+        box, size = self.keep_clear(self.box(args)), self.data["sizes"][args["level"]]
         inset = self.data["headingInset"] if args["level"] in ("h1", "h2") and args.get("fill", "none") == "none" and not args.get("color", "text").startswith("on") else 0
         room = max(size, box["w"] - 10 - inset)
         lines = sum(max(1, math.ceil(char_width(line, size) / room)) for line in args["text"].split("\n"))
@@ -727,7 +749,7 @@ class Page:
                            "color": args.get("color", "text"), "fill": args.get("fill", "none")})
 
     def put_shape(self, args):
-        self.parts.append({"type": "shape", **self.box(args, free=True), "shape": args["shape"], "fill": args["fill"]})
+        self.parts.append({"type": "shape", **self.keep_clear(self.box(args, free=True)), "shape": args["shape"], "fill": args["fill"]})
 
     def put_asset(self, args):
         box, asset = self.box(args, free=self.data["tools"].get("put_asset", {}).get("bleed", False)), self.data["assets"][args["asset"] - 1]
@@ -736,11 +758,14 @@ class Page:
         part = {"type": "asset", "asset": args["asset"]}
         if asset["kind"] == "画像":
             chosen = next((f["raw"] for f in self.form.values() if f["layer"] == "group" and f["key"] == "fit"), None)
-            fit = chosen or args.get("fit", "contain")
+            clear = self.data["tools"].get("put_asset", {}).get("clear")
+            fit = chosen or ("contain" if clear else args.get("fit", "contain"))
             part["fit"] = fit
             if fit == "contain":  # 縦横比を保ち、枠の中央に収める
                 w, h = min(box["w"], box["h"] * asset["ratio"]), min(box["h"], box["w"] / asset["ratio"])
                 box = {"x": round(box["x"] + (box["w"] - w) / 2), "y": round(box["y"] + (box["h"] - h) / 2), "w": max(8, round(w)), "h": max(8, round(h))}
+            if clear and any(p["type"] != "shape" and overlaps(p, box) for p in self.parts):
+                raise Refused("x、y、w、h: 先に置いた文章やカードに重なっています。図に何も重ならない場所に置いてください")
         self.placed.add(args["asset"])
         self.parts.append({**part, **box})
         return {"box": box}
@@ -760,7 +785,7 @@ class Page:
     def add_part(self, kind, args, data):
         if sum(p["type"] == "part" for p in self.parts) >= self.limits["perPage"]:
             raise Refused(f"表、グラフ、カード、図は、合わせて1ページに{self.limits['perPage']}個までです")
-        box = self.box(args)
+        box = self.keep_clear(self.box(args))
         if self.data["english"]:
             data = {**(data if kind in ("cards", *SCENES) else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
         elif args.get("labels"):
@@ -942,6 +967,26 @@ class Page:
             below = 10 + sum(rows((n.get("head") or "") + "：" + n["body"], h5, width) * line + 3 for n in nodes if n.get("body"))
             need = math.ceil(min(inside or 9999, max(plain / .7, plain + below)) + notes) + 6
             return need, max(most, need * 1.2)
+        if form == "fishbone":
+            kids, tops = {}, []
+            for i, n in enumerate(nodes):
+                kids.setdefault(n["parent"], []).append(n | {"at": i}) if "parent" in n else tops.append(i)
+            plans = []
+            for big in (h4, h5):
+                core = min(width * .24, max(big * 6, 120))
+                col = (width - core - 76) / math.ceil(len(tops) / 2)
+                room, head = col - 38, min(col - 10, big * 9 + 16)
+                if room < h5 * 6:
+                    continue
+                def deep(i, depth=0):
+                    return sum(rows("・" + "：".join(filter(None, (k.get("head"), k.get("body", "").replace("\n", " ")))), h5, room - depth * h5) + deep(k["at"], depth + 1) for k in kids.get(i, []))
+                tall = lambda i: 8 + sum((rows(k.get("head"), h5, room) + rows(k.get("body"), h5, room) + deep(k["at"])) * line + 13 for k in kids.get(i, []))
+                top = lambda i: rows(nodes[i].get("head"), big, head - 16) * math.ceil(big * 1.4) + rows(nodes[i].get("body"), h5, head - 16) * line + 12
+                half = (rows(data.get("center"), big, core - 16) * math.ceil(big * 1.4) + 20) / 2
+                plans.append(sum(max(map(top, side)) + max(56, half, *map(tall, side)) if side else half for side in (tops[::2], tops[1::2])))
+            if plans:
+                return math.ceil(min(plans) + notes) + 6, max(plans) + 190 + notes
+            form = "tree"
         if form == "network":
             side = max(1, math.ceil(len(nodes) / 2))
             each = max(box(n, min(width * .27, h4 * 11) + 20, h5 if len(nodes) > 16 else h4) - 10 for n in nodes)
@@ -1102,7 +1147,27 @@ class Page:
         count = min(len(data["categories"]), data.get("top", len(data["categories"])))
         lines = lambda text, size, w: line_count(text, size, max(size, w)) if text else 0
         h4, h5 = self.data["sizes"]["h4"], self.data["sizes"]["h5"]
-        own = {"scatter": lambda: 140 + small * (3 + 2 * sum(bool(s["name"]) for s in data["series"][:2])), "bubble": lambda: 160 + small * 7,
+        def sankey():
+            # 段ごとの要素の数から、名前を書ける高さを見積もる。
+            names = [*map(squeeze, data["categories"])], [*map(squeeze, data["targets"])]
+            layer, text = {}, {squeeze(n): n for n in (*data["categories"], *data["targets"])}
+            for _ in text:
+                layer = {n: max((layer.get(a, 0) + 1 for a, b in zip(*names) if b == n), default=0) for n in text}
+            # 入る量と出る量の違いを書く、下の説明。
+            flow, uneven = [sum(v or 0 for e, v in zip(side, data["series"][0]["values"]) if e == n) for n in text for side in names], ""
+            for i, n in enumerate(text):
+                out, into = flow[i * 2:i * 2 + 2]
+                uneven += f"{text[n]}（入{into:,g}、出{out:,g}）、" if out and into and not near(out, into) else ""
+            return 100 + small * 2 * bool(uneven) + lines(uneven, h5, width) * small + max(sum((lines(text[n], h5, h5 * 9) + 1) * small + 10 for n in text if layer[n] == at) for at in set(layer.values()))
+        def treemap():
+            # 小さくて名前が入らない項目と、幅の狭い分類は、下の説明に書く。
+            items = [(n, v) for n, v in zip(data["categories"], data["series"][0]["values"]) if v]
+            total, body = sum(v for _, v in items), max(190, len(items) * 9000 / width)
+            tiny = "、".join(f"{n} {v:,g}" for n, v in items if v / total * width * body < (char_width(n, h5) + 20) * 70)
+            return body + small * (3 + 2 * min(2, len(set(data.get("groups", []))) // 2)) + lines(tiny, h5, width) * small
+        own = {"box": lambda: 140 + small * (5 + line_count("説明" * 32, h5, width) + max(lines(s["name"], h5, width * .85 / len(data["series"]) - 8) for s in data["series"])),
+               "treemap": treemap, "sankey": sankey,
+               "scatter": lambda: 140 + small * (3 + 2 * sum(bool(s["name"]) for s in data["series"][:2])), "bubble": lambda: 160 + small * 7,
                "radar": lambda: 130 + small * 4 * max(lines(c, h5, width * .24) + 1 for c in data["categories"]), "histogram": lambda: 90 + small * 5, "waterfall": lambda: 90 + small * 6, "pareto": lambda: 100 + small * 6,
                "heatmap": lambda: count * max(small + 8, max(lines(c, h5, width * .28) for c in data["categories"]) * small + 6) + small * (max(lines(s["name"], h5, width * .7 / len(data["series"]) - 6) for s in data["series"]) + 1) + 22,
                "gauge": lambda: 90 + small * 4, "funnel": lambda: count * max(30, max(lines(c, h4, width * .28) for c in data["categories"]) * big + 10) + small * 3}.get(data["kind"])
@@ -1139,7 +1204,7 @@ class Page:
             out += [line_count(card["value"] + card.get("unit", "")[:4], sizes["h1"], room) * sizes["h1"] * 1.2] if card.get("value") else []
             out += [line_count(f"目標 {card[k]}（目標の100.0%）", sizes["h5"], max(sizes["h5"], room)) * sizes["h5"] * 1.4 for k in ("target", "previous") if k in card]
             out += [line_count(card["body"], size, room) * size * self.data["lineHeight"]] if card.get("body") else []
-            words = sum(out) + 4 * max(0, len(out) - 1)
+            words = sum(out) + 4 * max(0, len(out) - 1) + (ICON + 8) * ("icon" in card)
             return CARD["pad"] * 2 + (max(words, small) if side else words + (photo + 8 if "image" in card else 0))
 
         def total(photo):
@@ -1152,7 +1217,7 @@ class Page:
         """表とグラフの言葉だけを英語にする。数値は、アプリが写したまま変えない。"""
         table = kind == "table"
         same = same_numbers if self.data["english"] else keeps_numbers
-        heads = [*(c["label"] for c in data["columns"]), data.get("computed", {}).get("unit", "")] if table else [*data["categories"], *(s["name"] for s in data["series"]), data["unit"], data.get("lineUnit", "")]
+        heads = [*(c["label"] for c in data["columns"]), data.get("computed", {}).get("unit", "")] if table else [*data["categories"], *(s["name"] for s in data["series"]), *data.get("groups", []), *data.get("targets", []), data["unit"], data.get("lineUnit", "")]
         cells = [c for row in data["rows"] for c in row] if table else []
         words = {}
         for i, pair in enumerate(labels):
@@ -1174,7 +1239,7 @@ class Page:
             return {**data, "source": to(data["source"]), "columns": [{**c, "label": to(c["label"])} for c in data["columns"]],
                     "rows": [[to(c) for c in row] for row in data["rows"]],
                     **({"computed": {**data["computed"], "unit": to(data["computed"]["unit"])}} if "computed" in data else {})}
-        return {**data, "unit": to(data["unit"]), **({"lineUnit": to(data["lineUnit"])} if "lineUnit" in data else {}), "source": to(data["source"]), "categories": [to(c) for c in data["categories"]],
+        return {**data, **{k: [to(v) for v in data[k]] for k in ("groups", "targets") if k in data}, "unit": to(data["unit"]), **({"lineUnit": to(data["lineUnit"])} if "lineUnit" in data else {}), "source": to(data["source"]), "categories": [to(c) for c in data["categories"]],
                 "series": [{**s, "name": to(s["name"])} for s in data["series"]]}
 
     def check_numbers(self, values, args, unit="", other=""):
@@ -1261,7 +1326,7 @@ class Page:
                                              "rows": rows, "emphasis": emphasis, **self.computed(args, columns, rows, names, lacks)})
 
     def cards_tool(self, sourced):
-        lim, rule, count = self.limits, self.data["tools"]["put_cards"], len(self.data["assets"])
+        lim, rule, count, icons = self.limits, self.data["tools"]["put_cards"], len(self.data["assets"]), self.data["icons"]
         style = {**BOX, "title": text_arg(lim["title"], "カードの上の見出し。要らなければ空"),
                  "emphasis": {"type": "array", "items": {"type": "string"}, "maxItems": lim["cards"], "description": "強調するカードの見出し"},
                  "source": text_arg(lim["source"], "出典。入力にあるときだけ")}
@@ -1274,11 +1339,16 @@ class Page:
             f"{r} は{'、'.join(f['label'] for f in self.content() if f['key'] in rule['fields']) if r == BUNDLE else self.form[r]['label']}" for r in self.card_refs)}} if self.card_refs else {}
         card = {"head": text_arg(lim["head"]), "body": text_arg(lim["body"]), "value": text_arg(lim["label"], "大きく見せる数値。数字だけ"), "unit": text_arg(lim["label"]),
                 **({"target": text_arg(lim["label"], "目標。数字だけ。入力にあるときだけ"), "previous": text_arg(lim["label"], "前回の値。数字だけ。入力にあるときだけ。比はアプリが計算する")} if rule.get("compare") else {}),
-                **({"asset": {"type": "integer", "enum": list(range(1, count + 1)), "description": "載せる画像の番号"}} if count else {})}
+                **({"asset": {"type": "integer", "enum": list(range(1, count + 1)), "description": "載せる画像の番号"}} if count else {}),
+                **({"icon": {"type": "string", "enum": list(icons), "description": "絵記号。" + "、".join(f"{k}={v}" for k, v in icons.items())}} if icons else {})}
         own = {"cards": {"type": "array", "minItems": 1, "maxItems": lim["cards"], "items": obj(card, tuple(card))}, **sourced}
         words = {"words": {"type": "array", "maxItems": lim["cards"], "description": "data_ref の文章の" + (
             "英訳。head、body、unit を英語で書く。数値と桁の単位は同じにする" if self.data["english"] else "言い換え。文体、情報量、言葉の決まりに合わせるときだけ使う。数値は変えず、省かない") + "。card は1から数えた番号",
             "items": obj({"card": {"type": "integer"}, **{k: card[k] for k in (("head", "body", "unit") if self.data["english"] else ("body",))}}, ("head", "body", "unit"))}} if self.card_refs and self.rewrites else {}
+        bare = [str(i) for r in self.card_refs if icons for i, c in enumerate(self.cards_of(r), 1) if "icon" not in c]
+        if bare:
+            words["icons"] = {"type": "array", "maxItems": lim["cards"], "description": f"絵記号が選ばれていないカード（{'、'.join(bare)}番目）に付ける絵記号。card は1から数えた番号。" + card["icon"]["description"],
+                              "items": obj({"card": {"type": "integer"}, "icon": {"type": "string", "enum": list(icons)}})}
         text = "カードを並べて置く。格子、高さ、数字の大きさはアプリが決める。" + (
             "中身は data_ref の入力から、アプリがそのまま写す。入力にない内容を足すときだけ、data_ref の代わりに cards と sources を使う。" if refs else "")
         return "put_cards", text + "入力にない数値は置けない。", obj({**style, **refs, **own, **words}, tuple({**style, **refs, **own, **words}.keys() - {*BOX, "title", *(() if refs else own)}))
@@ -1308,6 +1378,8 @@ class Page:
             card = {"head": get("head"), "value": value, "unit": unit if value else "", "body": "\n".join(body), **{k: get(k) for k in ("target", "previous") if cell_number(get(k)) is not None}}
             if unit and not value:
                 card["body"] = "\n".join(filter(None, [card["body"], unit]))
+            sign = next((k for k, v in self.data["icons"].items() if v == row.get(rule.get("icon"))), None)
+            card.update({"icon": sign} if sign else {})
             photo = row.get(rule.get("image"))
             out.append({**{k: v for k, v in card.items() if v}, **({"image": photo["asset"]} if photo and photos else {})})
         return [c for c in out if c]
@@ -1326,6 +1398,10 @@ class Page:
             cards = self.free_cards(args)
         else:
             cards = self.reworded(self.cards_of(ref), args, (self.mapped("put_cards", self.form[ref]) or {}) if ref != BUNDLE else {})
+            for i, pick in enumerate(args.get("icons", [])):
+                if not 1 <= pick["card"] <= len(cards) or "icon" in cards[pick["card"] - 1]:
+                    raise Refused(f"icons[{i}].card: 絵記号が選ばれていないカードの番号だけを書いてください。入力で選ばれた絵記号は変えられません")
+                cards[pick["card"] - 1]["icon"] = pick["icon"]
             if not cards:
                 raise Refused("data_ref: カードにできる中身がありません。写真を出さない設定なら、ほかの入力で構成してください")
         used = [c["image"] for c in cards if "image" in c]
@@ -1373,7 +1449,7 @@ class Page:
                     self.check_numbers([cell_number(card[key])], args, unit)
             self.watch(card.get("head", ""), card.get("body", ""))
             kept = {k: card[k].strip() for k in ("head", "value", "unit", "target", "previous", "body") if card.get(k, "").strip()}
-            out.append({**kept, **({"image": card["asset"]} if "asset" in card else {})})
+            out.append({**kept, **({"image": card["asset"]} if "asset" in card else {}), **({"icon": card["icon"]} if "icon" in card else {})})
         if not all(out):
             raise Refused("cards: 中身のないカードがあります")
         photo = next((a for a in out if "image" in a and self.data["assets"][a["image"] - 1]["kind"] != "画像"), None)
@@ -1499,7 +1575,7 @@ class Page:
         needs = []
         if form in ("tree", "graph", "lanes") and not self.group_value("direction"):
             style["direction"] = {"type": "string", "enum": ["down", "right"], "description": "上から下か、左から右。指示がなければ省く"}
-        for key, text in (("center", "中心（木では、いちばん上）に置く短い言葉。入力の言葉を使う"), ("overlap", "円の重なりに書く、共通することの短い言葉。入力になければ省く")):
+        for key, text in (("center", "右端の箱に書く、結果の短い言葉。入力の言葉を使う" if form == "fishbone" else "中心（木では、いちばん上）に置く短い言葉。入力の言葉を使う"), ("overlap", "円の重なりに書く、共通することの短い言葉。入力になければ省く")):
             if key in rule and (self.data["english"] or not self.content_value(rule[key])):
                 style[key] = text_arg(lim["head"], text)
                 needs += [key] if key == "center" and not self.content_value(rule[key]) else []
@@ -1679,8 +1755,8 @@ class Page:
             options["links"] = links
             if self.group_value("showLabels") == "いいえ":
                 options["showLabels"] = False
-        if form in ("mind", "hub") and not options.get("center"):
-            raise Refused("center: 中心の言葉を、入力から選んで書いてください")
+        if form in ("mind", "hub", "fishbone") and not options.get("center"):
+            raise Refused("center: 結果の言葉を、入力から選んで書いてください" if form == "fishbone" else "center: 中心の言葉を、入力から選んで書いてください")
         answer = self.add_part("relation", args, {"form": form, "title": args["title"], "source": self.quoted(args.get("source", ""), "source"), **options, "nodes": nodes})
         self.placed |= {n["image"] for n in nodes if "image" in n}
         self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] in (rule.get("center"), rule.get("overlap"))} | ({ref} if ref else set())
@@ -1962,18 +2038,61 @@ class Page:
     def shows_values(self):
         return next((f["raw"] for f in self.form.values() if f["layer"] == "group" and f["key"] == "showValues"), True)
 
+    def put_flows(self, args):
+        """サンキー図。項目が元、targets が先、系列が量。"""
+        unit, most = self.group_value("unit") or self.quoted(args.get("unit", ""), "unit"), self.limits["label"]
+        instead = "。report_missing で利用者に知らせ、グラフなしで構成してください"
+        if "data_ref" in args:
+            how, rows = self.mapped("put_chart", self.form[args["data_ref"]]), []
+            for i, row in enumerate(self.form[args["data_ref"]]["rows"], 1):
+                a, b, value = (row.get(how["from"]) or "").strip(), (row.get(how["to"]) or "").strip(), cell_number(row.get(how["value"]) or "")
+                if not a or not b or value is None:
+                    self.note_missing(f"{i}番目の流れ（{a or '元なし'} → {b or '先なし'}）"[:200], "元、先、量のどれかがないため", "図に載せていません")
+                else:
+                    rows.append((a, b, value))
+        else:
+            rows = [(f["from"].strip(), f["to"].strip(), f["value"]) for f in args["flows"]]
+            self.check_numbers([r[2] for r in rows], args, unit)
+            self.watch(*(t for r in rows for t in r[:2]))
+        if any(r[2] < 0 for r in rows) or not any(r[2] > 0 for r in rows):
+            raise Refused(f"量が1つもないか、負の量があり、流れの図にできません{instead}")
+        if len(rows) > self.limits["flows"]:
+            raise Refused(f"流れは{self.limits['flows']}本までです（今は{len(rows)}本）{instead}")
+        if any(len(t) > most for r in rows for t in r[:2]):
+            raise Refused(f"元と先の名前は{most}文字までです{instead}")
+        # 先から元へ戻る流れは、左から右への図にできない。
+        ends = [(squeeze(a), squeeze(b)) for a, b, v in rows if v]
+        left = {n for pair in ends for n in pair}
+        while left:
+            start = {n for n in left if not any(b == n and a in left for a, b in ends)}
+            if not start:
+                names = "、".join(dict.fromkeys(t for r in rows for t in r[:2] if squeeze(t) in left))[:120]
+                raise Refused(f"流れが元の場所に戻っています（{names}）。左から右への図にできません{instead}")
+            left -= start
+        names = list(dict.fromkeys(t for r in rows for t in r[:2]))
+        marked = {names[i] for i in self.named(args.get("emphasis", []), names, "emphasis")}
+        return self.add_part("chart", args, {"kind": "sankey", "direction": "vertical", "title": args["title"], "unit": unit, "source": self.group_value("source") or self.quoted(args.get("source", ""), "source"), "showValues": self.shows_values(),
+                                             "categories": [r[0] for r in rows], "targets": [r[1] for r in rows], "series": [{"name": "", "values": [r[2] for r in rows]}], "emphasis": [i for i, r in enumerate(rows) if marked & set(r[:2])]})
+
     def put_chart(self, args):
         if "fields" in self.data["tools"]["put_chart"]:
             return self.put_gauge(args)
+        if args["kind"] == "sankey":
+            return self.put_flows(args)
         if args["kind"] in ("scatter", "bubble"):
             return self.put_points(args)
         unit = self.group_value("unit") or self.quoted(args.get("unit", ""), "unit")
         if "values" in args:
             categories, series = [""] * len(args["values"]), [{"name": "", "values": args["values"]}]
             self.check_numbers(args["values"], args, unit)
+        elif args["kind"] == "box" and "groups" in args:
+            count = max(len(g["values"]) for g in args["groups"])
+            categories, series = [""] * count, [{"name": g["name"], "values": g["values"] + [None] * (count - len(g["values"]))} for g in args["groups"]]
+            self.check_numbers([v for g in args["groups"] for v in g["values"]], args, unit)
+            self.watch(*(g["name"] for g in args["groups"]))
         elif "data_ref" in args:
             shown = self.form[args["data_ref"]]["shown"]
-            rows = [r for r in shown["rows"] if r[0].strip() or args["kind"] == "histogram"]
+            rows = [r for r in shown["rows"] if r[0].strip() or args["kind"] in ("histogram", "box")]
             categories = [r[0] for r in rows]
             series = [{"name": name or (f"系列{j}" if len(shown["columns"]) > 2 else ""), "values": [cell_number(r[j]) for r in rows]}
                       for j, name in enumerate(shown["columns"]) if j]
@@ -2029,12 +2148,25 @@ class Page:
                 values = [v for v in series[0]["values"] if v is not None]
             if any(v < 0 for v in values) or not any(v > 0 for v in values):
                 raise Refused(f"負の値か、0だけの数値は、円にできません{instead}")
-        if kind in ("histogram", "waterfall", "pareto", "funnel") and len(series) > 1:
+        if kind in ("histogram", "waterfall", "pareto", "funnel", "treemap") and len(series) > 1:
             self.note_missing("、".join(s["name"] for s in series[1:]), "このグラフは1つの系列だけを描くため", f"「{series[0]['name']}」だけを使いました")
             series = series[:1]
             values = [v for v in series[0]["values"] if v is not None]
-        if kind in ("pareto", "funnel", "radar") and any(v < 0 for v in values) or kind in ("pareto", "funnel") and not any(v > 0 for v in values):
+        if kind in ("pareto", "funnel", "radar", "treemap") and any(v < 0 for v in values) or kind in ("pareto", "funnel", "treemap") and not any(v > 0 for v in values):
             raise Refused(f"負の値か、0だけの数値は、このグラフにできません{instead}")
+        if kind == "treemap":
+            given = next(((r, f) for r, f in self.form.items() if f["layer"] == "content" and f["key"] == "groups"), None)
+            groups = args.get("groups", [])
+            if groups and len(groups) != len(categories):
+                raise Refused(f"groups: 項目と同じ{len(categories)}個にしてください")
+            if given:
+                named = {squeeze(row["name"]): row["group"][:self.limits["label"]] for row in given[1]["rows"] if row.get("name") and row.get("group")}
+                groups = [named.get(squeeze(c), "") for c in categories]
+                lost = [row["name"] for row in given[1]["rows"] if row.get("name") and squeeze(row["name"]) not in map(squeeze, categories)]
+                if lost:
+                    self.note_missing("、".join(lost)[:150] + " の分類", "数値の表に、同じ名前の項目がないため", "分類に使っていません")
+                self.used.add(given[0])
+            out.update({"groups": groups} if any(g.strip() for g in groups) else {})
         if kind == "radar" and not 3 <= len(categories) <= self.limits["radar"]:
             raise Refused(f"レーダーの項目は3個から{self.limits['radar']}個までです（今は{len(categories)}個）{instead}")
         number = lambda key, name, label, good, reason: self.setting(args, out, key, name, label, good, reason)

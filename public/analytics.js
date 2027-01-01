@@ -85,7 +85,7 @@
       for(const v of sx.ticks){ticks.push({value:v,base:v===sx.min,x1:ax(v),x2:ax(v),y1:top,y2:top+ph});texts.push({x:ax(v),y:top+ph+4+line/2,text:f(v),size:small,tone:'muted',anchor:'middle'})}
       const order=[...points].sort((a,b)=>data.emphasis.includes(b.index)-data.emphasis.includes(a.index)||b.r-a.r),labels=order.filter(p=>p.name.trim()).map(p=>({x:p.x,y:p.y,r:p.r,text:p.name+(bubble&&data.showValues?` ${f(p.size)}`:''),size:small,bold:data.emphasis.includes(p.index),category:p.index}));
       const placed=spread(labels,points,[],{x0:x+2,x1:width,y0:top,y1:top+ph}),notes=[];
-      if(bubble)notes.push(t.bubble(data.series[2].name));if(placed.lost.length)notes.push(t.lost(placed.lost.length));if(good.length<all.length)notes.push(t.noPoint(all.length-good.length));
+      if(bubble)notes.push(t.bubble(data.series[2].name));if(placed.lost.length)notes.push(t.lost(placed.lost.length));const bare=good.filter(p=>!p.name.trim()).length;if(bare&&bare<good.length)notes.push(t.unnamed(bare));if(good.length<all.length)notes.push(t.noPoint(all.length-good.length));
       const marked=data.emphasis.length>0;
       return {...h,ticks,texts:[...texts,...placed.texts],shapes:[...placed.leaders,...[...points].sort((a,b)=>b.r-a.r).map(p=>({kind:'dot',series:0,category:p.index,x:p.x,y:p.y,r:p.r,opacity:bubble?.7:1,...(marked&&!data.emphasis.includes(p.index)?{tone:'rest'}:{})}))],points,plot:{x,y:top,w,h:ph},axes:[sx,sy],lost:placed.lost.length,notes,needed:Math.ceil(top+ph+foot),fits:h.fits&&w>=120};
     }

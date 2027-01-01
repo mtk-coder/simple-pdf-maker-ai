@@ -207,8 +207,8 @@ stage.classList.toggle('drawing',drawing);
    const fill=()=>{
     if(row.children.length>1)return;
     for(const f of s.fields){
-     const label=make('label'),el=make(f.long?'textarea':'input');label.append(f.label);if(f.long)el.rows=3;else el.type='text';
-     el.maxLength=f.max;el.dataset.field=s.key+'.'+f.key;el.value=f.get(b.data);
+     const label=make('label'),el=make(f.options?'select':f.long?'textarea':'input');label.append(f.label);if(f.options)el.append(...f.options.map(o=>new Option(o.label,o.id)));else{if(f.long)el.rows=3;else el.type='text';el.maxLength=f.max}
+     el.dataset.field=s.key+'.'+f.key;el.value=f.get(b.data);
      el.addEventListener('change',()=>{if(save(d=>f.set(d,el.value)))summary.textContent=s.label(b.data);el.value=f.get(b.data)});
      label.append(el);row.append(label);
     }
