@@ -5,7 +5,7 @@ from pathlib import Path
 
 def block(**values):
     base = dict(type="text", x=48, y=48, w=690, h=60, text="", role="body", bold=False,
-                color="text", fill="none", shape="rect", asset=0)
+                color="text", fill="none", shape="rect", asset=0, replaces=0)
     return {**base, **values}
 
 
@@ -25,6 +25,13 @@ def main():
     out = Path(args[args.index("--output-last-message") + 1])
     if "壊れた" in notes:
         out.write_text("not json", encoding="utf-8")
+        return
+    if data.get("area"):
+        targets = [b for b in data["blocks"] if b["target"]]
+        # 範囲外への書き込みも混ぜ、アプリ側で防げることを確かめる。
+        blocks = [block(**{k: b[k] for k in "xywh"}, text=f"直した文章{b['number']}", replaces=b["number"]) for b in targets]
+        blocks.insert(0, block(type="shape", x=0, y=0, w=2000, h=2000, fill="surface", replaces=99))
+        out.write_text(json.dumps({"blocks": [] if "消して" in notes else blocks}, ensure_ascii=False), encoding="utf-8")
         return
     blocks = [
         block(type="shape", x=0, y=0, w=data["width"], h=140, fill="accent"),

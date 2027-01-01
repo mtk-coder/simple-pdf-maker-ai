@@ -327,6 +327,51 @@ footer {
     display: none
 }
 
+.block.in-range {
+    box-shadow: inset 0 0 0 2px #298bdd;
+}
+
+.btn.disabled {
+    opacity: .42;
+    pointer-events: none
+}
+
+[hidden] {
+    display: none !important
+}
+
+#lock {
+    margin-top: 8px
+}
+
+#compare > .line {
+    margin-bottom: 12px
+}
+
+#panes {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start
+}
+
+#panes figure {
+    margin: 0
+}
+
+#panes figcaption {
+    font-weight: 700;
+    margin-bottom: 4px
+}
+
+.frame {
+    overflow: hidden;
+    box-shadow: 0 4px 22px #22334435
+}
+
+.frame .paper {
+    transform-origin: top left
+}
+
 .measure {
     position: absolute;
     left: -10000px;

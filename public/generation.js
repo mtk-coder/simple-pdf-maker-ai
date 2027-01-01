@@ -9,9 +9,9 @@
   const hasWork=p=>finished(p).length>0||pending(p).length>0;
   const box=b=>({x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w),h:Math.round(b.h)});
 
-  function describeDesign(design){
+  function describeDesign(design,width){
     const t=D.templates[design.template];
-    return {template:t.label,guide:t.guide,colors:t.colors,font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),
+    return {template:t.label,guide:t.guide,colors:t.colors,font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width),
       fontSizes:Object.fromEntries(Object.keys(D.roles).map(r=>[r,D.fontSize(design,r)]))};
   }
   function describeNote(b){
@@ -20,14 +20,53 @@
     const step=Math.max(1,Math.ceil(b.points.length/40));
     return {kind:'pen',...box(b),points:b.points.filter((_,i)=>i%step===0||i===b.points.length-1).map(([x,y])=>[Math.round(b.x+x*b.w),Math.round(b.y+y*b.h)])};
   }
+
+  // 範囲指定。閉じたペンの線と図形の指示を、囲みとして扱う。
+  function outlineOf(b){
+    const at=([x,y])=>[b.x+x*b.w,b.y+y*b.h];
+    if(b.type==='shape'&&b.shape==='ellipse')return Array.from({length:36},(_,i)=>at([.5+.5*Math.cos(i*Math.PI/18),.5+.5*Math.sin(i*Math.PI/18)]));
+    if(b.type==='shape')return [[0,0],[1,0],[1,1],[0,1]].map(at);
+    if(b.type!=='ink'||b.points.length<4)return null;
+    const line=b.points.map(at),[a,z]=[line[0],line.at(-1)];
+    return Math.hypot(a[0]-z[0],a[1]-z[1])<=Math.hypot(b.w,b.h)*.3?line:null;
+  }
+  function inside([x,y],poly){
+    let hit=false;
+    poly.forEach(([ax,ay],i)=>{const [bx,by]=poly.at(i-1);if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)hit=!hit});
+    return hit;
+  }
+  function crosses(a,b,c,d){
+    const side=(p,q,r)=>Math.sign((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]));
+    return side(a,b,c)*side(a,b,d)<0&&side(c,d,a)*side(c,d,b)<0;
+  }
+  // 囲みに少しでもかかっているか。
+  function touches(b,poly){
+    const corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.h],[b.x,b.y+b.h]];
+    return poly.some(([x,y])=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)||corners.some(c=>inside(c,poly))
+      ||poly.some((q,i)=>corners.some((c,j)=>crosses(poly.at(i-1),q,corners.at(j-1),c)));
+  }
+  function range(doc,p){
+    const outlines=pending(p).map(outlineOf).filter(Boolean),all=finished(p);
+    const targets=all.filter(b=>outlines.some(o=>touches(b,o)));
+    if(!targets.length)return {outlines:outlines.length,targets};
+    const xs=targets.flatMap(b=>[b.x,b.x+b.w]),ys=targets.flatMap(b=>[b.y,b.y+b.h]);
+    for(const o of outlines)for(const [x,y] of o){xs.push(x);ys.push(y)}
+    const x=M.clamp(Math.floor(Math.min(...xs)),0,doc.width-8),y=M.clamp(Math.floor(Math.min(...ys)),0,doc.height-8);
+    const w=M.clamp(Math.ceil(Math.max(...xs)),x+8,doc.width)-x,h=M.clamp(Math.ceil(Math.max(...ys)),y+8,doc.height)-y;
+    // 文章が伸びてよい下端。すぐ下にある対象外の要素の手前まで。
+    const below=all.filter(b=>!targets.includes(b)&&b.y>=y+h&&b.x<x+w&&b.x+b.w>x).map(b=>b.y);
+    return {outlines:outlines.length,targets,area:{x,y,w,h},limit:Math.min(doc.height,...below)};
+  }
+
   function request(doc,index,mode){
-    const p=doc.pages[index],kept=assets(p);
+    const p=doc.pages[index],kept=assets(p),part=mode==='range'?range(doc,p):null;
+    const mark=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     return {mode,documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
-      design:describeDesign(doc.design),assetCount:kept.length,notes:pending(p).map(describeNote),
+      design:describeDesign(doc.design,doc.width),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
       blocks:finished(p).map(b=>{
-        if(b.type==='text')return {type:'text',...box(b),text:b.text,bold:b.bold,...(b.role?{role:b.role}:{fontSize:b.font})};
-        if(b.type==='shape')return {type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='image'?'画像':'手描き'};
+        if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.role?{role:b.role}:{fontSize:b.font})};
+        if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='image'?'画像':'手描き'};
       })};
   }
 
@@ -38,32 +77,77 @@
     const under=blocks.slice(0,blocks.indexOf(text)).filter(b=>b.fillTone&&b.x<=cx&&b.x+b.w>=cx&&b.y<=cy&&b.y+b.h>=cy).at(-1);
     return under?.fillTone==='accent';
   }
-  function convert(result,doc,index){
-    const p=doc.pages[index],kept=assets(p),used=new Set(),blocks=[];
+  // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
+  function convert(result,doc,index,part=null){
+    const p=doc.pages[index],kept=assets(p),used=new Set(),blocks=[],slots=new Map();
+    const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
+    const add=(b,s)=>{blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
     for(const s of Array.isArray(result?.blocks)?result.blocks:[]){
       if(!s||!['x','y','w','h'].every(k=>Number.isFinite(s[k])))continue;
-      const x=M.clamp(Math.round(s.x),0,doc.width-8),y=M.clamp(Math.round(s.y),0,doc.height-8);
-      const at={x,y,w:M.clamp(Math.round(s.w),8,doc.width-x),h:M.clamp(Math.round(s.h),8,doc.height-y)};
+      const x=M.clamp(Math.round(s.x),area.x,right-8),y=M.clamp(Math.round(s.y),area.y,bottom-8);
+      const at={x,y,w:M.clamp(Math.round(s.w),8,right-x),h:M.clamp(Math.round(s.h),8,bottom-y)};
       const fillTone=['bg','surface','accent'].includes(s.fill)?s.fill:null;
       if(s.type==='asset'){
         const original=kept[s.asset-1];
-        if(!original||used.has(original))continue;
-        used.add(original);blocks.push({...M.copy(original),...at,id:M.id()});
+        if(!original||used.has(original)||(part&&!part.targets.includes(original)))continue;
+        used.add(original);add({...M.copy(original),...at,id:M.id()},s);
       }else if(s.type==='shape'&&fillTone){
-        blocks.push({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone});
+        add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
         const b={id:M.id(),type:'text',...at,text:s.text.trim().slice(0,16000),font:24,color:'#1e2230',fill:'transparent',bold:s.bold===true,
           role:Object.hasOwn(D.roles,s.role)?s.role:'body',colorTone:['text','muted','accent','onAccent'].includes(s.color)?s.color:'text'};
         if(fillTone)b.fillTone=fillTone;
-        blocks.push(b);
+        add(b,s);
       }
     }
-    if(!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
+    if(!part&&!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
+    const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
+    if(all.length>MAX_BLOCKS)throw new Error('AIの返答の要素が多すぎました。');
     for(const b of blocks)if(b.type==='text'){
-      const onAccent=readable(blocks,b);
+      const onAccent=readable(all,b);
       if(onAccent)b.colorTone='onAccent';else if(b.colorTone==='onAccent')b.colorTone='text';
     }
-    return {blocks,dropped:kept.length-used.size};
+    return {blocks,merge,dropped:(part?kept.filter(b=>part.targets.includes(b)):kept).length-used.size};
+  }
+  // 直した要素を、置き換える要素があった重なり順に入れる。新しい面は対象の背面、新しい文字は前面に置く。
+  function place(p,part,fresh,slots){
+    const [first,last]=[part.targets[0],part.targets.at(-1)];
+    const home=b=>slots.get(b.id)??(b.type==='shape'?first:last);
+    return finished(p).flatMap(b=>part.targets.includes(b)?fresh.filter(f=>home(f)===b):[b]);
+  }
+
+  // 内容の左右の端を、共通の余白にそろえる。端まで伸ばした帯や画像と、意図して片側に寄せた配置は動かさない。
+  function align(blocks,width){
+    const m=D.margin(width),bleeds=b=>b.type!=='text'&&(b.x<=4||b.x+b.w>=width-4);
+    const pad=b=>b.type==='text'&&!b.fillTone?5:0; // 面のない文字は、枠の内側の余白の分だけ外に出す
+    const left=b=>b.x+pad(b),right=b=>b.x+b.w-pad(b),body=blocks.filter(b=>!bleeds(b));
+    if(!body.length)return blocks;
+    const l=Math.min(...body.map(left)),r=Math.max(...body.map(right));
+    const toL=l<=m*2?m:l,toR=r>=width-m*2?width-m:r;
+    if(toR-toL<8||r-l<8)return blocks;
+    const k=(toR-toL)/(r-l),at=x=>x-l<=8?toL:r-x<=8?toR:toL+(x-l)*k;
+    return blocks.map(b=>{
+      if(bleeds(b))return b;
+      const asset=b.type!=='text'&&b.type!=='shape',small=b.type==='shape'&&b.w<(r-l)*.3&&k>1;
+      if(asset||small){
+        const s=Math.min(1,k),w=Math.round(b.w*s),h=asset?Math.round(b.h*s):b.h;
+        const x=left(b)-l<=8?toL:r-right(b)<=8?toR-w:toL+(b.x+b.w/2-l)*k-w/2;
+        return {...b,x:Math.round(x),w,h};
+      }
+      const x=Math.round(at(left(b))),end=Math.round(at(right(b)));
+      return {...b,x:x-pad(b),w:Math.max(8,end-x+pad(b)*2)};
+    });
+  }
+
+  // 返答から、ページの修正案を作る。measure は、各文章に必要な高さを返す。
+  function propose(result,doc,index,mode,measure){
+    const p=doc.pages[index],part=mode==='range'?range(doc,p):null;
+    const {blocks,merge,dropped}=convert(result,doc,index,part);
+    D.apply({design:doc.design,pages:[{blocks}]});
+    const aligned=part?blocks:align(blocks,doc.width);
+    const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height);
+    const look=part?{background:p.background,...(p.tone?{tone:p.tone}:{})}:{background:p.background,tone:'bg'};
+    return {candidate:{title:p.title,...look,blocks:M.copy(merge(fitted)),mode},dropped};
   }
 
   // 枠からあふれる文字の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。
@@ -87,13 +171,15 @@
     return out.some(b=>b.y+b.h>pageHeight)?blocks:out;
   }
 
-  // 結果を反映する。生成前の内容を before に残し、使った指示は反映済みにする。
-  function commit(p,blocks){
+  // 修正案を採用する。生成前の内容を before に残し、使った指示は反映済みにする。
+  function adopt(p){
+    const {blocks,background,tone}=p.candidate;delete p.candidate;
     const notes=p.blocks.filter(b=>b.note);
     p.before={title:p.title,background:p.background,blocks:M.copy(p.blocks),...(p.tone?{tone:p.tone}:{})};
     const room=Math.max(0,MAX_BLOCKS-blocks.length);
     p.blocks=[...blocks,...(room?notes.slice(-room):[]).map(b=>({...b,done:true}))];
-    p.tone='bg';
+    p.background=background;
+    if(tone)p.tone=tone;else delete p.tone;
   }
   function revert(p){
     const {background,blocks,tone}=p.before;
@@ -101,6 +187,6 @@
     if(tone)p.tone=tone;else delete p.tone;
     delete p.before;
   }
-  const exports={finished,pending,hasWork,request,convert,reflow,commit,revert};
+  const exports={finished,pending,hasWork,range,request,convert,align,reflow,propose,adopt,revert};
   if(node)module.exports=exports;else root.PdfGeneration=exports;
 })(globalThis);
