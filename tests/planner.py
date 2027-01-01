@@ -80,7 +80,7 @@ class Planner:
                 self.left = [n for n in self.left if f'"asset": {n}' + "}" not in shown]
             elif "value" in field and isinstance(field["value"], str) and field["value"] not in ("はい", "いいえ") and key not in ("recommended", "columns", "side", "mode", "top", "lineUnit", "current", "start", "goal", "xAxis", "yAxis", "sizeLabel", "maxValue", "binWidth", "totals", "threshold", "own", "center", "overlap", "result", "subject", "value", "min", "max", "target") and not (key == "center" and self.kind in ("chart.donut", "flow.cycle")) and not self.bundled(key):
                 self.text(field["value"] if len(field["value"]) > 12 else f"{field['label']}: {field['value']}", "h3" if len(field["value"]) < 40 else "h4")
-            elif key in ("milestones", "links"):
+            elif key in ("milestones", "links", "groups"):
                 continue
             elif isinstance(field.get("value"), list) and isinstance(field["value"][0], dict):
                 self.text("\n".join("・" + "　".join(str(v) for v in row.values()) for row in field["value"]), "h3")
@@ -119,7 +119,8 @@ class Planner:
         if "put_chart" in self.tools and not self.refs("put_chart"):
             more = [{"name": "目安", "values": [1200, 1600]}] if "line_series" in self.tools["put_chart"]["properties"] else []
             given = self.tools["put_chart"]["properties"]
-            own = {k: v for k, v in (("points", [{"name": "4月", "x": 1200, "y": 4, "size": 5}, {"name": "5月", "x": 1600, "y": 5, "size": 4}]), ("values", [1200, 1600])) if k in given}
+            own = {k: v for k, v in (("points", [{"name": "4月", "x": 1200, "y": 4, "size": 5}, {"name": "5月", "x": 1600, "y": 5, "size": 4}]), ("values", [1200, 1600]),
+                                      ("flows", [{"from": "売上", "to": "4月", "value": 1200}, {"from": "売上", "to": "5月", "value": 1600}]), ("groups", [{"name": "売上", "values": [1200, 1600]}])) if k in given and "categories" not in given}
             if own.get("points") and "size" not in given["points"]["items"]["properties"]:
                 own["points"] = [{k: p[k] for k in ("name", "x", "y")} for p in own["points"]]
             if "kind" not in given and "value" not in given:

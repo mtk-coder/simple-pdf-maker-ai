@@ -700,7 +700,7 @@ dialog textarea {
     fill: #c9d6e2
 }
 
-.stroke1, .stroke2 {
+.stroke1, .stroke2, .stroke3 {
     fill: none;
     stroke: #175f86;
     stroke-width: 2
@@ -708,6 +708,10 @@ dialog textarea {
 
 .stroke2 {
     stroke: #c9d6e2
+}
+
+.stroke3 {
+    stroke: #fff
 }
 
 .tone4 {

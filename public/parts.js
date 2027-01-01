@@ -2,13 +2,15 @@
 (function(root){
   "use strict";
   const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign,T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme,makeCharts=typeof module!=="undefined"?require('./charts.js'):root.PdfCharts,F=typeof module!=="undefined"?require('./flows.js'):root.PdfFlows;
-  const defs=typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes,limits=Object.freeze(defs.partLimits),frames=defs.frames,makeFrames=typeof module!=="undefined"?require('./frames.js'):root.PdfFrames,makeRelations=typeof module!=="undefined"?require('./relations.js'):root.PdfRelations;
+  const defs=typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes,limits=Object.freeze(defs.partLimits),frames=defs.frames,makeFrames=typeof module!=="undefined"?require('./frames.js'):root.PdfFrames,makeRelations=typeof module!=="undefined"?require('./relations.js'):root.PdfRelations,icons=typeof module!=="undefined"?require('./icons.js'):root.PdfIcons;
+  // 絵記号の番号と呼び名。呼び名は、「アイコンの並び」のフォームの選択肢と同じものを使う。
+  const iconNames=defs.types.find(t=>t.id==='visual.icons').fields.find(f=>f.key==='items').columns.find(c=>c.key==='icon').options;
   const labels={table:'表',chart:'グラフ',cards:'カード',flow:'流れ図',timeline:'時間軸',frame:'枠の図',relation:'関係図'};
   // アプリが添える言葉。英語で作った部品だけを英語にする。
   const words=data=>data.lang==='en'?{owner:'Owner',unit:'Unit',source:'Source',total:'Total',amount:'Amount',other:'Other',left:'left axis',right:'right axis',gap:'Gaps mean no data.',offZero:'The vertical axis does not start at zero.',noBars:all=>all?'Bar values are omitted; read them on the left axis.':'Some bar values are omitted.',noLine:all=>all?'Line values are omitted; read them on the right axis.':'Some line values are omitted.',omitted:'Some values are omitted because they do not fit.',
-      cumulative:'Cumulative share',amount2:'Amount',bubble:name=>`Bubble area shows ${name||'the amount'}.`,lost:n=>`Names of ${n} points are omitted because they overlap.`,noPoint:n=>`${n} items without values are not shown.`,up:'Increase',down:'Decrease',lostLinks:n=>`Names of ${n} lines are omitted because they overlap.`,support:'Support activities',primary:'Primary activities',order:axes=>`Positions follow the given order (${axes.map(a=>a.toLowerCase()).join(', ')}); distances have no meaning.`,previous:'Previous',ofTarget:p=>p+'% of target',points:p=>p+' pts',target:'Target',over:'The value is above the maximum.',under:'The value is below the minimum.',vertical:'Vertical',horizontal:'Horizontal',count:'count',bins:n=>`${n} values. Each interval includes its left end and excludes its right end.`,stage:'vs. previous stage',overall:(a,b,p)=>`${b} is ${p} of ${a}.`,partial:'* Calculated without the series that have no data.',thin:'Values of thin segments are omitted.',noValue:'— means no data; not included in the shares.',rounded:'Shares may not add up to 100% because of rounding.',top:(n,all)=>`Top ${n} of ${all}`,folded:names=>`Other: ${names.join(', ')}`}
+      cumulative:'Cumulative share',amount2:'Amount',bubble:name=>`Bubble area shows ${name||'the amount'}.`,unnamed:n=>n===1?'1 point has no name in the input.':`${n} points have no name in the input.`,items:n=>`n = ${n}`,boxes:'Box: the middle half of the values. Thick line: median. Whiskers: values within 1.5 times the box length. Dots: values beyond them.',fewBoxes:n=>`Groups with fewer than ${n} values are shown as dots only.`,inGroup:(name,items)=>`${name}: ${items.join(', ')}`,areas:total=>`Areas are proportional to the values. Total: ${total}`,smallAreas:names=>`Too small to label: ${names.join(', ')}`,noAmount:n=>`${n} items with no value or a value of 0 are not shown.`,uneven:names=>`Incoming and outgoing amounts differ: ${names.join(', ')}`,inOut:(name,a,b)=>`${name} (in ${a}, out ${b})`,lost:n=>`Names of ${n} points are omitted because they overlap.`,noPoint:n=>`${n} items without values are not shown.`,up:'Increase',down:'Decrease',lostLinks:n=>`Names of ${n} lines are omitted because they overlap.`,support:'Support activities',primary:'Primary activities',order:axes=>`Positions follow the given order (${axes.map(a=>a.toLowerCase()).join(', ')}); distances have no meaning.`,previous:'Previous',ofTarget:p=>p+'% of target',points:p=>p+' pts',target:'Target',over:'The value is above the maximum.',under:'The value is below the minimum.',vertical:'Vertical',horizontal:'Horizontal',count:'count',bins:n=>`${n} values. Each interval includes its left end and excludes its right end.`,stage:'vs. previous stage',overall:(a,b,p)=>`${b} is ${p} of ${a}.`,partial:'* Calculated without the series that have no data.',thin:'Values of thin segments are omitted.',noValue:'— means no data; not included in the shares.',rounded:'Shares may not add up to 100% because of rounding.',top:(n,all)=>`Top ${n} of ${all}`,folded:names=>`Other: ${names.join(', ')}`}
     :{owner:'担当',unit:'単位',source:'出典',total:'合計',amount:'金額',other:'その他',left:'左軸',right:'右軸',gap:'途切れた所は、値がありません。',offZero:'縦軸は0から始まっていません。',noBars:all=>all?'棒の数値は省いています。左の目盛りで読んでください。':'棒の数値の一部は省いています。',noLine:all=>all?'折れ線の数値は省いています。右の目盛りで読んでください。':'折れ線の数値の一部は省いています。',omitted:'入りきらない数値は省いています。',
-      cumulative:'累積の割合',amount2:'値',bubble:name=>`円の面積は、${name||'量'}を表します。`,lost:n=>`重なるため、${n}個の点の名前を省いています。`,noPoint:n=>`値のない${n}件は載せていません。`,up:'増加',down:'減少',lostLinks:n=>`重なるため、${n}本の線の名前を省いています。`,support:'支援活動',primary:'主活動',order:axes=>`${axes.join('と')}の位置は、入力にある順番です。間隔に意味はありません。`,previous:'前回',ofTarget:p=>`目標の${p}%`,points:p=>p+'ポイント',target:'目標',over:'上限を超えています。',under:'下限より小さい値です。',vertical:'縦',horizontal:'横',count:'件数',bins:n=>`値は${n}件。各区間は、左の値以上、右の値未満です。`,stage:'前の段との比',overall:(a,b,p)=>`「${b}」は「${a}」の${p}です。`,partial:'* は、値のない系列を除いて計算しています。',thin:'細い部分の数値は省いています。',noValue:'「—」は値がなく、割合に含めていません。',rounded:'四捨五入のため、割合の合計が100%にならないことがあります。',top:(n,all)=>`全${all}件のうち、上位${n}件`,folded:names=>`その他: ${names.join('、')}`};
+      cumulative:'累積の割合',amount2:'値',bubble:name=>`円の面積は、${name||'量'}を表します。`,unnamed:n=>`入力に名前がない点が${n}個あります。`,items:n=>`${n}件`,boxes:'箱は中央の半分の値、太い線は中央値、ひげは箱の長さの1.5倍以内の値、点はその外の値です。',fewBoxes:n=>`値が${n}件より少ないグループは、点だけで示しています。`,inGroup:(name,items)=>`分類「${name}」: ${items.join('、')}`,areas:total=>`面積は値に比例します。合計は${total}です。`,smallAreas:names=>`小さくて名前が入らない項目: ${names.join('、')}`,noAmount:n=>`値がないか0の${n}件は載せていません。`,uneven:names=>`入る量と出る量が違います: ${names.join('、')}`,inOut:(name,a,b)=>`${name}（入${a}、出${b}）`,lost:n=>`重なるため、${n}個の点の名前を省いています。`,noPoint:n=>`値のない${n}件は載せていません。`,up:'増加',down:'減少',lostLinks:n=>`重なるため、${n}本の線の名前を省いています。`,support:'支援活動',primary:'主活動',order:axes=>`${axes.join('と')}の位置は、入力にある順番です。間隔に意味はありません。`,previous:'前回',ofTarget:p=>`目標の${p}%`,points:p=>p+'ポイント',target:'目標',over:'上限を超えています。',under:'下限より小さい値です。',vertical:'縦',horizontal:'横',count:'件数',bins:n=>`値は${n}件。各区間は、左の値以上、右の値未満です。`,stage:'前の段との比',overall:(a,b,p)=>`「${b}」は「${a}」の${p}です。`,partial:'* は、値のない系列を除いて計算しています。',thin:'細い部分の数値は省いています。',noValue:'「—」は値がなく、割合に含めていません。',rounded:'四捨五入のため、割合の合計が100%にならないことがあります。',top:(n,all)=>`全${all}件のうち、上位${n}件`,folded:names=>`その他: ${names.join('、')}`};
   const lineOf=size=>Math.ceil(size*1.4);
 
   // ---- 検証 ----
@@ -77,8 +79,10 @@
       if(!isBlank(out.value)&&cellNumber(out.value)===null)throw new Error(where+name+'数値は、数値だけにしてください。単位は別の欄に分けます。');
       for(const key of ['target','previous'])if(!isBlank(out[key])&&cellNumber(out[key])===null)throw new Error(where+name+(key==='target'?'目標':'前回')+'は、数値だけにしてください。');
       if(c.image!==undefined&&!(typeof c.image==='string'&&/^[\w-]{1,40}$/.test(c.image)))throw new Error(where+name+'画像の番号（image）が不正です。');
+      if(c.icon!==undefined&&!iconNames.some(o=>o.id===c.icon))throw new Error(where+name+'絵記号の番号（icon）が不正です。');
       const card=Object.fromEntries(Object.entries(out).filter(([,v])=>v.trim()));
       if(c.image!==undefined)card.image=c.image;
+      if(c.icon!==undefined)card.icon=c.icon;
       return card;
     });
     if(all.every(c=>!Object.keys(c).length))throw new Error(where+'カードの中身が1つもありません。');
@@ -103,14 +107,15 @@
       unit:string(d.unit,'単位',limits.unit,where),source:string(d.source,'グラフの出典',limits.source,where),showValues:d.showValues!==false,categories,series,emphasis:emphasis(d.emphasis,categories.length,where),...more};
   }
   // 分析用のグラフの決まり。series は系列の数、nameless は名前が空でもよいもの、most は項目の数、options は数値の設定。
-  const analysis={scatter:{series:2,nameless:true,most:limits.points},bubble:{series:3,nameless:true,most:limits.points},radar:{options:['maxValue']},histogram:{series:1,nameless:true,most:limits.values,options:['binWidth']},waterfall:{series:1},pareto:{series:1,options:['threshold']},heatmap:{},gauge:{series:1,nameless:true,most:1,options:['min','max','target']},funnel:{series:1}};
+  const analysis={scatter:{series:2,nameless:true,most:limits.points},bubble:{series:3,nameless:true,most:limits.points},radar:{options:['maxValue']},histogram:{series:1,nameless:true,most:limits.values,options:['binWidth']},waterfall:{series:1},pareto:{series:1,options:['threshold']},heatmap:{},gauge:{series:1,nameless:true,most:1,options:['min','max','target']},funnel:{series:1},box:{nameless:true,most:limits.values},treemap:{series:1},sankey:{series:1,most:limits.flows}};
+  const rowText={treemap:['groups','分類'],sankey:['targets','先']};
   const optionNames={maxValue:'最大の値',binWidth:'区間の幅',threshold:'目安の線（%）',min:'下限',max:'上限',target:'目標'};
   function analysisOptions(d,kind,categories,series,where){
-    const rule=analysis[kind],values=series.map(s=>s.values.filter(v=>v!==null)),all=values.flat(),out={},fail=text=>{throw new Error(where+text)},name={scatter:'散布図',bubble:'バブル',radar:'レーダー',histogram:'ヒストグラム',waterfall:'ウォーターフォール',pareto:'パレート図',heatmap:'ヒートマップ',gauge:'ゲージ',funnel:'ファネル'}[kind];
+    const rule=analysis[kind],values=series.map(s=>s.values.filter(v=>v!==null)),all=values.flat(),out={},fail=text=>{throw new Error(where+text)},name={scatter:'散布図',bubble:'バブル',radar:'レーダー',histogram:'ヒストグラム',waterfall:'ウォーターフォール',pareto:'パレート図',heatmap:'ヒートマップ',gauge:'ゲージ',funnel:'ファネル',box:'箱ひげ図',treemap:'ツリーマップ',sankey:'サンキー図'}[kind];
     if(rule.series&&series.length!==rule.series)fail(`${name}の系列は、${rule.series}つにしてください。`);
     for(const key of rule.options??[])if(d[key]!==undefined){if(typeof d[key]!=='number'||!Number.isFinite(d[key])||Math.abs(d[key])>limits.value)fail(`${optionNames[key]}（${key}）は数値にしてください。`);out[key]=d[key]}
-    if(['pareto','funnel','radar'].includes(kind)&&all.some(v=>v<0))fail(`${name}の数値は、0以上にしてください。`);
-    if(['pareto','funnel'].includes(kind)&&!all.some(v=>v>0))fail(`${name}の数値は、1つは0より大きくしてください。`);
+    if(['pareto','funnel','radar','treemap','sankey'].includes(kind)&&all.some(v=>v<0))fail(`${name}の数値は、0以上にしてください。`);
+    if(['pareto','funnel','treemap','sankey'].includes(kind)&&!all.some(v=>v>0))fail(`${name}の数値は、1つは0より大きくしてください。`);
     if(['scatter','bubble'].includes(kind)&&!categories.some((_,i)=>series.every(s=>s.values[i]!==null)))fail(`${name}の点が1つもありません。横と縦の値をそろえてください。`);
     if(kind==='bubble'&&values[2].some(v=>v<0))fail('バブルの量は、0以上にしてください。');
     if(kind==='radar'){
@@ -119,6 +124,13 @@
     }
     if(kind==='histogram'&&out.binWidth!==undefined&&(out.binWidth<=0||charts.bins(all,out.binWidth).count>60))fail('ヒストグラムの区間の幅は0より大きくし、区間が60個までになるようにしてください。');
     if(kind==='pareto'&&out.threshold!==undefined&&!(out.threshold>0&&out.threshold<=100))fail('目安の線は、0より大きく100以下にしてください。');
+    // 項目ごとの言葉。ツリーマップは分類（groups）、サンキー図は流れの先（targets）。
+    if(rowText[kind]){
+      const [key,label]=rowText[kind],need=kind==='sankey';
+      if(d[key]!==undefined&&(!Array.isArray(d[key])||d[key].length!==categories.length)||need&&d[key]===undefined)fail(`${label}（${key}）は、項目と同じ${categories.length}個にしてください。`);
+      if(d[key])out[key]=d[key].map((v,i)=>string(v,`${i+1}番目の${label}`,limits.label,where,need));if(!need&&out[key]?.every(s=>!s.trim()))delete out[key];
+      if(need&&charts.flowsOf({categories,series,targets:out.targets}).loop)fail('サンキー図の流れが、元の場所に戻っています。戻る流れは載せられません。');
+    }
     if(kind==='waterfall'&&d.totals!==undefined){const totals=emphasis(d.totals,categories.length,where+'合計の');if(totals.length)out.totals=totals}
     if(kind==='funnel'&&d.rate!==undefined){if(typeof d.rate!=='boolean')fail('率の表示（rate）が不正です。');if(!d.rate)out.rate=false}
     if(kind==='gauge'){
@@ -199,9 +211,9 @@
     return out;
   }
   // 関係図で、要素どうしのつながりを持つ形と、親を持つ形。
-  const linked=['graph','lanes','network'],nested=['tree','mind'];
+  const linked=['graph','lanes','network'],nested=['tree','mind','fishbone'],centred=['tree','mind','hub','fishbone'];
   function relation(d,where){
-    const form=choice(d.form,'関係図の形（form）',['tree','graph','lanes','mind','hub','network','pyramid','venn'],where),has=(v,n)=>Number.isInteger(v)&&v>=0&&v<n;
+    const form=choice(d.form,'関係図の形（form）',['tree','graph','lanes','mind','hub','network','pyramid','venn','fishbone'],where),has=(v,n)=>Number.isInteger(v)&&v>=0&&v<n;
     const nodes=list(d.nodes,'図の要素',limits.nodes,where).map((s,i)=>{
       const name=`${i+1}番目の要素の`;if(!isObject(s))throw new Error(`${where}${name}形式が不正です。`);
       const out=filled({head:string(s.head,name+'名前',limits.head,where),body:string(s.body,name+'説明',limits.body,where),...(['graph','lanes'].includes(form)?{group:string(s.group,name+'区画',limits.head,where),image:string(s.image,name+'画像',40,where)}:{})});
@@ -217,7 +229,7 @@
       out.links=(d.links??[]).map((l,i)=>{if(!isObject(l)||!has(l.from,nodes.length)||!has(l.to,nodes.length)||l.from===l.to)throw new Error(`${where}${i+1}番目のつながりの、元か先が不正です。`);return {from:l.from,to:l.to,...filled({label:string(l.label,`${i+1}番目のつながりの名前`,limits.label,where)})}});
       if(d.showLabels===false)out.showLabels=false;
     }
-    return Object.assign(out,filled({...(['tree','mind','hub'].includes(form)?{center:string(d.center,'中心の言葉',limits.head,where)}:{}),...(form==='venn'?{overlap:string(d.overlap,'重なりの言葉',limits.head,where)}:{})}));
+    return Object.assign(out,filled({...(centred.includes(form)?{center:string(d.center,'中心の言葉',limits.head,where)}:{}),...(form==='venn'?{overlap:string(d.overlap,'重なりの言葉',limits.head,where)}:{})}));
   }
   const kinds={table,chart,cards,flow,timeline,frame,relation};
   // 保存データの部品を検証する。不正なら、場所を付けて知らせる。
@@ -235,18 +247,19 @@
     const short=(text,n=14)=>{const s=text.replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n)+'…':s};
     const shift=(d,i)=>{for(const key of ['emphasis','totals'])if(d[key])d[key]=d[key].filter(n=>n!==i).map(n=>n>i?n-1:n);if(d.totals&&!d.totals.length)delete d.totals};
     const amount=(key,label)=>field(key,label,40,d=>d[key]===undefined?'':formatNumber(d[key]),(d,v)=>{const n=cellNumber(v);if(v.trim()&&n===null)throw new Error(`「${short(v)}」は数値ではありません。`);if(v.trim())d[key]=Number(n);else delete d[key]});
-    const common=[own('title','題',limits.title),own('source','出典',limits.source)];
+    const beside=part==='chart'&&rowText[data.kind],common=[own('title','題',limits.title),own('source','出典',limits.source)];
     if(part==='table')return {
       sections:[{key:'head',label:()=>'題と見出し',fields:[...common,...data.columns.map((c,j)=>field('c'+j,`${j+1}列目の見出し`,limits.label,d=>d.columns[j].label,(d,v)=>{d.columns[j].label=v}))]},
         ...data.rows.map((r,i)=>({key:'r'+i,label:d=>`${i+1}行目 ${short(d.rows[i][0])}`,fields:data.columns.map((c,j)=>field('c'+j,c.label||`${j+1}列目`,limits.cell,d=>d.rows[i][j],(d,v)=>{d.rows[i][j]=v},/\n/.test(r[j])||r[j].length>24)),remove:{label:'この行を削除',run:d=>{d.rows.splice(i,1)}}}))],
       add:{label:'行を追加',key:d=>'r'+d.rows.length,run:d=>{d.rows.push(d.columns.map(()=>''))}}};
     if(part==='chart')return {
       sections:[{key:'head',label:()=>'題、単位、系列の名前',fields:[...common,own('unit','単位',limits.unit),...(data.kind==='combo'?[own('lineUnit','折れ線の単位',limits.unit)]:[]),...(analysis[data.kind]?.options??[]).map(key=>amount(key,optionNames[key])),...data.series.map((s,i)=>field('s'+i,seriesLabel(data,i)??`${i+1}番目の系列の名前`,limits.label,d=>d.series[i].name,(d,v)=>{d.series[i].name=v}))]},
-        ...data.categories.map((c,j)=>({key:'r'+j,label:d=>`${j+1} ${short(d.categories[j])}`,fields:[field('name','項目名',limits.label,d=>d.categories[j],(d,v)=>{d.categories[j]=v}),
+        ...data.categories.map((c,j)=>({key:'r'+j,label:d=>`${j+1} ${short(d.categories[j])}`,fields:[field('name',data.kind==='sankey'?'元':'項目名',limits.label,d=>d.categories[j],(d,v)=>{d.categories[j]=v}),
+          ...(beside?[field('beside',beside[1],limits.label,d=>d[beside[0]]?.[j]??'',(d,v)=>{d[beside[0]]??=d.categories.map(()=>'');d[beside[0]][j]=v})]:[]),
           ...data.series.map((s,i)=>field('v'+i,s.name||{scatter:['横の値','縦の値'],bubble:['横の値','縦の値','量']}[data.kind]?.[i]||'数値',40,d=>d.series[i].values[j]===null?'':formatNumber(d.series[i].values[j]),(d,v)=>{
             const n=cellNumber(v);if(v.trim()&&n===null)throw new Error(`「${short(v)}」は数値ではありません。`);d.series[i].values[j]=v.trim()?Number(n):null;
-          }))],remove:{label:'この項目を削除',run:d=>{d.categories.splice(j,1);d.series.forEach(s=>s.values.splice(j,1));shift(d,j)}}}))],
-      add:data.kind==='gauge'?null:{label:'項目を追加',key:d=>'r'+d.categories.length,run:d=>{d.categories.push(`項目${d.categories.length+1}`);d.series.forEach(s=>s.values.push(null))}}};
+          }))],remove:{label:'この項目を削除',run:d=>{d.categories.splice(j,1);d.series.forEach(s=>s.values.splice(j,1));if(beside)d[beside[0]]?.splice(j,1);shift(d,j)}}}))],
+      add:data.kind==='gauge'?null:{label:'項目を追加',key:d=>'r'+d.categories.length,run:d=>{if(beside)d[beside[0]]?.push(data.kind==='sankey'?d.targets.at(-1):'');d.categories.push(data.kind==='sankey'?d.categories.at(-1):`項目${d.categories.length+1}`);d.series.forEach(s=>s.values.push(null))}}};
     if(part==='flow')return {
       sections:[{key:'head',label:()=>'題と出典',fields:[...common,...(data.shape==='cycle'?[own('center','中央の言葉',limits.head)]:data.shape==='arrow'?[own('start','始まり',limits.head),own('goal','終わり',limits.head)]:[])]},
         ...data.steps.map((s,i)=>{const at=(key,label,max,long)=>field(key,label,max,d=>d.steps[i][key]??'',(d,v)=>{d.steps[i][key]=v},long);return {key:'r'+i,label:d=>`${i+1}段目 ${short(d.steps[i].head??'')}`,fields:[at('head','名前',limits.head),at('period','時期',limits.head),at('body','内容',limits.body,true),at('owner','担当',limits.head)],
@@ -263,7 +276,7 @@
       const seek=(d,v)=>{const i=d.nodes.findIndex((_,k)=>same(nameOf(d,k))===same(v));if(i<0)throw new Error(`「${short(v)}」という名前の要素がありません。`);return i};
       const parent=nested.includes(data.form),zone=data.form==='lanes'?'担当':'区画',group=data.form==='lanes'||data.form==='graph'&&!data.nodes.some(s=>s.ask);
       return {
-        sections:[{key:'head',label:()=>'題と出典',fields:[...common,...(['tree','mind','hub'].includes(data.form)?[own('center',data.form==='tree'?'いちばん上の言葉':'中心の言葉',limits.head)]:[]),...(data.form==='venn'?[own('overlap','重なりの言葉',limits.head)]:[])]},
+        sections:[{key:'head',label:()=>'題と出典',fields:[...common,...(centred.includes(data.form)?[own('center',data.form==='tree'?'いちばん上の言葉':data.form==='fishbone'?'結果':'中心の言葉',limits.head)]:[]),...(data.form==='venn'?[own('overlap','重なりの言葉',limits.head)]:[])]},
           ...data.nodes.map((s,i)=>{const at=(key,label,max,long)=>field(key,label,max,d=>d.nodes[i][key]??'',(d,v)=>{d.nodes[i][key]=v},long);return {key:'r'+i,label:d=>`${i+1} ${short(nameOf(d,i))}`,fields:[{...at('head','名前',limits.head),key:'name'},...(parent?[field('parent','親の名前（なければ空）',limits.head+8,d=>d.nodes[i].parent===undefined?'':nameOf(d,d.nodes[i].parent),(d,v)=>{if(v.trim())d.nodes[i].parent=seek(d,v);else delete d.nodes[i].parent})]:[]),...(group?[at('group',zone,limits.head)]:[]),at('body','説明',limits.body,true)],
             remove:{label:'この要素を削除',run:d=>{const up=d.nodes[i].parent,down=n=>n>i?n-1:n;d.nodes.forEach(o=>{if(o.parent===i){if(up===undefined)delete o.parent;else o.parent=up}});d.nodes.splice(i,1);d.nodes.forEach(o=>{if(o.parent!==undefined)o.parent=down(o.parent)});if(d.links)d.links=d.links.filter(l=>l.from!==i&&l.to!==i).map(l=>({...l,from:down(l.from),to:down(l.to)}))}}}}),
           ...(data.links??[]).map((l,i)=>({key:'k'+i,label:d=>`線 ${short(nameOf(d,d.links[i].from),8)} → ${short(nameOf(d,d.links[i].to),8)}`,fields:[...['from','to'].map(k=>field(k,k==='from'?'元':'先',limits.head+8,d=>nameOf(d,d.links[i][k]),(d,v)=>{d.links[i][k]=seek(d,v)})),field('label','線の名前',limits.label,d=>d.links[i].label??'',(d,v)=>{d.links[i].label=v})],remove:{label:'この線を削除',run:d=>{d.links.splice(i,1)}}}))],
@@ -286,10 +299,10 @@
           ...(data.milestones??[]).map((m,i)=>row('milestones',i,'節目',[day('milestones',i,'date','日付'),at('milestones',i,'head','名前',limits.head)]))],
         add:{label:'項目を追加',key:d=>'r'+d.items.length,run:d=>{const last=d.items.at(-1);d.items.push({date:last.date,...(last.end?{end:last.end}:{}),...(last.lane?{lane:last.lane}:{}),head:`項目${d.items.length+1}`})}}};
     }
-    const compared=data.cards.some(c=>c.target||c.previous),slot=(i,key,label,max,long)=>field(key,label,max,d=>d.cards[i][key]??'',(d,v)=>{d.cards[i][key]=v},long);
+    const pictured=data.cards.some(c=>c.icon),compared=data.cards.some(c=>c.target||c.previous),slot=(i,key,label,max,long)=>field(key,label,max,d=>d.cards[i][key]??'',(d,v)=>{d.cards[i][key]=v},long);
     return {
       sections:[{key:'head',label:()=>'題と出典',fields:common},
-        ...data.cards.map((c,i)=>({key:'r'+i,label:d=>`${i+1}枚目 ${short(d.cards[i].head??d.cards[i].body??'')}`,fields:[slot(i,'head','見出し',limits.head),slot(i,'value','数値',limits.label),slot(i,'unit','単位',limits.label),...(compared?[slot(i,'target','目標',limits.label),slot(i,'previous','前回',limits.label)]:[]),slot(i,'body','本文',limits.body,true)],
+        ...data.cards.map((c,i)=>({key:'r'+i,label:d=>`${i+1}枚目 ${short(d.cards[i].head??d.cards[i].body??'')}`,fields:[...(pictured?[{...slot(i,'icon','絵記号',20),set:(d,v)=>{const name=v.trim();if(name)d.cards[i].icon=iconNames.find(o=>o.label===name)?.id??name;else delete d.cards[i].icon},options:[{id:'',label:'なし'},...iconNames]}]:[]),slot(i,'head','見出し',limits.head),slot(i,'value','数値',limits.label),slot(i,'unit','単位',limits.label),...(compared?[slot(i,'target','目標',limits.label),slot(i,'previous','前回',limits.label)]:[]),slot(i,'body','本文',limits.body,true)],
           remove:{label:'このカードを削除',run:d=>{d.cards.splice(i,1);shift(d,i)}}}))],
       add:{label:'カードを追加',key:d=>'r'+d.cards.length,run:d=>{d.cards.push({head:`見出し${d.cards.length+1}`})}}};
   }
@@ -299,7 +312,7 @@
   // 行、項目、カード、段の並び。1つを別の場所へ移し、強調と今の段も一緒に動かす。
   function move({part,data},from,to){
     const shift=list=>list.splice(to,0,list.splice(from,1)[0]),at=i=>i===from?to:i>from&&i<=to?i-1:i<from&&i>=to?i+1:i;
-    if(part==='chart'){shift(data.categories);data.series.forEach(s=>shift(s.values))}else shift(data[{table:'rows',cards:'cards',flow:'steps',timeline:'items',frame:'points',relation:'nodes'}[part]]);
+    if(part==='chart'){shift(data.categories);data.series.forEach(s=>shift(s.values));for(const [key] of Object.values(rowText))if(data[key])shift(data[key])}else shift(data[{table:'rows',cards:'cards',flow:'steps',timeline:'items',frame:'points',relation:'nodes'}[part]]);
     if(['chart','cards'].includes(part))data.emphasis=data.emphasis.map(at);if(data.totals)data.totals=data.totals.map(at);
     if(part==='relation'){for(const s of data.nodes)if(s.parent!==undefined)s.parent=at(s.parent);if(data.links)data.links=data.links.map(l=>({...l,from:at(l.from),to:at(l.to)}))}
     for(const key of ['current','own'])if(data[key]!==undefined)data[key]=at(data[key]);
@@ -498,7 +511,7 @@
     return `M${z(x+a)} ${z(y)}H${z(x+w-b)}${b?`a${b} ${b} 0 0 1 ${b} ${b}`:''}V${z(y+h-c)}${c?`a${c} ${c} 0 0 1 ${-c} ${c}`:''}H${z(x+d)}${d?`a${d} ${d} 0 0 1 ${-d} ${-d}`:''}V${z(y+a)}${a?`a${a} ${a} 0 0 1 ${a} ${-a}`:''}Z`;
   }
   function chartEl(source,width,height,design,colors){
-    const {digits,rules,era}=design.theme??{},data=era?{...source,categories:source.categories.map(c=>T.years(c,era)),series:source.series.map(s=>({...s,name:T.years(s.name,era)}))}:source;
+    const {digits,rules,era}=design.theme??{},data=era?{...source,categories:source.categories.map(c=>T.years(c,era)),series:source.series.map(s=>({...s,name:T.years(s.name,era)})),...Object.fromEntries(Object.values(rowText).filter(([k])=>source[k]).map(([k])=>[k,source[k].map(c=>T.years(c,era))]))}:source;
     const l=barLayout(data,width,height,design.sizes,digits),series=D.seriesOf(design),z=n=>Math.round(n*100)/100,out=svg('svg',{viewBox:`0 0 ${width} ${l.needed}`,role:'img','aria-label':data.title||labels.chart});
     out.style.height=px(l.needed);
     const many=data.series.length>1,horizontal=data.direction==='horizontal';
@@ -506,7 +519,7 @@
     const edge=fill=>T.contrast(fill,colors.bg)<3?{stroke:colors.text,'stroke-width':1}:{};
     for(const t of l.ticks)if(rules!=='less'||t.value===0||t.base)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,stroke:colors.muted,'stroke-opacity':t.value===0||t.base?1:rules==='more'?.6:.25,'stroke-width':1}));
     // 1系列で強調があるときは、ほかの棒を控えめな色にする。
-    const paint=i=>i<0?D.restColor(colors):many&&!['scatter','bubble'].includes(data.kind)||l.slices||l.colored?series[i%series.length]:colors.highlight??colors.accent;
+    const paint=i=>i<0?D.restColor(colors):many&&!['scatter','bubble','box'].includes(data.kind)||l.slices||l.colored?series[i%series.length]:colors.highlight??colors.accent;
     // 塗り、線、点の順に重ねる。点と、隣り合う面の境には、背景色の縁を付ける。
     // ヒートマップの色。値がない所は、面の色にしない。
     const heat=h=>h?T.mix(colors.bg,h.down?series[1]:colors.accent,.06+h.t*.84):colors.bg;
@@ -517,7 +530,8 @@
       else if(s.kind==='leader')out.append(svg('path',{class:'leader',d:s.d,fill:'none',stroke:colors.muted,'stroke-opacity':.8}));
       else if(s.kind==='rule'||s.kind==='mark')out.append(svg('path',{class:s.kind,d:s.d,fill:'none',stroke:colors.text,'stroke-width':s.kind==='mark'?3:1.25,...(s.kind==='rule'?{'stroke-dasharray':'5 4'}:{})}));
       else if(s.kind==='arc')out.append(svg('path',{class:'arc',d:s.d,fill:color,...(s.tone?{}:edge(color))}));
-      else if(s.kind==='bar')out.append(svg('path',{class:'bar','data-series':s.series,d:barPath({...s,...(data.stack||s.flat?{flat:true}:{})},horizontal&&Boolean(data.stack)),fill:color,...edge(color)}));
+      else if(s.kind==='bar')out.append(svg('path',{class:'bar','data-series':s.series,d:barPath({...s,...(data.stack||s.flat?{flat:true}:{})},horizontal&&Boolean(data.stack)),fill:color,...(data.kind==='treemap'&&s.tone?{}:edge(color))}));
+      else if(s.kind==='box')out.append(svg('rect',{class:'quartiles',x:z(s.x),y:z(s.y),width:z(s.w),height:z(s.h),fill:T.mix(colors.bg,colors.accent,.35),stroke:colors.text,'stroke-width':1}));
       else if(s.kind==='slice')out.append(svg('path',{class:'slice',d:s.d,fill:color,...(s.gap?{stroke:colors.bg,'stroke-width':2}:edge(color))}));
       else if(s.kind==='area')out.append(svg('path',{class:'area',d:s.d,fill:color,'fill-opacity':s.opacity,...(s.gap?{stroke:colors.bg,'stroke-width':1.5}:{})}));
       else if(s.kind==='line')out.append(svg('path',{class:'line',d:s.d,fill:'none',stroke:color,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'}));
@@ -536,6 +550,12 @@
     return {el:out,fits:l.fits};
   }
   // ---- カード ----
+  // 絵記号。丸い地の上に、線の図形を置く。
+  const ICON=52;
+  function iconEl(id,colors){
+    const out=svg('svg',{class:'icon',viewBox:'0 0 52 52',width:ICON,height:ICON,'aria-hidden':'true'});Object.assign(out.style,{display:'block',flex:'none',width:px(ICON),height:px(ICON)});
+    out.append(svg('circle',{cx:26,cy:26,r:26,fill:colors.accent}),svg('path',{d:icons[id],transform:'translate(11 11) scale(1.25)',fill:'none',stroke:colors.onAccent,'stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round'}));return out;
+  }
   const CARD={gap:16,arrow:34,pad:14,least:150};
   // カードの列の数と幅。列の数を省いたカードは、枚数と幅から決める。
   function cardLayout(data,width){
@@ -548,7 +568,7 @@
   function photoHeight(data,width,height,sizes,line){
     const {columns,gap,width:each}=cardLayout(data,width),inner=each-CARD.pad*2,least=Math.round(Math.min(inner*.66,190)),rows=Math.ceil(data.cards.length/columns);
     const count=(text,size)=>text?wrap(text,size,inner).length:0;
-    const words=c=>count(c.head,sizes.h4)*sizes.h4*1.4+(c.value?sizes.h1*1.2+4:0)+((c.target?1:0)+(c.previous?1:0))*(sizes.h5*1.4+4)+(c.body?count(c.body,sizes.h4)*sizes.h4*line+4:0)+8;
+    const words=c=>(c.icon?ICON+8:0)+count(c.head,sizes.h4)*sizes.h4*1.4+(c.value?sizes.h1*1.2+4:0)+((c.target?1:0)+(c.previous?1:0))*(sizes.h5*1.4+4)+(c.body?count(c.body,sizes.h4)*sizes.h4*line+4:0)+8;
     const notes=(data.title?count(data.title,sizes.h4)*sizes.h4*1.4+6:0)+(data.source?sizes.h5*2.8+6:0);
     const room=(height-notes-gap*(rows-1))/rows-CARD.pad*2-Math.max(...data.cards.map(words));
     return Math.max(least,Math.floor(Math.min(room,inner*.9)));
@@ -587,7 +607,7 @@
         photo=html('img',{display:'block',flex:'none',objectFit:data.fit??'contain',...(side?{width:px(Math.min(120,inner*.35)),height:px(Math.min(120,inner*.35))}:{width:'100%',height:px(photos)})});
         photo.src=image;photo.alt='';photo.draggable=false;
       }
-      card.append(...[data.photo==='bottom'?[words,photo]:[photo,words]].flat().filter(e=>e&&(e!==words||e.children.length)));
+      card.append(...[data.photo==='bottom'?[words,photo]:[c.icon?iconEl(c.icon,colors):null,photo,words]].flat().filter(e=>e&&(e!==words||e.children.length)));
       if(data.arrow&&i<data.cards.length-1&&(columns===1||(i+1)%columns)){
         const down=columns===1,size=9;
         card.append(html('div',{position:'absolute',width:'0',height:'0',...(down?{left:'50%',bottom:px(-gap/2-size/2-edge),marginLeft:px(-size),borderLeft:`${size}px solid transparent`,borderRight:`${size}px solid transparent`,borderTop:`${size}px solid ${colors.accent}`}

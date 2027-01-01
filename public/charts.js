@@ -2,7 +2,7 @@
 // 計算の道具（kit）は parts.js から受け取り、描くのも parts.js の chartEl にまかせる。
 (function(root){
   "use strict";
-  const analytics=typeof module!=="undefined"?require('./analytics.js'):root.PdfAnalytics;
+  const analytics=typeof module!=="undefined"?require('./analytics.js'):root.PdfAnalytics,volumes=typeof module!=="undefined"?require('./volumes.js'):root.PdfVolumes;
   const make=({wrap,textWidth,scale,lineOf,words,formatNumber,head})=>{
     const sum=a=>a.reduce((x,y)=>x+y,0),round1=v=>Math.round(v*10)/10;
     const overlaps=(a,b)=>a.x0<b.x1&&b.x0<a.x1&&a.y0<b.y1&&b.y0<a.y1;
@@ -231,16 +231,16 @@
       const notes=[...(folded.length?[t.folded(folded.map(s=>s.name))]:[]),...(empty.length?[t.noValue]:[]),...(Math.abs(sum(percents)-100)>.05?[t.rounded]:[])];
       return {...h,needed:Math.ceil(side?h.top+blockHeight:h.top+size+16+listHeight),fits:h.fits&&space>=100&&names.every(n=>n.every(s=>textWidth(s,sizes.h4)<=nameWidth+1)),texts,shapes,legend,ticks:[],slices:parts,total,notes,center:[cx,cy]};
     }
-    const more=analytics({wrap,textWidth,scale,lineOf,words,formatNumber,head,fitted,frame,combo,overlaps,boxOf,trace});
+    const more=analytics({wrap,textWidth,scale,lineOf,words,formatNumber,head,fitted,frame,combo,overlaps,boxOf,trace}),large=volumes({wrap,textWidth,scale,lineOf,words,formatNumber,head,fitted});
     const layout=(data,...size)=>{
-      if(more.layouts[data.kind])return more.layouts[data.kind](data,...size);
+      const own=more.layouts[data.kind]??large.layouts[data.kind];if(own)return own(data,...size);
       if(['pie','donut'].includes(data.kind))return pie(data,...size);
       if(data.kind==='combo')return combo(data,...size);
       if(data.kind==='area'&&data.stack)return stackedArea(data,...size);
       if(['line','area'].includes(data.kind))return lines(data,...size);
       return stackedBars(data,...size);
     };
-    return {spread:more.spread,layout,ranked,stacks,slices,fitted,paired,bins:more.bins,steps:more.steps,pareto:more.pareto,stages:more.stages};
+    return {spread:more.spread,layout,ranked,stacks,slices,fitted,paired,bins:more.bins,steps:more.steps,pareto:more.pareto,stages:more.stages,quartiles:large.quartiles,flowsOf:large.flowsOf};
   };
   if(typeof module!=="undefined")module.exports=make;else root.PdfCharts=make;
 })(globalThis);

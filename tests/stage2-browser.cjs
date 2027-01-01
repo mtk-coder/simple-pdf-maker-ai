@@ -6,23 +6,13 @@ const path=require('node:path');
 const run=require('./browser-helper.cjs');
 const T=require('../public/types.js');
 const samples=require('./type-samples.json');
+const page=require('./sample-page.cjs');
 const shots=process.env.SHOTS;
 process.env.FAKE_PLANNER='1'; // 模擬のCodexに、どの種類も tests/planner.py で組み立てさせる
 
 const first=['structure.cover','structure.agenda','structure.section','structure.summary','message.overview','message.explanation','message.conclusion','message.bullets','compare.table','compare.comparison','chart.bar','visual.photo-text'];
-const later=/^(relation\..*|proposal\.cause|visual\.diagram|flow\.(swimlane|decision)|structure\.progress|flow\.(flowchart|steps|phases|schedule|gantt|history|roadmap|cycle)|compare\.ranking|chart\..*|company\.(awards|dashboard)|analysis\.(?!persona$).*)$/; // stage3-browser.cjs で確かめる
+const later=/^(relation\..*|proposal\.cause|visual\.diagram|flow\.(swimlane|decision)|structure\.progress|flow\.(flowchart|steps|phases|schedule|gantt|history|roadmap|cycle)|compare\.ranking|chart\..*|company\.(awards|dashboard)|visual\.(map|floor-plan|infographic|icons)|analysis\.(?!persona$).*)$/; // stage3-browser.cjs で確かめる
 const kinds=T.available.map(t=>t.id).filter(id=>!first.includes(id)&&!later.test(id));
-// 見本の入力の画像は番号なので、ページの画像の番号（ref）に直す。
-function page(id,src){
- const s=samples[id],type=T.find(id),fields=T.layers(type)[2].fields,content={};
- for(const f of fields){
-  const v=s.content[f.key];if(v===undefined)continue;
-  const photos=f.type==='rows'?f.columns.filter(c=>c.type==='image').map(c=>c.key):[];
-  content[f.key]=f.type==='image'?'img-'+v:photos.length?v.map(r=>Object.fromEntries(Object.entries(r).map(([k,x])=>[k,photos.includes(k)?'img-'+x:x]))):v;
- }
- return {title:type.label,background:'#ffffff',tone:'bg',slideType:id,blocks:Array.from({length:s.images},(_,i)=>({type:'image',x:80,y:90+i*100,w:150,h:100,src,ref:`img-${i+1}`})),
-  input:{common:s.common,...(Object.keys(s.group).length?{group:{[type.group]:s.group}}:{}),content:{[id]:content}}};
-}
 const design=theme=>({template:'business',font:'gothic',line:'normal',sizes:{h1:28,h2:24,h3:20,h4:16,h5:13},...(theme?{theme}:{})});
 
 run('46 types: chosen, filled in, generated, adopted and printed with cards, computed amounts and photos',async({tab,temp,requests,saved,notice,openPage,load,pdf})=>{
