@@ -8,7 +8,7 @@ from unittest import mock
 
 import ai
 import slide_tools as tools
-from test_ai import FAKE
+FAKE = [sys.executable, str(Path(__file__).with_name("fake_codex.py"))]
 
 TYPES = ai.slide_types()
 READY = [t["id"] for t in TYPES["types"] if t.get("ready")]
