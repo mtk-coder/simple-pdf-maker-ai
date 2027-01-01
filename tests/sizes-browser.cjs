@@ -51,9 +51,9 @@ run('tabs by mouse and keyboard; h1-h5 sizes apply everywhere, validate, reset, 
  // 手での編集は5段階から選ぶ。指示の文字だけは数値のまま。
  await tab.click('#tabPage');now=await saved();
  await tab.locator('#layers').selectOption(now.pages[0].blocks[5].id);
- const field=tab.locator('#inspector select');
+ const field=tab.locator('#inspector label',{hasText:/^文字サイズ/}).locator('select');
  assert.deepEqual(await field.locator('option').evaluateAll(o=>o.map(x=>x.value)),['','h1','h2','h3','h4','h5']);
- assert.equal(await tab.locator('#inspector input[type=number]').count(),4,'位置と大きさの4つだけ');
+ assert.equal(await tab.locator('#inspector label',{hasText:/^文字サイズ/}).locator('input').count(),0,'大きさを数値では変えられない');
  await field.selectOption('h4');now=await saved();
  assert.deepEqual([now.pages[0].blocks[5].level,now.pages[0].blocks[5].font],['h4',D.defaultSizes().h4]);
  assert.equal(await field.locator('option').count(),5);

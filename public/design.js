@@ -2,6 +2,8 @@
 (function(root){
   "use strict";
   const T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme;
+  const L=typeof module!=="undefined"?require('./look.js'):root.PdfLook;
+  const A=typeof module!=="undefined"?require('./arrange.js'):root.PdfArrange;
   // 保存データに残る識別子なので、公開後にキーを変えたり消したりしない。
   const templates={
     original:{label:'指定なし（元の見た目）'},
@@ -94,11 +96,14 @@
   };
   // 部品の色は、選んだものだけを colors に残す。from は、選んでいないときに使う配色の名前。
   const partColors=[{key:'text',label:'文字色',from:'text'},{key:'fill',label:'背景色',from:'bg',clear:true},{key:'surface',label:'面の色',from:'surface',clear:true,except:['chart']},{key:'accent',label:'主な色',from:'accent'}];
-  const colorFields=b=>b.note?[]:b.type==='part'?partColors.filter(f=>!f.except?.includes(b.part)):blockColors[b.type]??[];
+  // 枠線の色は、枠線を付けたときだけ選べる。値は、ほかの枠線の設定と一緒に look に置く（look.js）。
+  const borderColor={key:'border',label:'枠線の色',look:'borderColor'};
+  const colorFields=b=>b.note?[]:[...(b.type==='part'?partColors.filter(f=>!f.except?.includes(b.part)):blockColors[b.type]??[]),...(b.look?.border?[borderColor]:[])];
   const colorsFor=(design,b)=>T.withOwn(colorsOf(design),b.colors);
   const hasOwnColors=b=>Boolean(b.own||b.colors);
   // 色を1つ選ぶ。文字と図形は、戻せるように、それまでの配色の名前（なければ元の色）を own に残す。
   function setColor(b,key,value){
+    if(key===borderColor.key){L.set(b,borderColor.look,value,fonts);return}
     if(b.type==='part'){
       const colors={...b.colors,[key]:value};if(key==='fill'&&value==='transparent')delete colors.fill; // 部品の背景は、もともと透明
       if(Object.keys(colors).length)b.colors=colors;else delete b.colors;
@@ -113,11 +118,12 @@
       const was=b.own?.[f.key];if(was===undefined)continue;
       if(tones.includes(was)){b[f.tone]=was;b[f.key]=toneColor(colorsOf(design),f.key,was)}else b[f.key]=was;
     }
-    delete b.own;delete b.colors;
+    delete b.own;delete b.colors;L.set(b,borderColor.look,undefined,fonts);
   }
   // テーマに従っていない、取り込んだ色や以前に直した色か。
   const isLoose=b=>!b.note&&!b.own&&(b.type==='text'?!b.colorTone:b.type==='shape'&&!b.fillTone);
   function followTheme(b,blocks){
+    L.set(b,borderColor.look,undefined,fonts);
     if(b.fill!=='transparent')b.fillTone??='surface';
     if(b.type==='text')b.colorTone={accent:'onAccent',highlight:'onHighlight'}[b.fillTone??under(blocks,b)?.fillTone]??'text';
   }
@@ -146,6 +152,8 @@
     if(t.shadow&&b.fill!=='transparent'&&Math.min(b.w,b.h)>=12)out.boxShadow=shadow;
     return out;
   }
+  // ブロックごとの設定を、テーマの見た目に重ねる。設定のない項目は、テーマのまま。
+  const look=(doc,p,b)=>{const {box,...rest}=L.css(b,colorsOf(of(doc,p)),k=>fonts[k].family);return {box:{...shapeLook(doc,p,b),...box},...rest}};
   // 固定したページは、固定した時点の設定を使い続ける。
   const of=(doc,p)=>p.locked&&p.design?p.design:doc.design;
   // テーマの色を重ねた配色。デザインの指定も色の設定もない資料では null。
@@ -191,7 +199,7 @@
   // アプリが描くものと重なる要素。端まで覆う面や帯は、背景なので数えない。
   function frameHits(doc,p,blocks=p.blocks){
     const items=frame(doc,p)?.items??[];
-    return blocks.filter(b=>!b.note&&items.some(i=>b.x<i.x+i.w&&b.x+b.w>i.x&&b.y<i.y+i.h&&b.y+b.h>i.y&&!(b.type==='shape'&&b.x<=i.x&&b.y<=i.y&&b.x+b.w>=i.x+i.w&&b.y+b.h>=i.y+i.h)));
+    return blocks.filter(block=>{const b=A.bounds(block);return !block.note&&items.some(i=>b.x<i.x+i.w&&b.x+b.w>i.x&&b.y<i.y+i.h&&b.y+b.h>i.y&&!(block.type==='shape'&&b.x<=i.x&&b.y<=i.y&&b.x+b.w>=i.x+i.w&&b.y+b.h>=i.y+i.h))});
   }
   // ブロックに付く、指示と共通デザインの項目を検証して写す。
   // 以前の役割は、保存時の大きさに直して外す。design は、そのページに効く検証前の設定。
@@ -206,9 +214,10 @@
       else if(tones.includes(source[f.tone]))b[f.tone]=source[f.tone];
     }
     if(b.type==='part')for(const f of colorFields(b)){const v=source.colors?.[f.key];if(T.isHex(v)||f.clear&&f.key!=='fill'&&v==='transparent')b.colors={...b.colors,[f.key]:v}}
+    L.read(source,b,fonts);
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
+  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);
