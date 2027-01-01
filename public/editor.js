@@ -204,13 +204,14 @@
   const groups=c?[['図や表の変わった中身',c.changed],['足りない情報',c.missing?.map(m=>join(m.what,m.reason,m.handling))],['食い違いがあります',c.conflicts?.map(m=>join(m.field,m.detail))],
    ['入力で確かめられない数値',c.unverified?.length?[`${c.unverified.join('、')}（文章の中の数値です。正しいか確かめてください）`]:null],
    ['使われなかった入力',c.unused?.length?[c.unused.join('、')]:null],
-   ['選んだ色が、テーマの色に戻ったブロック',c.recolored?.length?[`${c.recolored.join('、')}（中身が変わったか、色の指示があるためです。採用した後、右パネルの「色」で選び直せます）`]:null]].filter(([,items])=>items?.length):[];
+   ['選んだ色が、テーマの色に戻ったブロック',c.recolored?.length?[`${c.recolored.join('、')}（中身が変わったか、色の指示があるためです。採用した後、右パネルの「色」で選び直せます）`]:null],
+   ['設定が外れたブロック',c.restyled?.length?[...c.restyled,'AIが中身を作り直したか、消したためです。採用した後、右パネルで付け直せます']:null]].filter(([,items])=>items?.length):[];
   box.hidden=!groups.length;
   box.replaceChildren(...groups.flatMap(([title,items])=>{
    const head=make('strong'),list=make('ul');head.textContent=title;
    list.append(...items.map(text=>{const li=make('li');li.textContent=text;return li}));return [head,list];
   }));
-  if(groups.some(([title])=>!title.startsWith('選んだ色'))){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、'+(page().slideType?'「内容を入力」か':'')+'ページ上の指示を直して、もう一度生成します。';box.append(tip)}
+  if(groups.some(([title])=>!/^(選んだ色|設定が外れた)/.test(title))){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、'+(page().slideType?'「内容を入力」か':'')+'ページ上の指示を直して、もう一度生成します。';box.append(tip)}
  }
  function renderStage(){
   renderCompare();stageLayout();

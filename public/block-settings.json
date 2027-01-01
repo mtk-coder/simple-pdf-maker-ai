@@ -1,5 +1,6 @@
 {
-  "note": "ブロックごとの設定の一覧。画面、検証、保存、AIの道具が、同じものを読む。公開後に key と選択肢を変えたり消したりしない（docs/08-block-design.md）。at が look のものはテーマに重ねる見た目で、block のものは位置や向き。default が theme のものは、設定がなければテーマに従う。flow は、文字の入る量が変わる項目。",
+  "note": "ブロックごとの設定の一覧。画面、検証、保存、AIの道具が、同じものを読む。公開後に key と選択肢を変えたり消したりしない（docs/08-block-design.md）。at が look のものはテーマに重ねる見た目で、block のものは位置や向き。default が theme のものは、設定がなければテーマに従う。flow は、文字の入る量が変わる項目。ai は、今、AIが指示に応じて変えられる項目。",
+  "ai": ["align", "valign", "list", "italic", "underline", "strike", "corner", "shadow", "border", "borderStyle", "clear", "angle"],
   "tones": {"accent": "強調色", "text": "文字の色", "muted": "淡い文字の色", "surface": "面の色", "bg": "背景色", "onAccent": "強調色の上の文字の色", "highlight": "アクセントの色"},
   "settings": [
     {"key": "align", "label": "文字の揃え", "group": "text", "at": "look", "kind": "choice", "types": ["text"], "options": {"left": "左", "center": "中央", "right": "右", "justify": "両端"}, "default": "left"},

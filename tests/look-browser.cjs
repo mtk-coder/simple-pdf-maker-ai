@@ -117,6 +117,27 @@ const scenes={
   await click(600,300);await tab.locator('[data-setting=corner]').fill('20');await tab.keyboard.press('Tab');await tab.click('#copyStyle');await click(140,620);const was=(await blocks())[3];await tab.click('#pasteStyle');
   assert.deepEqual((await blocks())[3],{...was,look:{corner:20}});await tab.selectOption('#alignTo','margin');await tab.click('[data-align=left]');assert.equal((await xs('x'))[3],59);
  },
+ // AIとの関係。範囲指定とツールで、設定が変わり、残り、外れたものは知らせる。1回で戻る。
+ async ai({tab,saved,load,note,notice,requests,shot}){
+  const page=async()=>(await saved()).pages[0],made={...doc(text(60,100,'一つ目の文章',{w:400,look:{align:'right',shadow:20},angle:3}),text(60,300,'二つ目の文章',{w:400,look:{italic:true}}),{type:'image',src:PHOTO,x:60,y:800,w:200,h:100,look:{corner:12}})};made.pages[0].method='tools';
+  await load(made);await note('置き直し 元を示して 書き直し align:center corner:12');await tab.click('#generate');await notice('修正案ができました');
+  assert.deepEqual(requests[0].blocks[0].style,{align:'right',shadow:20,angle:3});
+  let c=(await page()).candidate;assert.deepEqual(c.blocks.map(b=>[b.look,b.angle]),[[{align:'center',shadow:20,corner:12},3],[{italic:true},undefined],[{corner:12},undefined]]);assert.ok(await tab.locator('#findings').isHidden());await shot('look-compare');
+  // 前後比較、採用、生成前に戻すで同じ見た目。
+  assert.equal(await tab.locator('#panes figure').nth(1).locator('.textbody').first().evaluate(e=>getComputedStyle(e).textAlign),'center');
+  await tab.click('#adopt');assert.deepEqual((await page()).blocks[0].look,{align:'center',shadow:20,corner:12});await tab.click('#revert');assert.deepEqual((await page()).blocks[0].look,{align:'right',shadow:20});
+  // 元が分からないまま言葉が変わると外れる。どれが外れたかを知らせる。
+  await tab.locator('#noteLayers').selectOption({index:0});await tab.fill('#inspector textarea','置き直し 書き直し');await tab.keyboard.press('Tab');await tab.click('#generate');await notice('修正案ができました');
+  const text2=await tab.textContent('#findings');assert.match(text2,/設定が外れたブロック/);assert.match(text2,/一つ目の文章.*文字の揃え「右」.*影の濃さ 20.*角度 3°/);assert.match(text2,/二つ目の文章.*斜体/);await shot('look-lost');
+  await tab.click('#discard');
+  // 範囲指定。囲んだ文章だけが変わり、ほかは完全に同じ。
+  await tab.locator('#noteLayers').selectOption({index:0});await tab.fill('#inspector textarea','align:center angle:-5');await tab.keyboard.press('Tab');
+  await tab.click('#addShape');for(const [i,v] of [50,290,420,80].entries()){await tab.locator('#inspector .geom input').nth(i).fill(String(v));await tab.keyboard.press('Tab')}
+  await tab.click('#generateRange');await notice('修正案ができました');const now=await page(),strip=b=>({...b,id:''});
+  // 模擬の返答は、面を1つ余分に足す。
+  const fixed=now.candidate.blocks.filter(b=>b.type!=='shape');assert.deepEqual([fixed[1].look,fixed[1].angle],[{align:'center',italic:true},-5]);for(const i of [0,2])assert.deepEqual(strip(fixed[i]),strip(now.blocks[i]));
+  await tab.click('#adopt');await tab.click('#undo');assert.ok((await page()).candidate);
+ },
  // 全項目の見本ページ。画面とPDFで同じ見た目になり、文字を選べ、文字が画像にならない。
  async sample({tab,load,pdf,temp}){
   await load(deck());await tab.selectOption('#zoom','1');
