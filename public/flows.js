@@ -53,7 +53,7 @@
       const top=title.length?title.length*big+8:0,foot=notes.length?notes.length*small+8:0,inner=body(Math.max(0,height-top-foot)),needed=top+inner.needed+foot;
       const down=p=>[p[0],p[1]+top];
       return {...inner,needed:Math.ceil(needed),top,shapes:inner.shapes.map(s=>({...s,...(s.y===undefined?{}:{y:s.y+top}),...(s.points?{points:s.points.map(down)}:{})})),
-        texts:[...title.map((text,i)=>({x:0,y:big*(i+.5),text,size:sizes.h4,bold:true,anchor:'start'})),...inner.texts.map(t=>({...t,y:t.y+top})),...notes.map((text,i)=>({x:0,y:top+inner.needed+8+small*(i+.5),text,size:sizes.h5,tone:'muted',anchor:'start'}))]};
+        texts:[...title.map((text,i)=>({x:0,y:big*(i+.5),text,size:sizes.h4,bold:true,anchor:'start',role:'title'})),...inner.texts.map(t=>({...t,y:t.y+top})),...notes.map((text,i)=>({x:0,y:top+inner.needed+8+small*(i+.5),text,size:sizes.h5,tone:'muted',anchor:'start',role:'note'}))]};
     }
 
     // ---- 流れ図 ----

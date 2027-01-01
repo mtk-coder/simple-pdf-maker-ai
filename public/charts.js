@@ -98,7 +98,7 @@
       const h=head(data,width,sizes),s=free?fitted(values,5):scale(values,5),v=frame(data,width,height,sizes,h.top,{scale:s,format:f},null,true),shapes=[],points=data.series.map(s=>s.values.map((n,j)=>n===null?null:[v.center(j),v.atLeft(n)]));
       if(data.kind==='area')points.forEach((p,series)=>runs(p).filter(r=>r.length>1).forEach(r=>shapes.push({kind:'area',series,opacity:.25,d:`${trace(r)}L${n2(r.at(-1)[0])} ${n2(v.atLeft(0))}L${n2(r[0][0])} ${n2(v.atLeft(0))}Z`})));
       points.forEach((p,i)=>shapes.push(...drawLine(p,i,data.emphasis)));
-      const labels=!data.showValues?[]:data.series.flatMap((s,i)=>s.values.flatMap((n,j)=>n===null?[]:[{x:v.center(j),y:points[i][j][1]-small*.6-6,below:points[i][j][1]+small*.6+6,text:f(n),size:small,anchor:'middle',bold:data.emphasis.includes(j),category:j,value:true}]));
+      const labels=!data.showValues?[]:data.series.flatMap((s,i)=>s.values.flatMap((n,j)=>n===null?[]:[{x:v.center(j),y:points[i][j][1]-small*.6-6,below:points[i][j][1]+small*.6+6,text:f(n),size:small,anchor:'middle',bold:data.emphasis.includes(j),category:j,series:i,value:true}]));
       const notes=[...(values.length<data.series.length*data.categories.length?[t.gap]:[]),...(free&&s.min>0||free&&s.max<0?[t.offZero]:[])];
       return {...v,...h,needed:v.needed,fits:v.fits&&h.fits,axis:s,texts:[...h.texts,...v.texts,...pointLabels(labels,data.emphasis,width,v.texts,shapes)],shapes,points,notes};
     }
@@ -125,7 +125,7 @@
         shapes.push({kind:'bar',series:i,category:j,value:p.value,...r});
         if(!data.showValues||!p.value)return;
         const text=f(p.value);
-        if(r.w>=textWidth(text,small)+4&&r.h>=small*1.2)texts.push({x:r.x+r.w/2,y:r.y+r.h/2,text,size:small,anchor:'middle',on:i,category:j,value:true});else hidden=true;
+        if(r.w>=textWidth(text,small)+4&&r.h>=small*1.2)texts.push({x:r.x+r.w/2,y:r.y+r.h/2,text,size:small,anchor:'middle',on:i,category:j,series:i,value:true});else hidden=true;
       };
       if(horizontal){
         const names=data.categories.map(c=>wrap(c,small,width*.34)),x=Math.max(...names.flat().map(s=>textWidth(s,small)))+8,tail=Math.max(textWidth(f(scale(ends,5).max),small)/2+2,...all.map(c=>textWidth(totalText(c),small)+8)),negative=!share&&all.some(c=>c.down<0),w=Math.max(40,width-x-tail);
@@ -168,14 +168,14 @@
         // 棒の数値は、棒の根元の中に置く。入らないものは、線の数値を置いてから決める。
         const dots=shapes.filter(s=>s.kind==='dot').map(s=>({x0:s.x-s.r,x1:s.x+s.r,y0:s.y-s.r,y1:s.y+s.r})),inside=[],outside=[];
         for(const s of shapes.filter(s=>s.kind==='bar')){
-          const text=f(s.value),l={x:s.x+s.w/2,y:s.value<0?zero+small*.9:zero-small*.9,text,size:small,anchor:'middle',on:s.series,category:s.category,value:true,bar:true},box=boxOf(l);
+          const text=f(s.value),l={x:s.x+s.w/2,y:s.value<0?zero+small*.9:zero-small*.9,text,size:small,anchor:'middle',on:s.series,category:s.category,series:s.series,value:true,bar:true},box=boxOf(l);
           if(textWidth(text,small)<=s.w-2&&s.h>=small*1.7&&!dots.some(d=>overlaps(box,d))&&!segments.some(g=>crosses(box,g)))inside.push(l);else outside.push({...l,on:undefined,y:s.value<0?s.y+s.h+small*.8:s.y-small*.8});
         }
         // 線の数値は、点の上か下の、棒にも線にも重ならない所に置く。
         const taken=[...v.texts.map(boxOf),...inside.map(boxOf),...dots,...boxes];let missed=0;
         for(const l of lines)l.points.forEach((p,j)=>{
           if(!p)return;const text=rate(data.series[l.i].values[j]),w=textWidth(text,small)/2,x=Math.max(w,Math.min(width-w,p[0]));
-          const at=[small*-1.2,small*1.2,small*-1.9,small*1.9].map(d=>({x,y:p[1]+d,text,size:small,anchor:'middle',bold:true,category:j,value:true,halo:true})).find(o=>{const box=boxOf(o);return box.y0>=h.top-2&&taken.every(b=>!overlaps(box,b))&&!segments.some(g=>crosses(box,g))});
+          const at=[small*-1.2,small*1.2,small*-1.9,small*1.9].map(d=>({x,y:p[1]+d,text,size:small,anchor:'middle',bold:true,category:j,series:l.i,value:true,halo:true})).find(o=>{const box=boxOf(o);return box.y0>=h.top-2&&taken.every(b=>!overlaps(box,b))&&!segments.some(g=>crosses(box,g))});
           if(at){labels.push(at);taken.push(boxOf(at))}else missed++;
         });
         // 棒の中に入らない数値は、空いていれば棒の先に置く。
@@ -214,7 +214,7 @@
         const d=angle>=359.999?ring(r,1)+(donut?ring(hole,0):''):donut?`M${p(s.from,r)}A${n2(r)} ${n2(r)} 0 ${big} 1 ${p(s.to,r)}L${p(s.to,hole)}A${n2(hole)} ${n2(hole)} 0 ${big} 0 ${p(s.from,hole)}Z`:`M${p(s.from,0)}L${p(s.from,r)}A${n2(r)} ${n2(r)} 0 ${big} 1 ${p(s.to,r)}Z`;
         shapes.push({kind:'slice',series:s.color,category:s.index,from:s.from,to:s.to,d,gap:parts.length>1});
         const label=rate(s.percent),middle=donut?(r+hole)/2:r*.64,arc=middle*angle*Math.PI/180;
-        if(Math.min(arc,donut?r-hole:r)>=textWidth(label,small)+4&&angle>=18){const [x,y]=spot(mid,middle);texts.push({x:x+dx,y:y+dy,text:label,size:small,anchor:'middle',bold:true,on:s.color,category:s.index})}
+        if(Math.min(arc,donut?r-hole:r)>=textWidth(label,small)+4&&angle>=18){const [x,y]=spot(mid,middle);texts.push({x:x+dx,y:y+dy,text:label,size:small,anchor:'middle',bold:true,on:s.color,category:s.index,slice:true})}
       });
       if(donut&&data.center!=='none'){
         // 中央に入りきらない大きさなら、1段小さくし、それでも入らなければ一覧の下に書く。
