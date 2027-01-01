@@ -4,16 +4,17 @@ const assert=require('node:assert/strict');
 const { spawn,execFileSync }=require('node:child_process');
 const os=require('node:os');
 const path=require('node:path');
+const python=process.env.PYTHON||(process.platform==='win32'?'python':'python3');
 
 (async()=>{
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'pdf-maker-test-'));
- const server=spawn('python3',['editor.py','--port','0'],{stdio:['ignore','pipe','inherit']});
+ const server=spawn(python,['editor.py','--port','0'],{stdio:['ignore','pipe','inherit']});
  let browser;
  try{
   const url=await new Promise((ok,bad)=>{server.stdout.once('data',s=>ok(s.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]));server.once('exit',bad);server.once('error',bad)});
   const xs=await fetch(url+'/api/pptx',{method:'POST',headers:{Origin:'https://example.com','Content-Type':'application/octet-stream'},body:'untrusted'});assert.equal(xs.status,403);
-  execFileSync('python3',['tests/fixture.py',path.join(temp,'fixture.pptx')]);
-  browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
+  execFileSync(python,['tests/fixture.py',path.join(temp,'fixture.pptx')]);
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM||(process.platform==='linux'?'/usr/bin/chromium':undefined),args:['--no-sandbox']});
   const tab=await browser.newPage({viewport:{width:1440,height:990}}), js=[];
   tab.on('pageerror',e=>js.push(e.message));
   const model=()=>tab.evaluate(()=>JSON.parse(localStorage.getItem('simple-pdf-maker-project.v1')));
@@ -39,9 +40,11 @@ const path=require('node:path');
   await tab.click('#pageUp');assert.equal((await model()).pages[0].title,'Discussion');
   await tab.click('#print');assert.equal(await tab.locator('#printer .paper').count(),2);
   assert.equal(await tab.evaluate(()=>window.didPrint),true);
-  const pdf=path.join(temp,'layout.pdf');await tab.pdf({path:pdf,preferCSSPageSize:true,printBackground:true});
-  assert.match(execFileSync('pdfinfo',[pdf],{encoding:'utf8'}),/Pages:\s+2\b/);
-  assert.match(execFileSync('pdftotext',[pdf,'-'],{encoding:'utf8'}),/Editable publication/);
+  const pdf=path.join(temp,'layout.pdf');
+  const pdfText=async()=>{await tab.pdf({path:pdf,preferCSSPageSize:true,printBackground:true});return execFileSync('pdftotext',[pdf,'-'],{encoding:'utf8'})};
+  const noted=await pdfText();
+  assert.equal(noted.split('\f').length-1,2);
+  assert.doesNotMatch(noted,/Editable publication/,'instructions must not be printed');
   const dl=tab.waitForEvent('download');await tab.click('#save');await (await dl).saveAs(path.join(temp,'saved.json'));
   await tab.setInputFiles('#open',path.join(temp,'saved.json'));
   await tab.waitForFunction(()=>document.querySelector('#notice').textContent.includes('JSONを読み込みました'));
@@ -52,9 +55,10 @@ const path=require('node:path');
   await tab.locator('#layers').selectOption({index:0});
   await tab.locator('#inspector textarea').fill('Changed imported text');await tab.locator('#inspector textarea').press('Tab');
   assert.equal((await model()).pages[0].blocks[0].text,'Changed imported text');
+  await tab.click('#print');assert.match(await pdfText(),/Changed imported text/);
   await tab.reload();
   assert.match(await tab.locator('#stage').textContent(),/Changed imported text/);
   assert.deepEqual(js,[]);
-  console.log('PASS: actual browser; text, drag + resize, freehand, undo/redo, arrange pages, 2-page PDF with text, JSON roundtrip, editable PPTX and autosave.');
+  console.log('PASS: actual browser; text, drag + resize, freehand, undo/redo, arrange pages, 2-page PDF with text and without instructions, JSON roundtrip, editable PPTX and autosave.');
  }finally{if(browser)await browser.close();server.kill();await fs.rm(temp,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

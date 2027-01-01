@@ -1,0 +1,73 @@
+// 共通デザイン設定の値と、資料への適用。値はこのファイルだけに書く（docs/03-rules.md）。
+(function(root){
+  "use strict";
+  // 保存データに残る識別子なので、公開後にキーを変えたり消したりしない。
+  const templates={
+    original:{label:'指定なし（元の見た目）'},
+    business:{label:'ビジネス',guide:'提案書や報告書向け。濃紺の帯や見出しで要点を示し、淡い青の面で情報をまとめる。整然とした格子状の配置。',
+      colors:{bg:'#ffffff',surface:'#eaf1f8',accent:'#17456e',onAccent:'#ffffff',text:'#1b2634',muted:'#4a5b6c'}},
+    simple:{label:'シンプル',guide:'文章を主役にする。面や帯は最小限にし、余白と文字の大きさの差で構成を見せる。',
+      colors:{bg:'#ffffff',surface:'#f2f2f2',accent:'#222222',onAccent:'#ffffff',text:'#1f1f1f',muted:'#595959'}},
+    natural:{label:'ナチュラル',guide:'案内や紹介向け。生成りの背景に深い緑を合わせ、角丸の面と広めの余白で落ち着いた印象にする。',
+      colors:{bg:'#fbf8f1',surface:'#edf0e2',accent:'#3c5a36',onAccent:'#ffffff',text:'#2f2c26',muted:'#5f5a4e'}},
+    pop:{label:'ポップ',guide:'催しや告知向け。はっきりした色の面を大きく使い、短い言葉で目を引く。角丸の図形を使う。',
+      colors:{bg:'#fffdf7',surface:'#ffe9d6',accent:'#b3261e',onAccent:'#ffffff',text:'#2b2230',muted:'#62525e'}},
+  };
+  const fonts={
+    original:{label:'指定なし（元の見た目）',family:'system-ui, sans-serif'},
+    gothic:{label:'ゴシック',family:'"Yu Gothic", "YuGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
+    meiryo:{label:'メイリオ',family:'"Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
+    mincho:{label:'明朝',family:'"Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", serif'},
+    ud:{label:'UDゴシック',family:'"BIZ UDPGothic", "BIZ UDGothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif'},
+  };
+  const lines={
+    original:{label:'指定なし（元の見た目）',value:1.18},
+    narrow:{label:'狭い',value:1.3},
+    normal:{label:'標準',value:1.5},
+    wide:{label:'広い',value:1.75},
+    xwide:{label:'とても広い',value:2},
+  };
+  const sizes={LL:28,L:24,M:20,S:16,SS:13};
+  const roles={title:{label:'表題',scale:1.9},heading:{label:'見出し',scale:1.35},body:{label:'本文',scale:1},caption:{label:'注記',scale:.8}};
+  const tones=['bg','surface','accent','onAccent','text','muted'];
+  const has=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k);
+
+  const fresh=()=>({template:'business',font:'gothic',line:'normal',size:'M'});
+  // 設定のない以前の資料は、元の見た目を保つ。
+  function normalize(d){
+    return {template:has(templates,d?.template)?d.template:'original',font:has(fonts,d?.font)?d.font:'original',
+      line:has(lines,d?.line)?d.line:'original',size:has(sizes,d?.size)?d.size:'M'};
+  }
+  const fontSize=(design,role)=>Math.round(sizes[design.size]*roles[role].scale);
+  const family=design=>fonts[design.font].family;
+  const lineHeight=design=>lines[design.line].value;
+
+  // 役割と配色の名前から、実際の大きさと色を計算し直す。何度呼んでも結果は同じ。
+  function apply(doc){
+    const colors=templates[doc.design.template].colors;
+    for(const p of doc.pages){
+      if(colors&&p.tone)p.background=colors[p.tone];
+      for(const b of p.blocks){
+        if(b.note)continue;
+        if(b.role)b.font=fontSize(doc.design,b.role);
+        if(colors&&b.colorTone)b.color=colors[b.colorTone];
+        if(colors&&b.fillTone)b.fill=colors[b.fillTone];
+      }
+    }
+    return doc;
+  }
+  // 個別に直した項目は、共通設定との結び付きを外す。
+  function detach(b,key){
+    const link={font:'role',color:'colorTone',fill:'fillTone'}[key];
+    if(link)delete b[link];
+  }
+  // ブロックに付く、指示と共通デザインの項目を検証して写す。
+  function extras(source,b){
+    if(source.note===true&&b.type!=='image'){b.note=true;if(source.done===true)b.done=true;return}
+    if(b.type==='text'&&has(roles,source.role))b.role=source.role;
+    if(b.type==='text'&&tones.includes(source.colorTone))b.colorTone=source.colorTone;
+    if(['text','shape'].includes(b.type)&&tones.includes(source.fillTone))b.fillTone=source.fillTone;
+  }
+  const exports={templates,fonts,lines,sizes,roles,tones,fresh,normalize,fontSize,family,lineHeight,apply,detach,extras};
+  if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
+})(globalThis);

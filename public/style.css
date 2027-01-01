@@ -59,6 +59,11 @@ button:hover:not(:disabled),
     background: #e7f3ff
 }
 
+button.primary:hover:not(:disabled),
+button[aria-pressed=true]:hover {
+    background: #114a69
+}
+
 button:disabled {
     opacity: .42;
     cursor: default
@@ -279,7 +284,30 @@ article {
 
 .textbody {
     padding: 3px 5px;
-    line-height: 1.18
+    line-height: var(--line, 1.18)
+}
+
+.block.note {
+    outline: 2px dashed #ce2545;
+    outline-offset: -2px
+}
+
+.block.note .textbody {
+    background: #fff6cf
+}
+
+.block.note.round,
+.block.note.ellipse,
+.block.note.rect {
+    background: #ce254514 !important
+}
+
+.block.note:has(> svg) {
+    outline: none
+}
+
+.block.note.done {
+    opacity: .5
 }
 
 .block.ellipse {
@@ -297,6 +325,93 @@ footer {
 
 #printer {
     display: none
+}
+
+.measure {
+    position: absolute;
+    left: -10000px;
+    top: 0;
+    visibility: hidden
+}
+
+.group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    border: 1px dashed #ce2545;
+    border-radius: 8px;
+    padding: 3px 8px;
+    color: #7a1733
+}
+
+.group label {
+    white-space: nowrap
+}
+
+fieldset {
+    border: 1px solid #d1dae4;
+    border-radius: 8px;
+    margin: 14px 0 0;
+    padding: 2px 9px 9px;
+    min-width: 0
+}
+
+legend {
+    font-weight: 700;
+    padding: 0 4px
+}
+
+#outline li {
+    display: flex;
+    gap: 4px
+}
+
+#outline li button:first-child {
+    flex: 1;
+    min-width: 0
+}
+
+#outline .page-ai {
+    width: auto;
+    padding: 5px 7px;
+    color: #175f86
+}
+
+#busy {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 18px;
+    background: #175f86;
+    color: #fff
+}
+
+#busy[hidden] {
+    display: none
+}
+
+header[inert],
+main[inert] {
+    opacity: .6
+}
+
+.spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid #ffffff66;
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 1s linear infinite
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(1turn)
+    }
 }
 
 @media(max-width:900px) {
@@ -340,6 +455,7 @@ footer {
 
     header,
     main,
+    #busy,
     .notice {
         display: none !important
     }

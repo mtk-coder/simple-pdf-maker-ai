@@ -1,9 +1,11 @@
 """Bounded local-only editor server and PPTX importer."""
-import argparse, base64, io, json, re, zipfile
+import argparse, base64, io, json, re, select, socket, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from posixpath import normpath, join
 from xml.etree import ElementTree as E
+
+import ai
 
 ROOT = Path(__file__).resolve().parent / "public"
 MAX = 24*1024*1024
@@ -113,13 +115,35 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers(); self.wfile.write(payload)
     def do_GET(self):
-        known={"/":("index.html","text/html"),"/editor.js":("editor.js","text/javascript"),"/style.css":("style.css","text/css"),"/model.js":("model.js","text/javascript")}
+        known={"/":("index.html","text/html"),"/editor.js":("editor.js","text/javascript"),"/style.css":("style.css","text/css"),"/model.js":("model.js","text/javascript"),"/design.js":("design.js","text/javascript"),"/generation.js":("generation.js","text/javascript")}
         if not self.permitted() or self.path not in known:
             return self.send_data(404,b"Not found","text/plain")
         name,mime=known[self.path]; self.send_data(200,(ROOT/name).read_bytes(),mime+"; charset=utf-8")
     def do_POST(self):
-        if not self.permitted() or self.path!="/api/pptx" or self.headers.get("Origin")!=f"http://127.0.0.1:{self.server.server_port}" or self.headers.get("Content-Type")!="application/octet-stream":
+        routes={"/api/pptx":("application/octet-stream",self.import_pptx),"/api/ai/page":("application/json",self.generate_page)}
+        mime,action=routes.get(self.path,(None,None))
+        if not self.permitted() or not action or self.headers.get("Origin")!=f"http://127.0.0.1:{self.server.server_port}" or self.headers.get("Content-Type")!=mime:
             return self.send_data(403,b"Forbidden","text/plain")
+        action()
+    def send_json(self, status, value):
+        self.send_data(status,json.dumps(value,ensure_ascii=False).encode(),"application/json")
+    def disconnected(self):
+        """生成の中止や、画面を閉じたことを見分ける。"""
+        try:
+            return bool(select.select([self.connection],[],[],0)[0]) and self.connection.recv(1,socket.MSG_PEEK)==b""
+        except OSError: return True
+    def generate_page(self):
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0 < length <= MAX: raise ValueError("invalid length")
+            self.connection.settimeout(20)
+            result=ai.generate(json.loads(self.rfile.read(length)),self.disconnected)
+        except ai.Cancelled: return
+        except ai.AIError as error: return self.send_json(502,{"error":str(error),"code":error.code})
+        except (ValueError, OSError, RecursionError):
+            return self.send_json(400,{"error":"AIへ渡す内容を読み取れませんでした。画面を再読込して、もう一度試してください。","code":"request"})
+        self.send_json(200,result)
+    def import_pptx(self):
         try:
             length=int(self.headers.get("Content-Length","0"))
             if not 0 < length <= MAX: raise ValueError("PPTXは24 MiB以下にしてください")
