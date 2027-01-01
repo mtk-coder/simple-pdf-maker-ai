@@ -62,8 +62,9 @@ class StyleTest(unittest.TestCase):
         self.schemas = {n: s["properties"] for n, _, s in self.page.definitions()}
 
     def test_only_usable_settings_and_matching_blocks_are_offered(self):
-        self.assertEqual(set(tools.SETTINGS), set(self.schemas["put_text"]["style"]["properties"]))
+        self.assertEqual(set(tools.SETTINGS) - {"stroke"}, set(self.schemas["put_text"]["style"]["properties"]))
         self.assertEqual({"corner", "shadow", "border", "borderStyle", "clear", "angle"}, set(self.schemas["put_shape"]["style"]["properties"]))
+        self.assertEqual({"corner", "shadow", "border", "stroke", "borderStyle", "clear", "angle"}, set(self.schemas["put_asset"]["style"]["properties"]))
         self.assertEqual(["b1"], self.schemas["put_text"]["replaces"]["enum"])
         self.assertEqual(["b2"], self.schemas["put_shape"]["replaces"]["enum"])
         self.assertNotIn("replaces", {n: s["properties"] for n, _, s in page("message.bullets").definitions()}["put_text"])
@@ -1093,6 +1094,51 @@ class LastStageTest(unittest.TestCase):
         p = page("visual.photo-text", content={"image": 1}, blocks=[self.PHOTO])
         p.call("put_asset", dict(x=64, y=64, w=600, h=400, asset=1))
         p.call("put_text", dict(x=80, y=100, w=300, h=80, text="写真の上", level="h4"))
+
+    def test_drawn_shapes_stay_unless_a_note_asks(self):
+        drawn = dict(type="asset", kind="手描き", x=300, y=300, w=200, h=48)
+        p = page("message.explanation", note="矢印を消して", blocks=[drawn, {**drawn, "form": "矢印"}])
+        p.call("put_text", {**BOX, "text": "本文", "level": "h3"})
+        self.refuses(p, "asset 1、2", "finish_page")
+        p.call("put_asset", {**BOX, "asset": 1})
+        self.refuses(p, "もう置いて", "remove_asset", asset=1, note_ref="n1")
+        p.call("remove_asset", {"asset": 2, "note_ref": "n1"})
+        p.call("finish_page", {})
+        self.assertEqual([2], p.result()["removed"])
+        # 1度だけ知らせる。置かないまま終えても、アプリが元の場所に残す。
+        p = page("message.explanation", note="書く", blocks=[drawn])
+        p.call("put_text", {**BOX, "text": "本文", "level": "h3"})
+        self.refuses(p, "描いた図形", "finish_page")
+        p.call("finish_page", {})
+        self.assertEqual([], p.result()["removed"])
+        # 指示がなければ、消すツールを見せない。画像だけのページにも見せない。
+        self.assertNotIn("remove_asset", [n for n, _, _ in page("message.explanation", blocks=[drawn]).definitions()])
+        self.assertNotIn("remove_asset", [n for n, _, _ in page("message.explanation", note="書く", blocks=[self.PHOTO]).definitions()])
+
+    def test_arrows_are_offered_only_for_described_drawings(self):
+        self.assertNotIn("arrow-right", self.schema(page("message.explanation", note="矢印"), "put_shape")["shape"]["enum"])
+        p = page("message.explanation", notes=[{"kind": "pen", "x": 1, "y": 1, "w": 9, "h": 9, "description": "右向きの矢印"}])
+        p.call("put_shape", {**BOX, "h": 40, "shape": "arrow-right", "fill": "accent"})
+        self.assertEqual("arrow-right", p.parts[0]["shape"])
+        self.refuses(p, "何もありません", "finish_page")
+
+    def test_drawn_shapes_may_sit_on_a_map(self):
+        arrow = dict(type="asset", kind="手描き", form="矢印", x=300, y=300, w=200, h=48)
+        for first, second in ((1, 2), (2, 1)):
+            p = page("visual.map", content={"image": 1}, blocks=[self.PHOTO, arrow])
+            boxes = {1: dict(x=64, y=64, w=600, h=400), 2: dict(x=300, y=300, w=200, h=48)}
+            p.call("put_asset", {**boxes[first], "asset": first})
+            p.call("put_asset", {**boxes[second], "asset": second})
+            self.refuses(p, "重なっています", "put_text", x=80, y=420, w=300, h=80, text="会場", level="h4")
+
+    def test_description_counts_as_what_the_user_wrote(self):
+        p = page("chart.bar", notes=[{"kind": "pen", "x": 1, "y": 1, "w": 9, "h": 9, "description": "4月=1200、5月=1500の棒グラフ"}])
+        p.call("put_chart", {**BOX, "kind": "bar", "title": "売上", "categories": ["4月", "5月"], "series": [{"name": "", "values": [1200, 1500]}], "sources": ["n1"]})
+        self.assertEqual([], p.result()["unverified"])
+        part = {"type": "asset", "asset": 1, "number": 1, "target": True, "fields": [{"key": "r0.v0", "label": "4月", "value": "1200"}]}
+        edit = [{"target": 1, "op": "set", "key": "r0.v0", "value": "1600"}]
+        self.assertEqual(edit, tools.check_edits([part], [{"kind": "shape", "description": "4月を1600に"}], edit)[0])
+        self.assertEqual([], tools.check_edits([part], [{"kind": "shape"}], edit)[0])
 
     def test_icons_come_from_the_form_and_blanks_are_chosen(self):
         p = page("visual.icons", content={"items": [{"icon": "lock", "head": "鍵付きで保管"}, {"head": "電話で相談", "body": "平日だけ"}]})

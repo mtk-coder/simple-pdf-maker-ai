@@ -450,9 +450,35 @@ article {
     cursor: crosshair
 }
 
-#stage[data-tool=pen] .handle,
-#stage[data-tool=pen] .turn {
+/* 図形ペンは、指示ペンと見分けられるように、青い鉛筆と四角のカーソルにする */
+#stage[data-tool=shape],
+#stage[data-tool=shape] * {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l2-8L18 8l6 6L10 28z' fill='%231f5f99' stroke='white' stroke-width='1.5'/%3E%3Crect x='21' y='2' width='9' height='8' fill='white' stroke='%231f5f99' stroke-width='2'/%3E%3C/svg%3E") 2 30, cell
+}
+
+#stage:not([data-tool=move]) .handle,
+#stage:not([data-tool=move]) .turn {
     display: none
+}
+
+/* 図形ペンの図形。中の文字やブロックを選べるよう、線の上だけで受ける */
+.preview-block.drawn {
+    pointer-events: none
+}
+
+.preview-block.drawn .touch {
+    pointer-events: stroke
+}
+
+.preview-block.drawn .handle {
+    pointer-events: auto
+}
+
+.block.tidy,
+.block.tidy svg,
+.block.shaded,
+.block.shaded svg {
+    overflow: visible
 }
 
 .block img,
@@ -655,6 +681,21 @@ footer {
     border-radius: 8px;
     padding: 3px 8px;
     color: #7a1733
+}
+
+/* PDFに残るものの道具。指示の赤い破線の囲みとは、色と線で見分ける */
+.group.made {
+    border: 1px solid #1f5f99;
+    color: #17456e
+}
+
+#draw[aria-pressed=true] {
+    background: #a81c38;
+    border-color: #a81c38
+}
+
+#draw[aria-pressed=true]:hover {
+    background: #7a1733
 }
 
 .tools {

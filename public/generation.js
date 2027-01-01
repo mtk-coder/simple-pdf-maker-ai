@@ -2,7 +2,7 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
   // カードに載せた画像は、ツールで組み立てるページだけで渡す。ほかの生成では、カードと一緒に残す。
@@ -11,6 +11,7 @@
   const shown=(p,typed)=>typed?finished(p):P.visible(finished(p));
   const assets=(p,typed)=>shown(p,typed).filter(b=>['image','ink','part'].includes(b.type));
   const partLabel=P.labels;
+  const tidy=b=>b.type==='ink'&&Boolean(b.form)&&!b.asDrawn;
   // 種類を選んだページは、フォームの入力だけでも生成できる。目次は、ほかのページの見出しから作れる。
   const hasWork=p=>finished(p).length>0||pending(p).length>0||Boolean(T.ready(p.slideType)&&(T.hasInput(p)||T.find(p.slideType).fromOutline));
   // 利用枠を使う前に分かる不足。生成できるときは null。
@@ -19,9 +20,9 @@
     const type=T.ready(p.slideType);
     if(!type)return 'この版では使えない種類です。「種類を選ぶ」で選び直してください。';
     const ranked=type.tools?.put_frame?.form==='map'; // 順番が書いてあれば、数値がなくても位置が決まる
-    if(type.numbers==='required'&&!(ranked?/[0-9０-９〇一二三四五六七八九十百千順<>＜＞→]/:/[0-9０-９〇一二三四五六七八九十百千]/).test(JSON.stringify([T.current(p),pending(p).map(b=>b.text??''),finished(p).map(b=>b.text??b.data??'')])))
+    if(type.numbers==='required'&&!(ranked?/[0-9０-９〇一二三四五六七八九十百千順<>＜＞→]/:/[0-9０-９〇一二三四五六七八九十百千]/).test(JSON.stringify([T.current(p),pending(p).map(b=>b.text??b.description??''),finished(p).map(b=>b.text??b.data??'')])))
       return `「${type.label}」には数値${ranked?'か順番（「価格の安い順に…」など）':''}が必要です。「内容を入力」か、ページ上の指示に${ranked?'':'数値を'}書いてください。`;
-    if(type.assets==='required'&&!finished(p).some(b=>['image','ink'].includes(b.type)))return `「${type.label}」には画像が必要です。「＋ 画像」で追加してください。`;
+    if(type.assets==='required'&&!finished(p).some(b=>b.type==='image'||(b.type==='ink'&&!tidy(b))))return `「${type.label}」には画像が必要です。「＋ 画像」で追加してください。`;
     return null;
   }
   const box=b=>({x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w),h:Math.round(b.h)});
@@ -37,19 +38,25 @@
   }
   function describeNote(b){
     if(b.type==='text')return {kind:'text',...box(b),text:b.text};
-    if(b.type==='shape')return {kind:'shape',...box(b),shape:b.shape};
-    const step=Math.max(1,Math.ceil(b.points.length/40));
-    return {kind:'pen',...box(b),points:b.points.filter((_,i)=>i%step===0||i===b.points.length-1).map(([x,y])=>[Math.round(b.x+x*b.w),Math.round(b.y+y*b.h)])};
+    const said=b.description?{description:b.description}:{};
+    if(b.type==='shape')return {kind:'shape',...box(b),shape:b.shape,...said};
+    // 何本かの線でできた絵は、線の区切りも渡す。点の数は、絵全体で40くらいに減らす。
+    const step=Math.max(1,Math.ceil(b.points.length/40)),lines=M.strokesOf(b).map(s=>s.filter((_,i)=>i%step===0||i===s.length-1).map(p=>p.map(Math.round)));
+    return {kind:'pen',...box(b),...(lines.length>1?{strokes:lines}:{points:lines[0]}),...said};
   }
 
-  // 範囲指定。閉じたペンの線と図形の指示を、囲みとして扱う。
-  function outlineOf(b){
+  // 範囲指定。閉じたペンの線と図形の指示を、囲みとして扱う。何本かの線でできた絵は、1本ずつ見る。
+  function outlinesOf(b){
     const at=([x,y])=>[b.x+x*b.w,b.y+y*b.h];
-    if(b.type==='shape'&&b.shape==='ellipse')return Array.from({length:36},(_,i)=>at([.5+.5*Math.cos(i*Math.PI/18),.5+.5*Math.sin(i*Math.PI/18)]));
-    if(b.type==='shape')return [[0,0],[1,0],[1,1],[0,1]].map(at);
-    if(b.type!=='ink'||b.points.length<4)return null;
-    const line=b.points.map(at),[a,z]=[line[0],line.at(-1)];
-    return Math.hypot(a[0]-z[0],a[1]-z[1])<=Math.hypot(b.w,b.h)*.3?line:null;
+    if(b.type==='shape'&&b.shape==='ellipse')return [Array.from({length:36},(_,i)=>at([.5+.5*Math.cos(i*Math.PI/18),.5+.5*Math.sin(i*Math.PI/18)]))];
+    if(b.type==='shape')return [[[0,0],[1,0],[1,1],[0,1]].map(at)];
+    if(b.type!=='ink')return [];
+    const strokes=M.strokesOf(b);
+    return strokes.filter(line=>{
+      if(line.length<4)return false;
+      const [a,z]=[line[0],line.at(-1)],size=strokes.length>1?S.boundsOf(line):b;
+      return Math.hypot(a[0]-z[0],a[1]-z[1])<=Math.hypot(size.w,size.h)*.3;
+    });
   }
   function inside([x,y],poly){
     let hit=false;
@@ -67,7 +74,7 @@
       ||poly.some((q,i)=>corners.some((c,j)=>crosses(poly.at(i-1),q,corners.at(j-1),c)));
   }
   function range(doc,p){
-    const outlines=pending(p).map(outlineOf).filter(Boolean),all=P.visible(finished(p));
+    const outlines=pending(p).flatMap(outlinesOf),all=P.visible(finished(p));
     const targets=all.filter(b=>outlines.some(o=>touches(b,o)));
     if(!targets.length)return {outlines:outlines.length,targets};
     const boxes=targets.map(A.bounds),xs=boxes.flatMap(b=>[b.x,b.x+b.w]),ys=boxes.flatMap(b=>[b.y,b.y+b.h]);
@@ -154,7 +161,7 @@
         const style=typed||part?L.describe(b):null,mark=b=>({...marked(b),...(style?{style}:{})});
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(tidy(b)?{form:S.forms[b.form],...(b.form==='arrow'?{direction:S.facing(b)}:{})}:{}),...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
       })};
   }
 
@@ -171,7 +178,7 @@
   }
   // 利用者がブロックに選んだ色の引き継ぎ。中身が同じまま残ったブロックには、選んだ色を付け直す。
   // 中身が変わったもの、色についての指示があるときの文字と図形は、テーマの色のままにし、その名前を返す。部品の色はAIが変えられないので、指示があっても残す。
-  const asksColor=p=>pending(p).some(b=>b.type==='text'&&/色|カラー|colou?r|(赤|青|緑|黄|黒|白|紫|橙|灰|ピンク|オレンジ|グレー)(く|に|で|の)/i.test(b.text));
+  const asksColor=p=>pending(p).some(b=>/色|カラー|colou?r|(赤|青|緑|黄|黒|白|紫|橙|灰|ピンク|オレンジ|グレー)(く|に|で|の)/i.test(b.text??b.description??''));
   // 中身が同じまま残ったブロックか。
   const kin=(o,n)=>n.type===o.type&&(o.type==='text'?n.text===o.text.trim():o.type==='part'?n.part===o.part&&JSON.stringify(n.data)===JSON.stringify(o.data):n.shape===o.shape&&['x','y','w','h'].every(k=>Math.abs(o[k]-n[k])<=12));
   // ブロックごとの設定の引き継ぎ。AIが元のブロックを示したもの（sources）と、中身が同じまま残ったものに付け直し、そのうえで、AIの返した変更（styles）を当てる。
@@ -180,6 +187,7 @@
     const taken=new Set(sources.keys()),lost=[];
     for(const [n,o] of sources)L.inherit(n,o,D.fonts);
     for(const o of originals){
+      if(o.type==='ink')continue; // 描いた図形は、設定も含めて元のまま残る。消えるのは、指示で消したときだけ
       const names=L.names(o,k=>D.fonts[k].label);if(!names.length&&!o.group||used.has(o)||[...sources.values()].includes(o))continue;
       const n=blocks.find(n=>!taken.has(n)&&kin(o,n));if(n){taken.add(n);L.inherit(n,o,D.fonts)}
       else if(names.length)lost.push(`${o.type==='text'?`文字「${o.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:o.type==='part'?P.labels[o.part]:'図形'}の${names.join('、')}`);
@@ -190,7 +198,7 @@
   function carryColors(p,originals,blocks,used,slots){
     const asked=asksColor(p),taken=new Set(),lost=[],near=(a,b)=>['x','y','w','h'].every(k=>Math.abs(a[k]-b[k])<=12);
     for(const o of originals.filter(D.hasOwnColors)){
-      if(used.has(o))continue;
+      if(used.has(o)||o.type==='ink')continue; // 図形ペンの図形は、色も含めて元のまま残る
       const same=n=>!taken.has(n)&&n.type===o.type&&!D.hasOwnColors(n)&&(o.type==='text'?n.text===o.text.trim():o.type==='part'?n.part===o.part&&JSON.stringify(n.data)===JSON.stringify(o.data):n.shape===o.shape&&(slots.get(n.id)===o||near(n,o)));
       const next=asked&&o.type!=='part'?null:blocks.find(same);
       if(!next){lost.push(o.type==='text'?`文字「${o.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:o.type==='part'?P.labels[o.part]:'図形');continue}
@@ -239,6 +247,8 @@
         add(b,s);
       }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
         add({id:M.id(),type:'part',...at,...P.normalize(['cards','relation'].includes(s.part)?withImages(s,at):s,'AIの返答の')},s);
+      }else if(s.type==='shape'&&Object.hasOwn(S.arrows,s.shape)){ // 説明付きの絵の指示から作る矢印。図形ペンの矢印と同じものにする
+        const ends=M.copy(S.arrows[s.shape]);add({id:M.id(),type:'ink',...at,points:ends,corners:M.copy(ends),form:'arrow',color:'#17456e',colorTone:fillTone==='highlight'?'highlight':'accent',stroke:L.fields.stroke.default},s);
       }else if(s.type==='shape'&&fillTone){
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
@@ -248,10 +258,14 @@
         add(b,s);
       }
     }
+    const answered=blocks.some(b=>!['shape','ink'].includes(b.type));
     for(const [original,data] of edited)if(!used.has(original)){used.add(original);const b={...M.copy(original),id:M.id(),data};blocks.push(b);slots.set(b.id,original)}
+    // 図形ペンの図形と手描きの線は完成物。指示で消すと返答に書かれたもののほかは、返答から漏れても元の場所に残す。
+    const gone=pending(p).length&&Array.isArray(result?.removed)?result.removed:[];
+    kept.forEach((b,i)=>{if(b.type!=='ink'||used.has(b)||gone.includes(i+1)||(part&&!part.targets.includes(b)))return;used.add(b);const same={...M.copy(b),id:M.id()};blocks.push(same);slots.set(same.id,b)});
     // 今のカードを残したときは、載せてある画像も一緒に残す。
     if(!part){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]),more=finished(p).filter(b=>inside(b)&&!used.has(b));more.forEach(b=>used.add(b));blocks.push(...more.map(b=>({...M.copy(b),id:M.id()})))}
-    if(!part&&!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
+    if(!part&&!answered)throw new Error('AIの返答に紙面の内容がありませんでした。');
     report.restyled=carryLooks(doc,before,blocks,used,sources,styles);
     report.recolored=carryColors(p,part?part.targets:finished(p),blocks,used,slots);
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);

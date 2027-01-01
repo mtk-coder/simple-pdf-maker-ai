@@ -3,6 +3,8 @@
   const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign;
   const P=typeof module!=="undefined"?require('./parts.js'):root.PdfParts;
   const T=typeof module!=="undefined"?require('./types.js'):root.PdfTypes;
+  const S=typeof module!=="undefined"?require('./shapes.js'):root.PdfShapes;
+  const L=typeof module!=="undefined"?require('./look.js'):root.PdfLook;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const num=(x,d)=>Number.isFinite(Number(x))?Number(x):d;
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
@@ -12,7 +14,7 @@
   const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',tone:'bg',method:'tools',blocks:[]});
   const fresh=()=>({version:1,title:'無題の資料',width:794,height:1123,design:D.fresh(),pages:[freshPage(1)]});
   const copy=v=>JSON.parse(JSON.stringify(v));
-  const limits=Object.freeze({pages:100,blocks:400,text:16000,points:2500,title:140});
+  const limits=Object.freeze({pages:100,blocks:400,text:16000,points:2500,title:140,description:1000});
   function checkedString(value,fallback,max,label){
     if(value===undefined)return fallback;
     if(typeof value!=='string')throw new Error(label+'は文字列で指定してください。');
@@ -45,10 +47,23 @@
             throw new Error(where+(k+1)+'点目の座標が不正です。');
           return point.map(v=>clamp(v,0,1));
         });
-        b.color=hex(s.color,'#ce2545'); b.stroke=clamp(num(s.stroke,4),1,22);
+        b.color=hex(s.color,'#ce2545'); b.stroke=L.value('stroke',num(s.stroke,L.fields.stroke.default));
+        // starts は、何本かの線でできた絵の、2本目からの書き始めの番号。
+        if(s.starts!==undefined){
+          if(!Array.isArray(s.starts)||!s.starts.every((n,k)=>Number.isInteger(n)&&n>(k?s.starts[k-1]:0)&&n<s.points.length))throw new Error(where+'手描きの線の区切りが不正です。');
+          if(s.starts.length)b.starts=[...s.starts];
+        }
+        // 図形ペンの図形。form は整えた形、corners は線の両端か三角の角、asDrawn は描いた線のまま見せる印。
+        if(s.note!==true&&S.has(s.form)){
+          b.form=s.form;if(s.asDrawn===true)b.asDrawn=true;
+          const count={line:2,arrow:2,triangle:3}[s.form];
+          if(Array.isArray(s.corners)&&s.corners.length===count&&s.corners.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)))b.corners=s.corners.map(p=>p.map(v=>clamp(v,0,1)));
+        }
       }
       if(s.type==='part')Object.assign(b,P.normalize(s,where));
       D.extras(s,b,design);
+      // ペンの絵と図形の指示に付けた説明。
+      if(b.note&&['ink','shape'].includes(b.type)){const text=checkedString(s.description,'',limits.description,where+'説明');if(text.trim())b.description=text}
       return b;
     })};
   }
@@ -96,10 +111,28 @@
     })};
     return withAssets(doc,m.assets);
   }
-  function fromStroke(points,color){
-    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);const x=Math.min(...xs)-4,y=Math.min(...ys)-4,w=Math.max(8,Math.max(...xs)-x+4),h=Math.max(8,Math.max(...ys)-y+4);
-    return {id:id(),type:'ink',x,y,w,h,color,stroke:4,points:points.map(p=>[(p[0]-x)/w,(p[1]-y)/h])};
+  // 何本かの線（ページの座標）を、1つの絵にする。
+  function fromStrokes(strokes,color,stroke=L.fields.stroke.default,square=false){
+    const box=S.boundsOf(strokes.flat());let x=box.x-4,y=box.y-4,w=Math.max(8,box.w+8),h=Math.max(8,box.h+8);
+    if(square){const side=Math.max(w,h);x-=(side-w)/2;y-=(side-h)/2;w=h=side}
+    let n=0;const starts=strokes.slice(0,-1).map(s=>n+=s.length);
+    return {id:id(),type:'ink',x,y,w,h,color,stroke,points:strokes.flat().map(p=>[(p[0]-x)/w,(p[1]-y)/h]),...(starts.length?{starts}:{})};
   }
-  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,withAssets,findings,fromStroke,hex};
+  const fromStroke=(points,color)=>fromStrokes([points],color);
+  // 絵を、線ごとの点の並びに分ける。反転と角度も当てた、見えている位置にする。place が false なら、枠の中の0〜1の位置のまま返す。
+  function strokesOf(b,place=true){
+    const t=(b.angle??0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t),side=(v,axis,size)=>(v-.5)*size*(b.flip?.includes(axis)?-1:1);
+    const at=!place?p=>p:b.angle||b.flip?([x,y])=>{const dx=side(x,'x',b.w),dy=side(y,'y',b.h);return [b.x+b.w/2+dx*c-dy*s,b.y+b.h/2+dx*s+dy*c]}:([x,y])=>[b.x+x*b.w,b.y+y*b.h],cuts=[0,...(b.starts??[]),b.points.length];
+    return cuts.slice(1).map((end,i)=>b.points.slice(cuts[i],end).map(at));
+  }
+  // 図形ペンの線。見分けられれば整えた形にし、見分けられなければ描いた線のまま置く。描いた線は、どちらでも残す。
+  function fromDrawing(strokes,color,stroke=L.fields.stroke.default){
+    const found=S.recognize(strokes),box=S.boundsOf(strokes.flat()),[a,z]=[box.w,box.h].sort((p,q)=>p-q);
+    // 縦横がほぼ同じなら、正方形や円にそろえる。
+    const b=fromStrokes(strokes,color,stroke,Boolean(found)&&!found.corners&&a>=z*.9);
+    if(found){b.form=found.form;if(found.corners)b.corners=found.corners.map(([x,y])=>[clamp((x-b.x)/b.w,0,1),clamp((y-b.y)/b.h,0,1)])}
+    return b;
+  }
+  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,withAssets,findings,fromStroke,fromStrokes,fromDrawing,strokesOf,hex};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfModel=exports;
 })(globalThis);

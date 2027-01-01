@@ -55,6 +55,16 @@ PLACES = """- **text は、置いた場所も指示の一部です。** 何へ�
   4. 空いた場所にあれば、そこに置いてほしい内容です。作った内容を、その場所に置きます。左右の端にそろえる決まりより、この場所を優先します。
 - 2と3の指示は、その部分だけに当てます。ほかのブロックを同じように直しません（文ごとの改行を足すのも同じです）。
 """
+# ペンの絵と図形の指示に説明があるか、何本かの線でできた絵があるときだけ、場所の読み方に足す。
+DRAWINGS = """- pen の strokes は線の並びで、全部で1つの絵です。**shape と pen の description は、利用者がその絵に付けた説明です。** 絵が何を表し、そこをどうしてほしいかの指示として、絵の位置と形と合わせて読みます。
+  - 「ここに右向きの矢印」「ロゴを置く場所」のように物を示す説明なら、その物を、絵の場所に、絵と同じくらいの大きさで作ります。矢印は shape の arrow-right や arrow-down などで作り、枠を絵と同じ大きさ、fill を accent にします。ロゴや写真のように入力にない物は作らず、その場所を空けておきます。
+  - 「ここを短く」のように直し方を示す説明なら、絵が囲むか指す部分だけに当てます。
+  - **説明の文言は紙面に載せません。** 載せる言葉が「」で示されていれば、その言葉だけを載せます。
+"""
+DRAWN_LOOK = "線の太さ（stroke）、線の種類、影などの見た目は、notes に指示があるときだけ style で変えます。"  # style を使える方法だけに足す
+# 図形ペンの図形か手描きの線があるページだけに足す。消すときの知らせ方は、生成の方法で違う。
+DRAWN = """- kind が「手描き」の asset は、利用者が完成物として描いた図形や線です。form は形、direction は矢印の見えている向きです。形と色は変えられません。{look}指しているもの、囲んでいるもの、つないでいるものとの位置の関係を保ち、ほかの部品の場所が大きく変わらないかぎり、同じ場所と大きさで置きます。**消すのは、notes でそう指示されたときだけです。** 消すときは、{how}
+"""
 PROMPT = """あなたは日本語資料の編集デザイナーです。利用者は指示役で、紙面を完成させるのはあなたです。
 次のデータにある1ページだけを作り、JSONで返してください。コマンドやファイルは使わず、返答だけを作ります。
 
@@ -202,7 +212,7 @@ TOOL_PROMPT = """あなたは日本語資料の編集デザイナーです。利
 - 表とグラフの中身を、文章でもう一度並べません。
 - 置いた表とグラフは、あとからアプリが計算して描きます。blocks にある表やグラフを、新しい表やグラフに替えるときは、古いほうを put_asset で置きません。
 - {kept}は、指示がない限り残します。
-{digits}
+{drawn}{digits}
 ## ブロックごとの見た目
 {styles}
 {layout}## 今回の作業
@@ -250,12 +260,27 @@ def build_prompt(request):
         drawn = "".join("、" + k for k in SCENES if any(b.get("kind") == k for b in parts))
         prompt, task = prompt.replace("表とグラフは位置", "fields のない表とグラフは位置"), task + PART_EDITS.replace("流れ図、時間軸は、中身も", f"流れ図、時間軸{drawn}は、中身も")
     figures = "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸")), *((FIGURES.replace("流れ図と時間軸", k), (k,)) for k in SCENES)) if any(isinstance(b, dict) and b.get("kind") in kinds and b not in parts for b in request["blocks"]))
-    return prompt.replace("{places}", PLACES).replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", figures).replace("{task}", task).replace("{data}", page_data(data))
+    figures += DRAWN.replace("{look}", DRAWN_LOOK * (request["mode"] == "range")).replace("{how}", "blocks に入れず、removed にその asset の番号を書きます。なければ [] にします。") * bool(drawn_assets(request))
+    return prompt.replace("{places}", PLACES + drawing_rules(request)).replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", figures).replace("{task}", task).replace("{data}", page_data(data))
 
 
 def editable_parts(request):
     """範囲の中にある、中身を直せる部品。"""
     return [b for b in request["blocks"] if request["mode"] == "range" and isinstance(b, dict) and b.get("target") and isinstance(b.get("fields"), list)]
+
+
+def drawn_assets(request):
+    """利用者が図形ペンなどで描いた完成物。"""
+    return [b for b in request["blocks"] if isinstance(b, dict) and b.get("type") == "asset" and b.get("kind") == "手描き"]
+
+
+def drawing_rules(request):
+    return DRAWINGS * any(isinstance(n, dict) and (n.get("description") or n.get("strokes")) for n in request["notes"])
+
+
+def described(request):
+    """説明の付いた絵があるか。あるときだけ、矢印の図形を使えるようにする。"""
+    return any(isinstance(n, dict) and n.get("description") for n in request["notes"])
 
 
 def theme_rules(design, where):
@@ -293,7 +318,7 @@ def build_tool_prompt(request, context):
     names = [name for name, _, _ in slide_tools.Page(context).definitions()]
     given = f"利用者がフォームに入れた内容{'とテーマ' if context['theme'] else ''}を読みます。値には番号が付きます。empty は、あなたに任された項目です。" if typed else "利用者が資料全体に決めたテーマを読みます。"
     parts = {
-        "{places}": PLACES, "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
+        "{places}": PLACES + drawing_rules(request), "{drawn}": DRAWN.replace("{look}", DRAWN_LOOK).replace("{how}", "put_asset の代わりに remove_asset を呼びます。") * bool(drawn_assets(request)), "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
         "{first}": f"- 最初に {slide_tools.READ} を呼び、{given}\n" if slide_tools.READ in names else "",
         "{kind}": f"{title}\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}{FLOW_RULES * bool({'put_flow', 'put_timeline'} & set(names))}{FRAME_RULES * ('put_frame' in names)}{RELATION_RULES * ('put_relation' in names)}{KIND_RULE * typed}".rstrip("\n"),
         "{data_names}": "フォームの入力、" * typed + "blocks、題名、画像", "{basis}": "種類" if typed else "notes ", "{form}": FORM_RULES * typed,
@@ -382,7 +407,7 @@ def explain(output):
     return AIError("failed", "AIの処理に失敗しました。通信状態を確認して、もう一度試してください。")
 
 
-def parse_result(text, allow_empty=False, request=None):
+def parse_result(text, allow_empty=False, request=None, drawn=False):
     try:
         result = json.loads(text)
     except ValueError:
@@ -391,6 +416,9 @@ def parse_result(text, allow_empty=False, request=None):
     if not isinstance(blocks, list) or not (blocks or allow_empty) or len(blocks) > 300 or not all(isinstance(b, dict) for b in blocks):
         raise AIError("invalid", "AIの返答を読み取れませんでした。もう一度試してください。")
     out = {"blocks": [{**{k: b.get(k) for k in _FIELDS}, **({"style": style} if (style := slide_tools.style_of(b.get("style"))) else {})} for b in blocks]}
+    if drawn:
+        removed = result.get("removed")
+        out["removed"] = [n for n in removed if isinstance(n, int)][:400] if isinstance(removed, list) else []
     if request is None:
         return out
     edits, unable = result.get("edits"), result.get("unable")
@@ -409,7 +437,7 @@ def parse_parts(folder):
         result = {}
     if not result.get("finished"):
         raise AIError("invalid", "AIが紙面を完成できませんでした。指示や入力を見直して、もう一度試してください。")
-    return {k: result[k] for k in ("blocks", "missing", "conflicts", "unverified", "unused")}
+    return {k: result[k] for k in ("blocks", "missing", "conflicts", "unverified", "unused", "removed")}
 
 
 class CodexRun:
@@ -458,6 +486,13 @@ def generate(request, cancelled=lambda: False, timeout=None, engine=None):
     parts = [] if context else editable_parts(request)
     base = RANGE_SCHEMA if request["mode"] == "range" else SCHEMA
     schema = {**base, "required": ["blocks", "edits", "unable"], "properties": {**base["properties"], "edits": EDITS, "unable": {"type": "array", "items": {"type": "string"}}}} if parts else base
+    if not context and described(request):
+        blocks = schema["properties"]["blocks"]
+        fields = {**blocks["items"]["properties"], "shape": {"type": "string", "enum": [*_FIELDS["shape"]["enum"], *slide_tools.ARROWS]}}
+        schema = {**schema, "properties": {**schema["properties"], "blocks": {**blocks, "items": {**blocks["items"], "properties": fields}}}}
+    drawn = not context and bool(drawn_assets(request))
+    if drawn:
+        schema = {**schema, "required": [*schema["required"], "removed"], "properties": {**schema["properties"], "removed": {"type": "array", "items": {"type": "integer"}}}}
     image = decode_snapshot(request.get("snapshot"))
     limit = TIMEOUT if timeout is None else timeout
     with tempfile.TemporaryDirectory(prefix="pdf-maker-", ignore_cleanup_errors=True) as name:
@@ -469,7 +504,7 @@ def generate(request, cancelled=lambda: False, timeout=None, engine=None):
             returncode, done = execute(engine, command, entry, env, folder, cancelled, limit, bool(context))
             if not done:
                 engine.check(folder, returncode)
-            result = parse_parts(folder) if context else parse_result(engine.answer(folder), allow_empty=request["mode"] == "range", request=request if parts else None)
+            result = parse_parts(folder) if context else parse_result(engine.answer(folder), allow_empty=request["mode"] == "range", request=request if parts else None, drawn=drawn)
         except AIError as error:
             error.cost = engine.cost(folder)
             raise

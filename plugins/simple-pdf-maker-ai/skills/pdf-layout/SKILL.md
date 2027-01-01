@@ -12,7 +12,7 @@ description: PDF構成、編集可能なプレビュー、画像・文字ブロ�
 - テキストは `{"type":"text","x":48,"y":80,"w":690,"h":80,"text":"概要","font":30,"bold":true,"color":"#12324f","fill":"transparent"}`。フォントサイズはCSSピクセル、文字装飾はブロック単位。
 - 図形は `{"type":"shape","shape":"round","x":40,"y":60,"w":700,"h":110,"fill":"#dcecfb"}`。形は `rect`、`round`、`ellipse`。
 - 画像は `type:"image"` と `src:"data:image/png;base64,..."`。PNG、JPEG、GIF、WebPのみ。URLやパスではなくdata URL。1画像4 MiB以下。外部画像を無断取得しない。
-- 手描きは `type:"ink"` と、ブロック内の0〜1に正規化した `points:[[x,y],...]`、`color`、`stroke`（px）。既存ページを修正するときは手描きを保持する。
+- 手描きは `type:"ink"` と、ブロック内の0〜1に正規化した `points:[[x,y],...]`、`color`、`stroke`（px）。既存ページを修正するときは手描きを保持する。矢印や図形を足すときは `form`（`line`、`arrow`、`rect`、`round`、`ellipse`、`triangle`、`diamond`）を付ける。`line` と `arrow` は `points` を元と先の2点にする。`starts`、`corners`、`asDrawn`、`description` が付いていれば、そのまま残す。
 - 表は `{"type":"part","part":"table","x":64,"y":200,"w":666,"h":260,"data":{"columns":[{"label":"項目"},{"label":"費用","total":true}],"rows":[["内装","1,200"],["照明","85.5"]]}}`。セルは文字列で、各行の数を列と同じにする。`total` の列は数値だけにし、合計はアプリが足すので書かない。最大12列60行。
 - 棒グラフは `"part":"chart"` と `"data":{"kind":"bar","direction":"vertical","title":"月別の売上","unit":"万円","categories":["4月","5月"],"series":[{"name":"売上","values":[1200,1500]}]}`。`direction` は vertical / horizontal。値がない箇所は `null`。最大24項目6系列。棒の長さはアプリが計算する。数値は資料にあるものだけを使い、作らない。
 - 表とグラフには、任意で `title`、`source`（出典）、`emphasis`（強調する列か項目の番号。0から数える）を付けられる。グラフは `"showValues":false` で数値を隠せる。1ページに合わせて12個まで。例は `examples/parts.json`。

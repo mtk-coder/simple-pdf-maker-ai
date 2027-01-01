@@ -15,6 +15,7 @@
   "shadowY": [],
   "shadowBlur": [],
   "border": [],
+  "stroke": [],
   "borderStyle": ["solid","dashed","dotted"],
   "borderColor": [],
   "clear": [],

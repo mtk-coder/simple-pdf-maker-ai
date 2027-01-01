@@ -73,5 +73,5 @@ test('範囲指定では、範囲外の色は同じで、対象は中身が同�
   const locked=open([text()]);D.setColor(locked.pages[0].blocks[0],'color','#aa0000');D.lock(locked,locked.pages[0]);const held=JSON.stringify(locked.pages[0].blocks);locked.design.template='pop';D.apply(locked);assert.equal(JSON.stringify(locked.pages[0].blocks),held);
 });
 test('色の項目のキーは、公開後に変えない',()=>{
-  assert.deepEqual(Object.fromEntries(Object.entries(D.blockColors).map(([k,v])=>[k,v.map(f=>f.key)])),{text:['color','fill'],shape:['fill']});assert.deepEqual(D.partColors.map(f=>f.key),['text','fill','surface','accent']);
+  assert.deepEqual(Object.fromEntries(Object.entries(D.blockColors).map(([k,v])=>[k,v.map(f=>f.key)])),{text:['color','fill'],shape:['fill'],ink:['color']});assert.deepEqual(D.partColors.map(f=>f.key),['text','fill','surface','accent']);
 });

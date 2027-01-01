@@ -1,11 +1,16 @@
 (() => {
  "use strict";
- const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,T=PdfTypes,H=PdfTheme,L=PdfLook,A=PdfArrange,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+ const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,T=PdfTypes,H=PdfTheme,S=PdfShapes,L=PdfLook,A=PdfArrange,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
  const SVG="http://www.w3.org/2000/svg",stage=$('stage');let doc=M.fresh(),pi=0,sel=null,more={of:null,ids:[]},tool='move',scale=1,drag=null,undo=[],redo=[];
  let restoreFailed=false;
- // 編集の道具。カーソル、ドラッグの動き、ボタンの表示は、すべて tool から決める。'move' は選ぶ・動かす・大きさを変える、'pen' は線を書くだけ。
- const tools={move:'move',pen:'draw'};
- function setTool(next){tool=next;render()}
+ // 編集の道具。カーソル、ドラッグの動き、ボタンの表示は、すべて tool から決める。'move' は選ぶ・動かす・大きさを変える、'pen' はAIへの指示を書く、'shape' はPDFに残る図形を描く。
+ const tools={move:'move',pen:'draw',shape:'drawShape'};
+ function setTool(next){if(next!==tool)recent=[];tool=next;render()}
+ // 図形ペンで続けて描いた線。矢印の軸と矢じりのように、分けて描いた線を1つの図形にまとめるために使う。
+ let recent=[];
+ // 図形ペンの色。選ぶまでは、テーマの主な色に従う。
+ let penColor=null;
+ const themeInk=()=>{const c=D.colorsOf(D.of(doc,page()));return c.accentText??c.accent},shapeColor=()=>penColor??themeInk(),paint=b=>penColor?{...b,own:{color:'accent'}}:{...b,colorTone:'accent'};
  const notify=(text='',error=false)=>{$('notice').textContent=text;$('notice').dataset.error=String(error)};
  // 保存するJSONには、生成前の内容と採用前の修正案を含めない。
  const without=(...keys)=>(k,v)=>keys.includes(k)?undefined:v;
@@ -120,14 +125,18 @@
  function change(f){remember();f();D.apply(doc);autosave();render()}
  const px=n=>n+'px';
  function geom(el,b){Object.assign(el.style,{left:px(b.x),top:px(b.y),width:px(b.w),height:px(b.h)})}
- function svgLine(b){
+ // ペンの線と、図形ペンの図形。touch のときは、線の上だけを選べるように、見えない太い線を重ねる。
+ const tidy=b=>b.type==='ink'&&Boolean(b.form)&&!b.asDrawn;
+ function svgLine(b,touch=false){
   const svg=document.createElementNS(SVG,'svg');
   svg.setAttribute('viewBox',`0 0 ${b.w} ${b.h}`);svg.setAttribute('preserveAspectRatio','none');
-  const svgpath=document.createElementNS(SVG,'polyline');
-  const points=b.points.map(([x,y])=>`${x*b.w},${y*b.h}`);
-  if(points.length===1)points.push(points[0]);
-  for(const [k,v] of Object.entries({points:points.join(' '),stroke:b.color,'stroke-width':b.stroke,...(L.dash(b)?{'stroke-dasharray':L.dash(b)}:{}),'stroke-linecap':'round','stroke-linejoin':'round',fill:'none'}))svgpath.setAttribute(k,v);
-  svg.append(svgpath);return svg;
+  const add=(tag,attrs)=>{const el=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries({...attrs,'stroke-linecap':'round','stroke-linejoin':'round',fill:'none'}))el.setAttribute(k,v);svg.append(el)};
+  // 破線と点線の矢印も、矢じりは切れ目なく描く。選ぶための線（touch）にも、切れ目を作らない。
+  const dash=L.dash(b)?{'stroke-dasharray':L.dash(b)}:{},parts=b.form==='arrow'&&L.dash(b)?S.path(b).split(/(?=M)/):null;
+  const lines=tidy(b)?(parts??[S.path(b)]).map((d,i)=>['path',{d},i?{}:dash]):M.strokesOf(b,false).map(s=>{const points=s.map(([x,y])=>`${x*b.w},${y*b.h}`);if(points.length===1)points.push(points[0]);return ['polyline',{points:points.join(' ')},dash]});
+  for(const s of L.lineShadow(b))for(const [tag,attrs,dash] of lines)add(tag,{...attrs,...dash,stroke:'#000000','stroke-opacity':s.alpha,'stroke-width':s.width,transform:`translate(${s.x} ${s.y})`});
+  for(const [tag,attrs,dash] of lines){add(tag,{...attrs,...dash,stroke:b.color,'stroke-width':b.stroke});if(touch)add(tag,{...attrs,class:'touch',stroke:'transparent','stroke-width':Math.max(16,b.stroke+6)})}
+  return svg;
  }
  // p は要素のあるページ。表とグラフ、見出しの飾りは、元データと共通デザインからここで描く。
  function blockEl(b,interactive,p,images){
@@ -150,7 +159,7 @@
    el.style.background=b.fill;el.classList.add(b.shape)
   }else if(b.type==='image'){
    const img=make('img');img.src=b.src;img.alt='';img.draggable=false;Object.assign(img.style,look.inner);el.append(img)
-  }else if(b.type==='ink'){const line=svgLine(b);Object.assign(line.style,look.inner);el.append(line)}
+  }else if(b.type==='ink'){if(!b.note)el.classList.add('drawn');if(tidy(b))el.classList.add('tidy');if(b.look?.shadow)el.classList.add('shaded');const line=svgLine(b,interactive&&!b.note);Object.assign(line.style,look.inner);el.append(line)}
   else if(b.type==='part'){if(b.colors?.fill)el.style.background=b.colors.fill;const room=2*L.inset(b);el.append(P.element(room?{...b,w:Math.max(8,b.w-room),h:Math.max(8,b.h-room)}:b,design,images))}
   Object.assign(el.style,look.box);return el;
  }
@@ -233,9 +242,9 @@
  // 指示の箱に見出しを付ける。編集画面だけに出し、AIへ渡す画像とPDFには入れない。続けて書いたペンの線は、最初の線にだけ付ける。
  function tagNotes(notes){
   stage.style.setProperty('--tag',px(11/scale));
-  const near=(a,b)=>a.x<b.x+b.w+24&&b.x<a.x+a.w+24&&a.y<b.y+b.h+24&&b.y<a.y+a.h+24,lines=[];
+  const lines=[];
   for(const b of notes){
-   const follows=b.type==='ink'&&lines.some(q=>near(q,b));if(b.type==='ink')lines.push(b);
+   const follows=b.type==='ink'&&!b.description&&lines.some(q=>nearBox(q,b));if(b.type==='ink')lines.push(b);
    if(follows&&b.id!==sel)continue;
    const tag=make('span','note-tag');tag.textContent=b.done?'反映済みの指示':'AIへの指示';tag.classList.toggle('inside',b.y*scale<20);
    [...stage.children].find(el=>el.dataset.id===b.id).append(tag);
@@ -254,7 +263,7 @@
   const b=selected(),box=$('inspector');box.replaceChildren();
   const rows={layers:[],noteLayers:[]},all=picked(),ids=all.map(b=>b.id);
   for(const q of [...page().blocks].reverse()){
-   const o=make('option');o.value=q.id;o.textContent=(q.done?'［反映済み］':'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);rows[q.note?'noteLayers':'layers'].push(o);
+   const o=make('option');o.value=q.id;o.textContent=(q.done?'［反映済み］':'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):q.note&&q.description?q.description.trim().split('\n')[0].slice(0,24):q.type==='ink'&&!q.note?(tidy(q)?`図形（${S.forms[q.form]}）`:'描いた線'):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);rows[q.note?'noteLayers':'layers'].push(o);
   }
   // 並びが同じなら作り直さない。Shiftキーや矢印キーで続けて選べるようにするため。
   for(const k of Object.keys(rows)){
@@ -266,9 +275,11 @@
   if(!b){const hint=make('p');hint.textContent='ページ上か一覧で選ぶと、編集と削除ができます。削除はDeleteキーでもできます。';box.append(hint);return}
   const head=make('strong');head.textContent=all.length>1?`${all.length}個を選択中`:b.note?'選んだ指示':'選んだブロック';box.append(head);
   if(all.length>1){
-   if(all.some(q=>q.note)){const hint=make('p');hint.textContent='まとめて動かすか、削除できます。';box.append(hint)}else lookPanel(box,all);
+   if(all.some(q=>q.note)){const hint=make('p');hint.textContent='まとめて動かすか、削除できます。';box.append(hint);if(all.every(q=>q.type==='ink'&&q.note&&!q.done)){const line=make('div','line');press('1つの絵にまとめる',()=>joinNotes(b,all.filter(q=>q!==b)),line);box.append(line)}}else lookPanel(box,all);
    return;
   }
+  if(b.note&&['ink','shape'].includes(b.type))describer(b,box);
+  if(b.type==='ink'&&!b.note)shaper(b,box);
   if(!b.note)colorEditor(b,box);
   const set=(k,v)=>change(()=>{b[k]=v;if(k==='font')delete b.level}),g=make('div','geom');box.append(g);
   for(const [title,k,min,max] of [['横位置','x',-4800,4800],['縦位置','y',-4800,4800],['幅','w',8,4800],['高さ','h',8,4800]]){
@@ -296,8 +307,73 @@
   }
   if(b.note)input('反映済み（次の生成に使わない）',b.done===true,'checkbox',v=>change(()=>{if(v)b.done=true;else delete b.done}),box);
   if(b.type==='ink'){
-   input('ペンの色',b.color,'color',v=>set('color',v),box);input('線の太さ',b.stroke,'number',v=>set('stroke',M.clamp(M.num(v,b.stroke),1,22)),box,{min:1,max:22});
+   // 完成物の線の色は「色」の欄、太さは線の種類と並べて出す。
+   const f=L.fields.stroke;if(b.note){input('ペンの色',b.color,'color',v=>set('color',v),box);input(f.label,b.stroke,'number',v=>set('stroke',L.value('stroke',M.num(v,b.stroke))),box,{min:f.min,max:f.max})}
   }
+ }
+ const say=(text,box)=>{const p=make('p','hint');p.textContent=text;box.append(p)};
+ const press=(text,f,box,on)=>{const el=make('button');el.type='button';el.textContent=text;el.onclick=f;if(on!==undefined)el.setAttribute('aria-pressed',String(on));box.append(el);return el};
+ // ペンの絵と図形の指示に付ける説明。線のまとまりも、ここで分けたり、まとめたりする。
+ function describer(b,box){
+  input('説明',b.description??'','textarea',v=>change(()=>{if(v.trim())b.description=v;else delete b.description}),box,{maxLength:M.limits.description});
+  const area=box.querySelector('textarea');area.rows=3;area.placeholder='例: ここに右向きの矢印 / ロゴを置く場所';
+  say('絵の場所と形と一緒に、AIに送ります。紙面には載りません。',box);
+  if(b.type!=='ink')return;
+  const line=make('div','line'),others=nearNotes(b);
+  if(tool==='pen'&&!b.done&&!b.description){say('続けて近くに書いた線は、この絵に加わります。説明を書くと、次の線からは新しい絵になります。',box);press('次の線から新しい絵',()=>{sel=null;render()},line)}
+  if(b.starts)press('線ごとに分ける',()=>splitInk(b),line);
+  if(others.length)press('近くの絵とまとめる',()=>joinNotes(b,others),line);
+  if(line.children.length)box.append(line);
+ }
+ // 図形ペンの図形の見せ方。見分けた形が違うときも、ここで直せる。
+ function shaper(b,box){
+  const line=make('div','line');line.setAttribute('role','group');line.setAttribute('aria-label','見せ方');
+  const show=f=>{recent=[];change(f)};
+  press('描いたまま',()=>show(()=>{b.asDrawn=true}),line,!tidy(b)).disabled=!b.form;
+  press('整えた形',()=>show(()=>{delete b.asDrawn}),line,tidy(b)).disabled=!b.form;box.append(line);
+  if(!b.form)say('図形として見分けられなかったので、描いた線のまま置きました。下の「形」で選ぶと整えます。',box);
+  input('形',b.form??'','select',v=>{if(v)show(()=>{const pair=f=>['line','arrow'].includes(f);if(v!==b.form&&!(pair(v)&&pair(b.form)))delete b.corners;b.form=v;delete b.asDrawn;fitLook(b)})},box,{options:[...(b.form?[]:[['','選んでください']]),...Object.entries(S.forms)]});
+  if(b.starts){const more=make('div','line');press('線ごとに分ける',()=>splitInk(b),more);box.append(more)}
+ }
+ // 説明のない、まだ送っていない絵のうち、離れていても NEAR まで近いもの。
+ const NEAR=24,nearBox=(a,b)=>a.x<b.x+b.w+NEAR&&b.x<a.x+a.w+NEAR&&a.y<b.y+b.h+NEAR&&b.y<a.y+a.h+NEAR;
+ const nearNotes=b=>b.done?[]:page().blocks.filter(q=>q!==b&&q.type==='ink'&&q.note&&!q.done&&nearBox(q,b));
+ // 絵の線を入れ替える。番号、説明、重なり順は変えない。
+ function redraw(b,strokes){const {id,...rest}=M.fromStrokes(strokes,b.color,b.stroke);delete b.starts;Object.assign(b,rest)}
+ function splitInk(b){
+  const [first,...more]=M.strokesOf(b);if(page().blocks.length+more.length>M.limits.blocks){notify('1ページにつき'+M.limits.blocks+'ブロックまでなので、分けられません。',true);return}
+  recent=[];change(()=>{
+   const made=more.map(s=>b.note?note(M.fromStrokes([s],b.color,b.stroke)):{...M.fromDrawing([s],b.color,b.stroke),...(b.colorTone?{colorTone:b.colorTone}:{}),...(b.own?{own:{...b.own}}:{}),...Object.fromEntries(['look','group','pin','ratio'].filter(k=>b[k]!==undefined).map(k=>[k,M.copy(b[k])]))});
+   if(b.note)redraw(b,[first]);else{const {id,...rest}=M.fromDrawing([first],b.color,b.stroke);for(const k of ['starts','form','corners','asDrawn','angle','flip'])delete b[k];Object.assign(b,rest);for(const q of [b,...made])fitLook(q)}
+   page().blocks.splice(page().blocks.indexOf(b)+1,0,...made);
+  });
+ }
+ // 形が変わって効かなくなった設定を外す。
+ const fitLook=b=>{if(b.look?.corner!==undefined&&!L.supports(b,'corner')){delete b.look.corner;if(!Object.keys(b.look).length)delete b.look}};
+ function joinNotes(b,others){
+  const all=page().blocks.filter(q=>q===b||others.includes(q)),text=all.map(q=>q.description?.trim()).filter(Boolean).join('\n');
+  if(all.reduce((n,q)=>n+q.points.length,0)>M.limits.points||text.length>M.limits.description){notify('線か説明が長すぎるため、1つにまとめられません。元のままです。',true);return}
+  change(()=>{redraw(b,all.flatMap(q=>M.strokesOf(q)));if(text)b.description=text;page().blocks=page().blocks.filter(q=>!others.includes(q));pick([b.id])});
+ }
+ // 指示ペンの線。選んでいる絵のそばに、同じ色で続けて書けば、その絵に加える。説明を書いた絵には加えない。
+ function addNote(points){
+  const b=picked().length===1?selected():null,line=M.fromStroke(points,$('inkColor').value);$('showNotes').checked=true;
+  if(b?.type==='ink'&&b.note&&!b.done&&!b.description&&b.color===line.color&&nearBox(b,line)&&b.points.length+points.length<=M.limits.points)change(()=>redraw(b,[...M.strokesOf(b),points]));
+  else put(note(line));
+ }
+ // 図形ペンの線。続けて描いた線と合わせて1つの図形に見えれば、まとめて置き直す。
+ function addShape(points){
+  const color=shapeColor(),box=S.boundsOf(points);if(Math.hypot(box.w,box.h)<3)return;
+  let b=M.fromDrawing([points],color),used=[];
+  if(!b.form||b.form==='line'){
+   const before=recent.map(id=>page().blocks.find(q=>q.id===id)),from=before.findLastIndex(q=>!q||q.look||q.angle||q.flip||q.group||q.pin||q.color!==color||Boolean(q.own)!==Boolean(penColor)||q.stroke!==L.fields.stroke.default||(tidy(q)&&q.form!=='line'))+1;
+   for(let i=Math.max(from,before.length-3);i<before.length;i++){
+    const strokes=[...before.slice(i).flatMap(q=>M.strokesOf(q)),points];if(strokes.length>4||strokes.flat().length>M.limits.points)continue;
+    const whole=M.fromDrawing(strokes,color);if(whole.form&&whole.form!=='line'){b=whole;used=before.slice(i);break}
+   }
+  }
+  b=paint(b);recent=[...recent.filter(id=>!used.some(q=>q.id===id)),b.id].slice(-4);
+  if(used.length)change(()=>{page().blocks=[...page().blocks.filter(q=>!used.includes(q)),b];sel=b.id});else put(b);
  }
  // ブロックごとの設定の欄。文字の入る量が変わる項目は、あふれたら知らせる。
  function lookPanel(box,blocks){
@@ -373,7 +449,7 @@
  function render(){
   const comparing=Boolean(page().candidate),locked=page().locked===true,waiting=doc.pages.some(p=>p.candidate);
   if(comparing){sel=null;tool='move'}
-  $('docTitle').value=doc.title;$('pageTitle').value=page().title;$('background').value=page().background;
+  $('shapeColor').value=shapeColor();$('docTitle').value=doc.title;$('pageTitle').value=page().title;$('background').value=page().background;
   const ds=`${doc.width},${doc.height}`;$('size').value=[...$('size').options].some(o=>o.value===ds)?ds:'custom';
   for(const k of Object.keys(designFields))$(designFields[k][0]).value=doc.design[k];
   renderTheme();
@@ -381,7 +457,7 @@
   $('resetSizes').disabled=Object.entries(D.defaultSizes()).every(([k,n])=>doc.design.sizes[k]===n);
   $('revert').disabled=comparing||locked||!page().before;$('revertAll').disabled=!doc.pages.some(canRevert);
   $('lock').textContent=locked?'固定を外す':'このページを固定';$('lock').setAttribute('aria-pressed',String(locked));$('lock').disabled=comparing;
-  for(const k of ['addText','addShape','move','draw','image','layers','noteLayers','background'])$(k).disabled=comparing;
+  for(const k of ['addText','addShape','move','draw','drawShape','image','layers','noteLayers','background'])$(k).disabled=comparing;
   $('image').parentElement.classList.toggle('disabled',comparing);
   $('generate').disabled=$('generateRange').disabled=comparing||locked;$('size').disabled=waiting;
   const kind=page().slideType;
@@ -403,10 +479,10 @@
   if(e.button!==0||drag)return;
   // 入力中の文字を確定し、続けてDeleteキーを使えるように、ボタンや入力欄から離れる。
   document.activeElement?.blur();
-  if(tool==='pen'){
+  if(tool!=='move'){
    if(page().blocks.length>=M.limits.blocks)return;
-   const points=[pos(e)], temp=blockEl(M.fromStroke(points,$('inkColor').value),false);
-   stage.append(temp);drag={mode:'ink',pointer:e.pointerId,points,temp};
+   const color=tool==='shape'?shapeColor():$('inkColor').value,points=[pos(e)],temp=blockEl(M.fromStroke(points,color),false);
+   stage.append(temp);drag={mode:'ink',pointer:e.pointerId,points,temp,color};
   }else{
    const more=e.shiftKey||e.ctrlKey||e.metaKey,turning=e.target.classList.contains('turn'),mode=turning?'turn':e.target.classList.contains('handle')?'resize':'move';
    // 押すたびに紙面を描き直すので、ダブルクリックは自分で見分ける。グループの中の1つを選び、文章なら入力欄へ移る。
@@ -434,7 +510,7 @@
   if(drag.mode==='ink'){
    if(drag.points.length>=M.limits.points)return;
    const last=drag.points.at(-1);if(Math.hypot(p[0]-last[0],p[1]-last[1])<1)return;
-   drag.points.push(p);const b=M.fromStroke(drag.points,$('inkColor').value);geom(drag.temp,b);drag.temp.replaceChildren(svgLine(b));return;
+   drag.points.push(p);const b=M.fromStroke(drag.points,drag.color);geom(drag.temp,b);drag.temp.replaceChildren(svgLine(b));return;
   }
   const [dx,dy]=p.map((v,i)=>v-drag.origin[i]);
   if(!drag.changed){if(Math.hypot(dx,dy)<2)return;if(drag.mode!=='area')remember();drag.changed=true}
@@ -449,7 +525,7 @@
   }
   for(const {b} of drag.items){
    const el=elOf(b);if(!el)continue;
-   if(drag.mode==='move'||b.note){geom(el,b);if(b.type==='ink'&&drag.mode!=='move')el.querySelector('svg')?.replaceWith(svgLine(b))}
+   if(drag.mode==='move'||b.note){geom(el,b);if(b.type==='ink'&&drag.mode!=='move')el.querySelector('svg')?.replaceWith(svgLine(b,!b.note))}
    else el.replaceWith(blockEl(b,true,page(),P.imagesOf(page().blocks)));
   }
   turnHandle();
@@ -470,7 +546,7 @@
  function end(e,cancel=false){
   if(!drag||drag.pointer!==e.pointerId)return;
   const d=drag;drag=null;
-  if(d.mode==='ink'){d.temp.remove();if(!cancel){$('showNotes').checked=true;put(note(M.fromStroke(d.points,$('inkColor').value)))}return}
+  if(d.mode==='ink'){d.temp.remove();if(!cancel)(tool==='shape'?addShape:addNote)(d.points);return}
   if(d.mode==='area'){
    d.el?.remove();if(!d.changed||cancel)return;
    const r=d.box,inside=P.visible(page().blocks).filter(b=>{const q=A.bounds(b);return elOf(b)&&q.x>=r.x&&q.y>=r.y&&q.x+q.w<=r.x+r.w&&q.y+q.h<=r.y+r.h});
@@ -511,6 +587,7 @@
  on('addShape',()=>{$('showNotes').checked=true;put(note({...base('shape'),shape:'rect',fill:'#dcecfb'}))});
  $('showNotes').addEventListener('change',()=>{if(selected()?.note)sel=null;render()});
  for(const [name,id] of Object.entries(tools))on(id,()=>setTool(name));
+ field('shapeColor',v=>{penColor=v===themeInk()?null:v});
  on('undo',()=>history(redo,undo));on('redo',()=>history(undo,redo));
  on('delete',()=>{const all=picked();if(all.length)change(()=>{page().blocks=page().blocks.filter(b=>!all.includes(b));sel=null})});
  for(const to of ['back','front','backward','forward'])on(to,()=>{const all=picked();if(all.length)change(()=>page().blocks=A.order(page().blocks,all,to))});
@@ -533,11 +610,17 @@
  on('group',()=>change(()=>{const id=M.id();for(const b of picked())b.group=id}));
  on('ungroup',()=>change(()=>{for(const b of picked())delete b.group}));
  // スタイルのコピー。位置、大きさ、角度、中身は写さない。文字の大きさや色は、同じ種類のブロックにだけ写す。
- const styleKeys={text:['level','font','bold','color','colorTone','fill','fillTone','own'],shape:['shape','fill','fillTone','own'],ink:['color','stroke'],image:['fit','cropX','cropY'],part:['colors']};
+ const styleKeys={text:['level','font','bold','color','colorTone','fill','fillTone','own'],shape:['shape','fill','fillTone','own'],ink:['color','colorTone','own','stroke'],image:['fit','cropX','cropY'],part:['colors']};
  on('copyStyle',()=>{style=M.copy(selected());renderArrange(picked());notify('スタイルをコピーしました。写す先を選んで「スタイルを貼り付け」を押してください。')});
  on('pasteStyle',()=>{const all=picked();if(style&&all.length)restyle(()=>{for(const b of all){
   if(b.type===style.type)for(const k of styleKeys[b.type])if(style[k]===undefined)delete b[k];else b[k]=M.copy(style[k]);
   delete b.look;for(const [k,v] of Object.entries(style.look??{}))L.set(b,k,v,D.fonts);
+  // 描いた線と枠線の間では、太さと色を写し合う。
+  const line=L.lineOf(style);
+  if(line&&b.type!==style.type){
+   if(b.type==='ink'){L.set(b,'stroke',line.width,D.fonts);if(line.color[0]==='#')D.setColor(b,'color',line.color);else{delete b.own;b.colorTone=line.color}}
+   else if(style.type==='ink'){L.set(b,'border',line.width,D.fonts);L.set(b,'borderColor',line.color,D.fonts)}
+  }
  }})});
  on('new',()=>{if(confirm('新規資料を開きますか？現在の資料は先にJSON保存できます。'))startPage(()=>{doc=M.fresh();pi=0;sel=null},{declined:'新しい資料は作りませんでした。今の資料は変わっていません。'})});
  on('eraseSaved',async()=>{
@@ -784,11 +867,11 @@
   if(!open.length){notify(targets.some(i=>doc.pages[i].candidate)?'先に、修正案を「採用」するか「元のままにする」を選んでください。':'ページが固定されています。「固定を外す」を押すと、AIで生成できます。',true);return}
   if(mode==='range'){
    const part=G.range(doc,doc.pages[open[0]]);
-   if(!part.outlines){notify('先に、直したい部分をペンか図形の指示で囲んでください。',true);return}
+   if(!part.outlines){notify('先に、直したい部分を指示ペンか図形の指示で囲んでください。',true);return}
    if(!part.targets.length){notify('囲みの中に、直せる要素がありません。囲みの位置を確かめてください。',true);return}
   }
   const work=open.filter(i=>G.hasWork(doc.pages[i])||(mode!=='range'&&doc.pages[i].slideType&&!T.ready(doc.pages[i].slideType)));
-  if(!work.length){notify(mode!=='range'&&open.some(i=>doc.pages[i].slideType)?'先に、「内容を入力」で入力するか、ページ上へテキスト・図形・ペンで指示を書いてください。':'先に、ページ上へテキスト・図形・ペンで指示を書いてください。',true);return}
+  if(!work.length){notify(mode!=='range'&&open.some(i=>doc.pages[i].slideType)?'先に、「内容を入力」で入力するか、ページ上へテキスト・図形の指示・指示ペンで指示を書いてください。':'先に、ページ上へテキスト・図形の指示・指示ペンで指示を書いてください。',true);return}
   const started=Date.now(),source=doc,controller=new AbortController(),results=new Map(),errors=new Map();
   // 明らかに足りないページは、利用枠を使わずに知らせる。
   if(mode!=='range')for(const i of work){const short=G.shortage(doc.pages[i]);if(short)errors.set(i,short)}

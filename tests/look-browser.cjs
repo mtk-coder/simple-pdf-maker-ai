@@ -7,7 +7,7 @@ const text=(x,y,value,extra={})=>({type:'text',x,y,w:200,h:60,text:value,font:20
 const shape=(x,y,extra={})=>({type:'shape',shape:'rect',x,y,w:120,h:80,fill:'#eaf1f8',fillTone:'surface',...extra});
 const doc=(...blocks)=>({version:1,title:'架空の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes:{h1:28,h2:24,h3:20,h4:16,h5:13}},pages:[{title:'一',background:'#ffffff',tone:'bg',blocks}]});
 
-const samples=[text(60,60,'一つ目\n二つ目'),shape(60,200),{type:'image',src:PHOTO,x:60,y:320,w:200,h:120},{type:'ink',x:60,y:500,w:200,h:60,points:[[0,0],[1,1]],color:'#ce2545',stroke:4},{type:'part',part:'table',x:60,y:600,w:400,h:140,data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}}];
+const samples=[text(60,60,'一つ目\n二つ目'),shape(60,200),{type:'image',src:PHOTO,x:60,y:320,w:200,h:120},{type:'ink',x:60,y:500,w:200,h:60,points:[[0,0],[1,1]],color:'#ce2545',stroke:4,form:'rect'},{type:'part',part:'table',x:60,y:600,w:400,h:140,data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}}];
 const opened=tab=>tab.evaluate(()=>document.querySelectorAll('#inspector .look-more').forEach(d=>d.open=true));
 // 項目ごとに、画面で設定し、1回で戻り、外すと元のデータに戻る。
 async function each({tab,saved,load},only){
