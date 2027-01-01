@@ -85,12 +85,13 @@
     const style=of(doc,p).theme?.headingStyle;
     return style&&style!=='none'&&b.type==='text'&&!b.note&&['h1','h2'].includes(b.level)&&['text','muted','accent','highlight'].includes(b.colorTone)&&!b.fillTone&&b.fill==='transparent'&&!isCover(doc,doc.pages.indexOf(p))?style:null;
   }
+  const shadow='0 2px 8px rgba(0, 0, 0, .2)';
   // 図形の角と影。共通デザインの色を使う面だけに効く。紙面の端に付く帯や背景は、角ばったまま影を付けない。
   function shapeLook(doc,p,b){
     const t=of(doc,p).theme,out={};
     if(!b.fillTone||b.note||!(t?.corner||t?.shadow)||b.x<=4||b.y<=4||b.x+b.w>=doc.width-4||b.y+b.h>=doc.height-4)return out;
     if(t.corner&&b.shape!=='ellipse')out.borderRadius=t.corner==='round'?Math.min(15,b.w/2,b.h/2)+'px':'0';
-    if(t.shadow&&Math.min(b.w,b.h)>=12)out.boxShadow='0 2px 8px rgba(0, 0, 0, .2)';
+    if(t.shadow&&Math.min(b.w,b.h)>=12)out.boxShadow=shadow;
     return out;
   }
   // 固定したページは、固定した時点の設定を使い続ける。
@@ -155,6 +156,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
+  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

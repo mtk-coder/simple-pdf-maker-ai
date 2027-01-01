@@ -3,9 +3,9 @@
   "use strict";
   const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign,T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme;
   const limits=Object.freeze((typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes).partLimits);
-  const labels={table:'表',chart:'グラフ'};
+  const labels={table:'表',chart:'グラフ',cards:'カード'};
   // アプリが添える言葉。英語で作った部品だけを英語にする。
-  const words=data=>data.lang==='en'?{unit:'Unit',source:'Source',total:'Total'}:{unit:'単位',source:'出典',total:'合計'};
+  const words=data=>data.lang==='en'?{unit:'Unit',source:'Source',total:'Total',amount:'Amount'}:{unit:'単位',source:'出典',total:'合計',amount:'金額'};
   const lineOf=size=>Math.ceil(size*1.4);
 
   // ---- 検証 ----
@@ -53,7 +53,34 @@
         return value;
       });
     });
-    return {title:string(d.title,'表の題',limits.title,where),source:string(d.source,'表の出典',limits.source,where),columns,rows,emphasis:emphasis(d.emphasis,columns.length,where)};
+    return {title:string(d.title,'表の題',limits.title,where),source:string(d.source,'表の出典',limits.source,where),columns,rows,emphasis:emphasis(d.emphasis,columns.length,where),...(d.computed===undefined?{}:{computed:computed(d.computed,columns,rows,where)})};
+  }
+  // アプリが右端に足す列。sum は行ごとの合計、product は数量×単価などの積。計算した値は保存しない。
+  function computed(c,columns,rows,where){
+    if(!isObject(c))throw new Error(where+'計算する列の指定（computed）が不正です。');
+    const type=choice(c.type,'計算のしかた（computed.type）',['sum','product'],where),from=emphasis(c.columns,columns.length,where);
+    if(!from.length)throw new Error(where+'計算する列（computed.columns）がありません。');
+    for(const [i,r] of rows.entries())for(const j of from)if(!isBlank(r[j])&&cellNumber(r[j])===null)throw new Error(`${where}表の${i+1}行${j+1}列目は、計算に使う列なので数値だけにしてください。`);
+    if(c.total!==undefined&&typeof c.total!=='boolean')throw new Error(where+'計算する列の合計の指定（computed.total）が不正です。');
+    return {type,columns:from,total:c.total===true,unit:string(c.unit,'計算する列の単位',limits.label,where)};
+  }
+  const photoPlaces=['top','bottom','side'];
+  function cards(d,where){
+    const flag=(key,name)=>{if(d[key]!==undefined&&typeof d[key]!=='boolean')throw new Error(where+name+`（${key}）が不正です。`);return d[key]===true?{[key]:true}:{}};
+    const all=list(d.cards,'カード',limits.cards,where).map((c,i)=>{
+      const name=(i+1)+'枚目のカードの';
+      if(!isObject(c))throw new Error(`${where}${i+1}枚目のカードの形式が不正です。`);
+      const out={head:string(c.head,name+'見出し',limits.head,where),body:string(c.body,name+'本文',limits.body,where),value:string(c.value,name+'数値',limits.label,where),unit:string(c.unit,name+'単位',limits.label,where)};
+      if(!isBlank(out.value)&&cellNumber(out.value)===null)throw new Error(where+name+'数値は、数値だけにしてください。単位は別の欄に分けます。');
+      if(c.image!==undefined&&!(typeof c.image==='string'&&/^[\w-]{1,40}$/.test(c.image)))throw new Error(where+name+'画像の番号（image）が不正です。');
+      const card=Object.fromEntries(Object.entries(out).filter(([,v])=>v.trim()));
+      if(c.image!==undefined)card.image=c.image;
+      return card;
+    });
+    if(all.every(c=>!Object.keys(c).length))throw new Error(where+'カードの中身が1つもありません。');
+    if(d.columns!==undefined&&!(Number.isInteger(d.columns)&&d.columns>=1&&d.columns<=4))throw new Error(where+'カードの列の数（columns）は1から4までにしてください。');
+    return {title:string(d.title,'カードの題',limits.title,where),source:string(d.source,'カードの出典',limits.source,where),cards:all,...(d.columns?{columns:d.columns}:{}),emphasis:emphasis(d.emphasis,all.length,where),
+      ...flag('numbered','番号の指定'),...flag('arrow','矢印の指定'),...(d.photo===undefined?{}:{photo:choice(d.photo,'画像の位置（photo）',photoPlaces,where)}),...(d.fit==='cover'?{fit:'cover'}:{})};
   }
   function chart(d,where){
     const kind=choice(d.kind,'グラフの種類（kind）',['bar'],where);
@@ -70,7 +97,7 @@
     return {kind,direction:choice(d.direction,'棒の向き（direction）',['vertical','horizontal'],where,'vertical'),title:string(d.title,'グラフの題',limits.title,where),
       unit:string(d.unit,'単位',limits.unit,where),source:string(d.source,'グラフの出典',limits.source,where),showValues:d.showValues!==false,categories,series,emphasis:emphasis(d.emphasis,categories.length,where)};
   }
-  const kinds={table,chart};
+  const kinds={table,chart,cards};
   // 保存データの部品を検証する。不正なら、場所を付けて知らせる。
   function normalize(source,where=''){
     if(typeof source.part!=='string'||!Object.hasOwn(kinds,source.part))throw new Error(where+'未対応の部品です。');
@@ -78,7 +105,35 @@
     return {part:source.part,data:{...kinds[source.part](source.data,where),...(source.data.lang==='en'?{lang:'en'}:{})}};
   }
 
+  // ---- 右パネルで直す欄の一覧。画面に依存しない ----
+  // 1つの欄は、読み方（get）と書き方（set）を持つ。正しいかは、書いた後に normalize で確かめる。
+  function editable({part,data}){
+    const field=(key,label,max,get,set,long=false)=>({key,label,max,get,set,long});
+    const own=(key,label,max)=>field(key,label,max,d=>d[key]??'',(d,v)=>{d[key]=v});
+    const short=(text,n=14)=>{const s=text.replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n)+'…':s};
+    const shift=(d,i)=>{d.emphasis=d.emphasis.filter(n=>n!==i).map(n=>n>i?n-1:n)};
+    const common=[own('title','題',limits.title),own('source','出典',limits.source)];
+    if(part==='table')return {
+      sections:[{key:'head',label:()=>'題と見出し',fields:[...common,...data.columns.map((c,j)=>field('c'+j,`${j+1}列目の見出し`,limits.label,d=>d.columns[j].label,(d,v)=>{d.columns[j].label=v}))]},
+        ...data.rows.map((r,i)=>({key:'r'+i,label:d=>`${i+1}行目 ${short(d.rows[i][0])}`,fields:data.columns.map((c,j)=>field('c'+j,c.label||`${j+1}列目`,limits.cell,d=>d.rows[i][j],(d,v)=>{d.rows[i][j]=v},/\n/.test(r[j])||r[j].length>24)),remove:{label:'この行を削除',run:d=>{d.rows.splice(i,1)}}}))],
+      add:{label:'行を追加',key:d=>'r'+d.rows.length,run:d=>{d.rows.push(d.columns.map(()=>''))}}};
+    if(part==='chart')return {
+      sections:[{key:'head',label:()=>'題、単位、系列の名前',fields:[...common,own('unit','単位',limits.unit),...data.series.map((s,i)=>field('s'+i,`${i+1}番目の系列の名前`,limits.label,d=>d.series[i].name,(d,v)=>{d.series[i].name=v}))]},
+        ...data.categories.map((c,j)=>({key:'r'+j,label:d=>`${j+1} ${short(d.categories[j])}`,fields:[field('name','項目名',limits.label,d=>d.categories[j],(d,v)=>{d.categories[j]=v}),
+          ...data.series.map((s,i)=>field('v'+i,s.name||'数値',40,d=>d.series[i].values[j]===null?'':formatNumber(d.series[i].values[j]),(d,v)=>{
+            const n=cellNumber(v);if(v.trim()&&n===null)throw new Error(`「${short(v)}」は数値ではありません。`);d.series[i].values[j]=v.trim()?Number(n):null;
+          }))],remove:{label:'この項目を削除',run:d=>{d.categories.splice(j,1);d.series.forEach(s=>s.values.splice(j,1));shift(d,j)}}}))],
+      add:{label:'項目を追加',key:d=>'r'+d.categories.length,run:d=>{d.categories.push(`項目${d.categories.length+1}`);d.series.forEach(s=>s.values.push(null))}}};
+    const slot=(i,key,label,max,long)=>field(key,label,max,d=>d.cards[i][key]??'',(d,v)=>{d.cards[i][key]=v},long);
+    return {
+      sections:[{key:'head',label:()=>'題と出典',fields:common},
+        ...data.cards.map((c,i)=>({key:'r'+i,label:d=>`${i+1}枚目 ${short(d.cards[i].head??d.cards[i].body??'')}`,fields:[slot(i,'head','見出し',limits.head),slot(i,'value','数値',limits.label),slot(i,'unit','単位',limits.label),slot(i,'body','本文',limits.body,true)],
+          remove:{label:'このカードを削除',run:d=>{d.cards.splice(i,1);shift(d,i)}}}))],
+      add:{label:'カードを追加',key:d=>'r'+d.cards.length,run:d=>{d.cards.push({head:`見出し${d.cards.length+1}`})}}};
+  }
+
   // ---- 計算。画面に依存しない ----
+  const formatNumber=(n,digits)=>n.toLocaleString('ja-JP',{maximumFractionDigits:12,useGrouping:digits!=='none'});
   // 文字の幅の見積もり。全角は文字の大きさと同じ、半角は0.62倍とみなす。
   const textWidth=(text,size)=>[...text].reduce((n,c)=>n+(/[\u0000-\u00ff\uff61-\uff9f]/.test(c)?.62:1),0)*size;
   function wrap(text,size,width){
@@ -97,16 +152,40 @@
     const from=Math.floor(min/step+1e-9),to=Math.max(from+1,Math.ceil(max/step-1e-9));
     return {min:from*step,max:to*step,ticks:Array.from({length:to-from+1},(_,i)=>Number(((from+i)*step).toFixed(Math.min(20,digits)))+0)};
   }
-  // 合計する列の和。小数の誤差が出ないよう、桁をそろえた整数で足す。
+  // 誤差が出ないよう、小数は整数と桁数に分けて計算する。数値でなければ null。
+  function exact(text){
+    const m=/^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text.normalize('NFKC').replace(/[−▲△]/g,'-').replace(/,/g,'').trim());
+    return m&&{n:BigInt(m[2]+(m[3]??''))*(m[1]==='-'?-1n:1n),d:(m[3]??'').length};
+  }
+  const add=all=>{const d=Math.max(0,...all.map(v=>v.d));return {n:all.reduce((n,v)=>n+v.n*10n**BigInt(d-v.d),0n),d}};
+  function written({n,d},comma){
+    const text=String(n<0n?-n:n).padStart(d+1,'0'),at=text.length-d,whole=text.slice(0,at);
+    return (n<0n?'-':'')+(comma?whole.replace(/\B(?=(\d{3})+$)/g,','):whole)+(d?'.'+text.slice(at):'');
+  }
+  // 計算した値の桁区切りは、元のセルの書き方にそろえる。4桁以上の数がなく決められないときは付ける。
+  const usesComma=cells=>cells.some(t=>/[,，]/.test(t))||!cells.some(t=>/\d{4}/.test(t.normalize('NFKC').split('.')[0]));
+  // 合計する列の和。
   function totals(data){
     if(!data.columns.some(c=>c.total))return null;
     return data.columns.map((c,j)=>{
       if(!c.total)return null;
-      const cells=data.rows.map(r=>cellNumber(r[j])).filter(v=>v!==null),digits=Math.max(0,...cells.map(v=>(v.split('.')[1]??'').length));
-      const sum=cells.reduce((n,v)=>{const [whole,rest='']=v.replace(/^[+-]/,'').split('.');const k=BigInt(whole+rest.padEnd(digits,'0'));return n+(v.startsWith('-')?-k:k)},0n);
-      const text=String(sum<0n?-sum:sum).padStart(digits+1,'0'),at=text.length-digits;
-      return (sum<0n?'-':'')+text.slice(0,at).replace(/\B(?=(\d{3})+$)/g,',')+(digits?'.'+text.slice(at):'');
+      const cells=data.rows.map(r=>r[j]).filter(t=>exact(t));
+      return written(add(cells.map(exact)),usesComma(cells));
     });
+  }
+  // アプリが計算する列を、右端に足す。空欄があって計算できない積と、数値のない行の合計は「—」にする。
+  function withComputed(data){
+    const c=data.computed;if(!c)return data;
+    const comma=usesComma(data.rows.flatMap(r=>c.columns.map(j=>r[j])).filter(t=>exact(t)));
+    const result=r=>{
+      const all=c.columns.map(j=>exact(r[j])),known=all.filter(Boolean);
+      if(c.type==='sum')return known.length?written(add(known),comma):'—';
+      if(known.length<all.length)return '—';
+      const out=known.reduce((a,b)=>({n:a.n*b.n,d:a.d+b.d}),{n:1n,d:0});while(out.d&&out.n%10n===0n){out.n/=10n;out.d--}
+      return written(out,comma);
+    };
+    const label=words(data)[c.type==='sum'?'total':'amount']+(c.unit?data.lang==='en'?` (${c.unit})`:`（${c.unit}）`:'');
+    return {...data,columns:[...data.columns,{label,...(c.total?{total:true}:{}),align:'right'}],rows:data.rows.map(r=>[...r,result(r)])};
   }
   const PAD=8;
   // 列の幅。入りきるときは中身の長さに応じて広げ、足りないときは長い文章の列から縮める。
@@ -130,7 +209,7 @@
   }
   const sourceText=data=>words(data).source+': '+data.source;
   function bars(data,width,height,sizes,digits){
-    const format=n=>n.toLocaleString('ja-JP',{maximumFractionDigits:12,useGrouping:digits!=='none'});
+    const format=n=>formatNumber(n,digits);
     // 値がない棒は描かず、0と見分けられるよう「—」を出す。
     const shown=v=>v===null?'—':format(v);
     const small=sizes.h5,line=lineOf(small),many=data.series.length>1,values=data.series.flatMap(s=>s.values).filter(v=>v!==null),horizontal=data.direction==='horizontal';
@@ -190,7 +269,7 @@
   const px=n=>n+'px';
   function tableEl(source,width,design,colors){
     // 右端の罫線が枠で切れないよう、格子のときは線の分だけ狭くする。
-    const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(source,design.theme),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
+    const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(withComputed(source),design.theme),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
     for(const w of widths)group.append(html('col',{width:px(w)}));
     const row=(cells,tag,style)=>{
       const tr=html('tr',style);
@@ -242,13 +321,78 @@
     for(const t of l.texts)out.append(svg('text',{x:t.x,y:t.y,'font-size':t.size,'font-weight':t.bold?700:400,'text-anchor':t.anchor,'dominant-baseline':'central',fill:t.tone==='muted'?colors.muted:colors.text},t.text));
     return {el:out,fits:l.fits};
   }
-  // 部品の中身。枠の高さに収まらないときは、必要な高さのまま返す。横に収まらないときは印を付ける。
-  function element(b,design){
+  // ---- カード ----
+  const CARD={gap:16,arrow:34,pad:14,least:150};
+  // カードの列の数と幅。列の数を省いたカードは、枚数と幅から決める。
+  function cardLayout(data,width){
+    const n=data.cards.length,gap=data.arrow?CARD.arrow:CARD.gap,each=c=>(width-gap*(c-1))/c;
+    let columns=data.columns??(n<=3?n:n===4?2:3);
+    if(!data.columns)while(columns>1&&each(columns)<CARD.least)columns--;
+    return {columns:Math.min(columns,n),gap,width:each(Math.min(columns,n))};
+  }
+  // 画像の高さ。枠に余りがあれば、文章の分を見積もって残した高さまで、どの画像も同じだけ大きくする。
+  function photoHeight(data,width,height,sizes,line){
+    const {columns,gap,width:each}=cardLayout(data,width),inner=each-CARD.pad*2,least=Math.round(Math.min(inner*.66,190)),rows=Math.ceil(data.cards.length/columns);
+    const count=(text,size)=>text?wrap(text,size,inner).length:0;
+    const words=c=>count(c.head,sizes.h4)*sizes.h4*1.4+(c.value?sizes.h1*1.2+4:0)+(c.body?count(c.body,sizes.h4)*sizes.h4*line+4:0)+8;
+    const notes=(data.title?count(data.title,sizes.h4)*sizes.h4*1.4+6:0)+(data.source?sizes.h5*2.8+6:0);
+    const room=(height-notes-gap*(rows-1))/rows-CARD.pad*2-Math.max(...data.cards.map(words));
+    return Math.max(least,Math.floor(Math.min(room,inner*.9)));
+  }
+  function cardsEl(data,width,height,design,colors,images){
+    const {columns,gap,width:each}=cardLayout(data,width),{sizes,theme:t={}}=design,inner=each-CARD.pad*2,strong=colors.highlight??colors.accent,ink=colors.accentText??colors.accent;
+    const box=html('div',{width:px(width),minHeight:px(height),display:'flex',flexDirection:'column',color:colors.text,fontSize:px(sizes.h4)});
+    if(data.title)box.append(html('div',{fontWeight:'700',lineHeight:'1.4',paddingBottom:'6px'},data.title));
+    // 1列のときは中身の高さ、2列からは全部の高さをそろえる。
+    const grid=html('div',{display:'grid',flex:'1',gap:px(gap),gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`,gridAutoRows:columns>1?'1fr':'auto'});
+    const photos=photoHeight(data,width,height,sizes,D.lineHeight(design));
+    data.cards.forEach((c,i)=>{
+      const marked=data.emphasis.includes(i),image=images[c.image],side=data.photo==='side'&&image,edge=marked?3:0;
+      const card=html('div',{position:'relative',boxSizing:'border-box',padding:px(CARD.pad-edge),border:edge?`${edge}px solid ${strong}`:'0',background:colors.surface,borderRadius:t.corner==='round'?'15px':t.corner==='square'?'0':'6px',display:'flex',flexDirection:side?'row':'column',gap:side?'14px':'8px',minWidth:'0',...(t.shadow?{boxShadow:D.shadow}:{})});
+      card.className='card';
+      const words=html('div',{display:'flex',flexDirection:'column',gap:'4px',minWidth:'0',flex:side?'1':'none'});
+      if(c.head||data.numbered){
+        const head=html('div',{display:'flex',gap:'8px',alignItems:'flex-start',fontWeight:'700',lineHeight:'1.4',color:ink});
+        if(data.numbered)head.append(html('span',{flex:'none',minWidth:px(sizes.h5*1.3),boxSizing:'border-box',padding:'0 5px',textAlign:'center',borderRadius:'99px',background:colors.accent,color:colors.onAccent,fontSize:px(sizes.h5),lineHeight:px(sizes.h4*1.4)},String(i+1)));
+        if(c.head)head.append(html('span',{minWidth:'0'},T.years(c.head,t.era)));
+        words.append(head);
+      }
+      if(c.value){
+        const value=html('div',{lineHeight:'1.2',fontWeight:'700',fontSize:px(sizes.h1),color:ink},T.digits(c.value,t.digits));
+        if(c.unit)value.append(html('span',{fontSize:px(sizes.h4),marginLeft:'4px',color:colors.text},c.unit));
+        words.append(value);
+      }
+      if(c.body)words.append(html('div',{whiteSpace:'pre-wrap',lineHeight:'var(--line, 1.18)'},T.years(c.body,t.era)));
+      let photo=null;
+      if(image){
+        // 横に並べるときは、小さい正方形の枠にする。
+        photo=html('img',{display:'block',flex:'none',objectFit:data.fit??'contain',...(side?{width:px(Math.min(120,inner*.35)),height:px(Math.min(120,inner*.35))}:{width:'100%',height:px(photos)})});
+        photo.src=image;photo.alt='';photo.draggable=false;
+      }
+      card.append(...[data.photo==='bottom'?[words,photo]:[photo,words]].flat().filter(e=>e&&(e!==words||e.children.length)));
+      if(data.arrow&&i<data.cards.length-1&&(columns===1||(i+1)%columns)){
+        const down=columns===1,size=9;
+        card.append(html('div',{position:'absolute',width:'0',height:'0',...(down?{left:'50%',bottom:px(-gap/2-size/2-edge),marginLeft:px(-size),borderLeft:`${size}px solid transparent`,borderRight:`${size}px solid transparent`,borderTop:`${size}px solid ${colors.accent}`}
+          :{top:'50%',right:px(-gap/2-size/2-edge),marginTop:px(-size),borderTop:`${size}px solid transparent`,borderBottom:`${size}px solid transparent`,borderLeft:`${size}px solid ${colors.accent}`})}));
+      }
+      grid.append(card);
+    });
+    box.append(grid);
+    if(data.source)box.append(html('div',{lineHeight:'1.4',fontSize:px(sizes.h5),color:colors.muted,paddingTop:'6px'},sourceText(data)));
+    return {el:box,fits:inner>=sizes.h4*4};
+  }
+  // カードに載せる画像は、ページの画像のブロックを番号で指す。載せた画像は、単独では描かない。
+  const cardImages=blocks=>new Set(blocks.flatMap(b=>b.part==='cards'?b.data.cards.map(c=>c.image).filter(Boolean):[]));
+  const inCard=blocks=>{const refs=cardImages(blocks);return b=>b.type==='image'&&!b.note&&refs.has(b.ref)};
+  const visible=blocks=>{const hidden=inCard(blocks);return blocks.filter(b=>!hidden(b))};
+  const imagesOf=blocks=>Object.fromEntries(blocks.filter(b=>b.type==='image'&&b.ref).map(b=>[b.ref,b.src]));
+  // 部品の中身。images は、番号から画像を引く表。枠の高さに収まらないときは、必要な高さのまま返す。横に収まらないときは印を付ける。
+  function element(b,design,images={}){
     const colors=D.colorsOf(design),out=html('div');out.className='part';
-    const {el,fits}=b.part==='table'?tableEl(b.data,b.w,design,colors):chartEl(b.data,b.w,b.h,design,colors);
+    const {el,fits}=b.part==='cards'?cardsEl(b.data,b.w,b.h,design,colors,images):b.part==='table'?tableEl(b.data,b.w,design,colors):chartEl(b.data,b.w,b.h,design,colors);
     out.append(el);if(!fits)out.dataset.fits='false';
     return out;
   }
-  const exports={limits,labels,normalize,cellNumber,totals,columnWidths,scale,barLayout,wrap,textWidth,element};
+  const exports={limits,labels,normalize,editable,cellNumber,totals,withComputed,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,wrap,textWidth,element};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfParts=exports;
 })(globalThis);

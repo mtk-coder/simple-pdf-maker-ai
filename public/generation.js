@@ -5,7 +5,10 @@
   const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,T=node?require('./types.js'):root.PdfTypes,P=node?require('./parts.js'):root.PdfParts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
-  const assets=p=>p.blocks.filter(b=>!b.note&&['image','ink','part'].includes(b.type));
+  // カードに載せた画像は、種類を選んだページだけで渡す。ほかの生成では、カードと一緒に残す。
+  const isTyped=(p,mode)=>mode!=='range'&&Boolean(p.slideType);
+  const shown=(p,typed)=>typed?finished(p):P.visible(finished(p));
+  const assets=(p,typed)=>shown(p,typed).filter(b=>['image','ink','part'].includes(b.type));
   const partLabel=P.labels;
   // 種類を選んだページは、フォームの入力だけでも生成できる。目次は、ほかのページの見出しから作れる。
   const hasWork=p=>finished(p).length>0||pending(p).length>0||Boolean(T.ready(p.slideType)&&(T.hasInput(p)||T.find(p.slideType).fromOutline));
@@ -62,7 +65,7 @@
       ||poly.some((q,i)=>corners.some((c,j)=>crosses(poly.at(i-1),q,corners.at(j-1),c)));
   }
   function range(doc,p){
-    const outlines=pending(p).map(outlineOf).filter(Boolean),all=finished(p);
+    const outlines=pending(p).map(outlineOf).filter(Boolean),all=P.visible(finished(p));
     const targets=all.filter(b=>outlines.some(o=>touches(b,o)));
     if(!targets.length)return {outlines:outlines.length,targets};
     const xs=targets.flatMap(b=>[b.x,b.x+b.w]),ys=targets.flatMap(b=>[b.y,b.y+b.h]);
@@ -76,15 +79,15 @@
 
   // ratioOf は、画像の元の縦横比を返す。
   function request(doc,index,mode,ratioOf=b=>b.w/b.h){
-    const p=doc.pages[index],typed=mode!=='range'&&p.slideType,kept=assets(p),part=mode==='range'?range(doc,p):null;
+    const p=doc.pages[index],typed=isTyped(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
     const mark=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
     return {mode,...(typed?{slideType:p.slideType,input:T.current(p,number)}:{}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
       design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
-      blocks:finished(p).map(b=>{
+      blocks:shown(p,typed).map(b=>{
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(typed&&b.type==='part'?{data:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{})};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{})};
       })};
   }
 
@@ -100,11 +103,17 @@
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null){
-    const p=doc.pages[index],kept=assets(p),used=new Set(),blocks=[],slots=new Map();
+    const p=doc.pages[index],typed=isTyped(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map();
     // アクセントの色は、テーマで選んだ資料だけで使える。
     const extra=doc.design.theme?.accentColor?['highlight','onHighlight']:[];
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
     const add=(b,s)=>{blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
+    // カードの画像を、ページの画像の番号から、変わらない番号（ref）に直す。画像のブロックは、カードと同じ場所に小さく残す。
+    const withImages=(s,at)=>({...s,data:{...s.data,cards:(s.data?.cards??[]).map(({image,...card},i)=>{
+      const original=kept[image-1];if(original?.type!=='image'||used.has(original))return card;
+      used.add(original);const b={...M.copy(original),id:M.id()},h=Math.max(8,Math.min(at.h,120));b.ref??='img-'+M.id().slice(0,13);delete b.fit;
+      Object.assign(b,{w:M.clamp(Math.round(h*original.w/original.h),8,at.w),h,x:at.x,y:at.y});blocks.push(b);return {...card,image:b.ref};
+    })}});
     for(const s of Array.isArray(result?.blocks)?result.blocks:[]){
       if(!s||!['x','y','w','h'].every(k=>Number.isFinite(s[k])))continue;
       const x=M.clamp(Math.round(s.x),area.x,right-8),y=M.clamp(Math.round(s.y),area.y,bottom-8);
@@ -117,7 +126,7 @@
         if(b.type==='image'&&s.fit==='cover')b.fit='cover';else if(s.fit==='contain')delete b.fit;
         add(b,s);
       }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
-        add({id:M.id(),type:'part',...at,...P.normalize(s,'AIの返答の')},s);
+        add({id:M.id(),type:'part',...at,...P.normalize(s.part==='cards'?withImages(s,at):s,'AIの返答の')},s);
       }else if(s.type==='shape'&&fillTone){
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
@@ -127,6 +136,7 @@
         add(b,s);
       }
     }
+    if(!part&&!typed){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]);blocks.push(...finished(p).filter(inside).map(b=>({...M.copy(b),id:M.id()})))}
     if(!part&&!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
     if(all.length>M.limits.blocks)throw new Error('AIの返答の要素が多すぎました。');
