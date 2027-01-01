@@ -39,23 +39,29 @@
       line:has(lines,d?.line)?d.line:'original',size:has(sizes,d?.size)?d.size:'M'};
   }
   const fontSize=(design,role)=>Math.round(sizes[design.size]*roles[role].scale);
+  // 左右の余白。全ページで同じ値を使う。
+  const margin=width=>Math.round(width*.08);
+  // 固定したページは、固定した時点の設定を使い続ける。
+  const of=(doc,p)=>p.locked&&p.design?p.design:doc.design;
   const family=design=>fonts[design.font].family;
   const lineHeight=design=>lines[design.line].value;
 
   // 役割と配色の名前から、実際の大きさと色を計算し直す。何度呼んでも結果は同じ。
   function apply(doc){
-    const colors=templates[doc.design.template].colors;
-    for(const p of doc.pages){
-      if(colors&&p.tone)p.background=colors[p.tone];
-      for(const b of p.blocks){
+    for(const p of doc.pages)for(const side of p.candidate?[p,p.candidate]:[p]){
+      const design=of(doc,p),colors=templates[design.template].colors;
+      if(colors&&side.tone)side.background=colors[side.tone];
+      for(const b of side.blocks){
         if(b.note)continue;
-        if(b.role)b.font=fontSize(doc.design,b.role);
+        if(b.role)b.font=fontSize(design,b.role);
         if(colors&&b.colorTone)b.color=colors[b.colorTone];
         if(colors&&b.fillTone)b.fill=colors[b.fillTone];
       }
     }
     return doc;
   }
+  function lock(doc,p){p.design={...doc.design};p.locked=true}
+  function unlock(p){delete p.locked;delete p.design}
   // 個別に直した項目は、共通設定との結び付きを外す。
   function detach(b,key){
     const link={font:'role',color:'colorTone',fill:'fillTone'}[key];
@@ -68,6 +74,6 @@
     if(b.type==='text'&&tones.includes(source.colorTone))b.colorTone=source.colorTone;
     if(['text','shape'].includes(b.type)&&tones.includes(source.fillTone))b.fillTone=source.fillTone;
   }
-  const exports={templates,fonts,lines,sizes,roles,tones,fresh,normalize,fontSize,family,lineHeight,apply,detach,extras};
+  const exports={templates,fonts,lines,sizes,roles,tones,fresh,normalize,fontSize,margin,of,family,lineHeight,apply,lock,unlock,detach,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

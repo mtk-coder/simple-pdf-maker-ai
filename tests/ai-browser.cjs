@@ -1,45 +1,17 @@
 // 実際の画面とサーバーを使い、Codexだけを模擬して、指示から生成、PDF出力までを確かめる。
-const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
-const os=require('node:os');
 const path=require('node:path');
-const {spawn,execFileSync}=require('node:child_process');
+const run=require('./browser-helper.cjs');
 
-const KEY='simple-pdf-maker-project.v1';
 const PIXEL=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
-(async()=>{
- const temp=await fs.mkdtemp(path.join(os.tmpdir(),'pdf-maker-ai-test-'));
- const server=spawn(process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['tests/fake_server.py','--port','0'],{stdio:['ignore','pipe','inherit']});
- let browser;
- try{
-  const url=await new Promise((ok,bad)=>{server.stdout.once('data',s=>ok(s.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]));server.once('exit',bad);server.once('error',bad)});
-  browser=await chromium.launch({executablePath:process.env.CHROMIUM});
-  const tab=await browser.newPage({viewport:{width:1440,height:990}}),errors=[],requests=[];
-  tab.setDefaultTimeout(8000);
-  tab.on('pageerror',e=>errors.push(e.message));
-  tab.on('request',r=>{if(r.url().endsWith('/api/ai/page'))requests.push(r.postDataJSON())});
-  const saved=()=>tab.evaluate(k=>JSON.parse(localStorage.getItem(k)),KEY);
-  const notice=text=>tab.locator('#notice').filter({hasText:text}).waitFor();
-  const note=async value=>{await tab.click('#addText');await tab.fill('#inspector textarea',value);await tab.press('#inspector textarea','Tab')};
-  const openPage=n=>tab.locator('#outline li').nth(n-1).locator('button').first().click();
-  const pdf=async name=>{
-   const file=path.join(temp,name);
-   await tab.evaluate(()=>{window.print=()=>{}});await tab.click('#print');
-   await tab.pdf({path:file,preferCSSPageSize:true,printBackground:true});
-   const text=execFileSync('pdftotext',['-enc','UTF-8',file,'-'],{encoding:'utf8'});
-   return {text:text.normalize('NFKC').replace(/\s/g,''),pages:text.split('\f').length-1,raw:(await fs.readFile(file)).toString('latin1')};
-  };
-  await tab.goto(url);
-
+run('notes stay out of the PDF; page and all-page generation, failure, cancel, revert; shared design persists; Japanese PDF text in every font',async({tab,temp,requests,saved,notice,note,openPage,pen,pdf,KEY})=>{
   // 何も書いていないページは、AIを呼ばずに案内する。
   await tab.click('#generate');await notice('指示を書いてください');assert.equal(requests.length,0);
 
   // テキスト・図形・ペンは指示になり、生成前のPDFに出ない。
   await note('秘密の指示です');await tab.click('#addShape');
-  await tab.click('#draw');const stage=await tab.locator('#stage').boundingBox();
-  await tab.mouse.move(stage.x+120,stage.y+300);await tab.mouse.down();await tab.mouse.move(stage.x+260,stage.y+360,{steps:6});await tab.mouse.up();
-  await tab.click('#draw');
+  await pen([[120,300],[260,360]]);
   await tab.setInputFiles('#image',{name:'pixel.png',mimeType:'image/png',buffer:PIXEL});
   await tab.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).pages[0].blocks.length===4,KEY);
   assert.deepEqual((await saved()).pages[0].blocks.map(b=>[b.type,b.note===true]),[['text',true],['shape',true],['ink',true],['image',false]]);
@@ -49,7 +21,9 @@ const PIXEL=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // ページ単位の生成は、そのページだけを変える。
   await tab.click('#addPage');await note('二枚目の指示');
   const before=await saved();
-  await openPage(1);await tab.click('#generate');await notice('1ページ目を生成しました');
+  await openPage(1);await tab.click('#generate');await notice('1ページ目の修正案ができました');
+  assert.deepEqual((({candidate,...p})=>p)((await saved()).pages[0]),before.pages[0]);
+  await tab.click('#adopt');await notice('採用しました');
   let now=await saved();
   assert.deepEqual(now.pages[1],before.pages[1]);
   assert.match(requests[0].snapshot,/^data:image\/png;base64,/);
@@ -87,12 +61,13 @@ const PIXEL=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // 全ページ修正: 空のページは飛ばし、失敗したページだけ元のまま残す。1回で元に戻せる。
   await tab.click('#addPage');await tab.click('#addPage');await note('失敗させる');
   const many=await saved();requests.length=0;
-  await tab.click('#generateAll');await notice('2ページをAIで修正しました');await notice('4ページ目は修正できませんでした');
+  await tab.click('#generateAll');await notice('2ページの修正案ができました');await notice('4ページ目は修正できませんでした');
+  await tab.click('#adoptAll');await notice('2ページの修正案を採用しました');
   now=await saved();
   assert.deepEqual(requests.map(r=>r.page).sort(),[1,2,4]);assert.ok(requests.every(r=>r.mode==='all'));
   assert.deepEqual(now.pages.slice(2),many.pages.slice(2));
   assert.match(JSON.stringify(now.pages[1].blocks),/生成した表題2/);
-  await tab.click('#undo');assert.deepEqual(await saved(),many);await tab.click('#redo');
+  await tab.click('#undo');await tab.click('#undo');assert.deepEqual(await saved(),many);await tab.click('#redo');await tab.click('#redo');
   await openPage(4);await tab.click('#delPage');await openPage(3);await tab.click('#delPage');
 
   // 共通デザインは全ページに効き、保存・読込・再読込で残る。全フォントで日本語がPDFに出る。
@@ -125,7 +100,4 @@ const PIXEL=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await tab.setInputFiles('#open','examples/overview.json');await tab.waitForFunction(()=>document.querySelector('#docTitle').value==='社内AIの導入案');
   assert.equal((await saved()).design.template,'original');
   await tab.click('#generate');await notice('デザインを選んでください');assert.equal(requests.length,0);
-  assert.deepEqual(errors,[]);
-  console.log('PASS: notes stay out of the PDF; page and all-page generation, failure, cancel, revert; shared design persists; Japanese PDF text in every font.');
- }finally{if(browser)await browser.close();server.kill();await fs.rm(temp,{recursive:true,force:true})}
-})().catch(e=>{console.error(e);process.exitCode=1});
+});

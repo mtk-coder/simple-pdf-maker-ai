@@ -26,6 +26,8 @@ class PromptTest(unittest.TestCase):
         self.assertIn("ビジネス", prompt)
         self.assertEqual(1, prompt.count("</page_data>"))
         self.assertIn(ai.TASKS["page"], prompt)
+        self.assertNotIn('"area"', prompt)
+        self.assertIn('"area"', ai.build_prompt(request(mode="range", area={"x": 1})))
 
     def test_rejects_invalid_and_oversized_requests(self):
         for bad in (None, {}, request(mode="other"), request(notes="x")):
@@ -60,6 +62,10 @@ class GenerateTest(unittest.TestCase):
     def test_returns_blocks(self):
         result = ai.generate(request(snapshot="data:image/png;base64,YWJj"))
         self.assertEqual("生成した表題1", result["blocks"][1]["text"])
+
+    def test_range_may_remove_everything(self):
+        area = {"x": 0, "y": 0, "w": 100, "h": 100}
+        self.assertEqual({"blocks": []}, ai.generate(request("消して", mode="range", area=area)))
 
     def test_failures_are_named_without_leaking_output(self):
         for note, code in (("未ログイン", "unavailable"), ("上限", "limit"), ("失敗", "failed"), ("壊れた", "invalid"), ("空", "invalid")):

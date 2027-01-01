@@ -16,6 +16,8 @@ description: PDF構成、編集可能なプレビュー、画像・文字ブロ�
 - 共通デザインは、ルートの `design:{"template":"business","font":"gothic","line":"normal","size":"M"}`。`template` は business / simple / natural / pop、`font` は gothic / meiryo / mincho / ud、`line` は narrow / normal / wide / xwide、`size` は LL / L / M / S / SS。省略すると、ブロックに書いた値のまま表示する。
 - `design` を使うときは、テキストに `role`（title / heading / body / caption）と `colorTone`（text / muted / accent / onAccent）、図形とテキストの面に `fillTone`（bg / surface / accent）、ページに `"tone":"bg"` を付ける。文字サイズと色はアプリが決める。
 - `note:true` の付いたテキスト・図形・手描きは、アプリ内のAIへの指示で、PDFには出ない。完成物には付けない。既存の指示は消さずに残す。
+- `"locked":true` のページは、利用者が固定したページ。`locked` とページ内の `design` を残し、内容を変えない。
+- 左右の余白はページの幅の8%（A4縦で64）にそろえる。
 - IDは読み込み時に自動発行する。最大100ページ、各ページ400ブロック。
 - 保存前にJSONとして構文検証し、座標、重なり、文字量と色のコントラストを確認する。アプリ本体を使用できる環境なら読み込みを試す。
 

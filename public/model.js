@@ -9,17 +9,22 @@
   const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',tone:'bg',blocks:[]});
   const fresh=()=>({version:1,title:'無題の資料',width:794,height:1123,design:D.fresh(),pages:[freshPage(1)]});
   const copy=v=>JSON.parse(JSON.stringify(v));
-  // 背景色の名前と、生成前の内容。before の中にさらに before は持たせない。
-  function pageExtras(p){
+  // 背景色の名前、固定、生成前の内容、採用前の修正案。控えの中にさらに控えは持たせない。
+  function pageExtras(p,design){
     const out=D.tones.includes(p.tone)?{tone:p.tone}:{};
-    if(p.before)try{out.before=normalize({version:1,pages:[{...p.before,before:undefined}]}).pages[0]}catch{}
+    if(p.locked===true)Object.assign(out,{locked:true,design:D.normalize(p.design??design)});
+    for(const k of ['before','candidate'])if(p[k])try{
+      const {title,background,tone,blocks}=p[k];
+      out[k]=normalize({version:1,pages:[{title,background,tone,blocks}]}).pages[0];
+      if(k==='candidate')out[k].mode=['page','all','range'].includes(p[k].mode)?p[k].mode:'page';
+    }catch{}
     return out;
   }
   function normalize(m){
     if(m?.version!==1 || !Array.isArray(m.pages)||!m.pages.length) throw new Error('対応するレイアウトJSONではありません');
     return {version:1,design:D.normalize(m.design),title:str(m.title,'無題の資料'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.slice(0,100).map((p,i)=>{
       if(!p || !Array.isArray(p.blocks)) throw new Error('ページの blocks がありません');
-      return {title:str(p.title,`ページ ${i+1}`),background:hex(p.background,'#ffffff'),...pageExtras(p),blocks:p.blocks.slice(0,400).map(s=>{
+      return {title:str(p.title,`ページ ${i+1}`),background:hex(p.background,'#ffffff'),...pageExtras(p,m.design),blocks:p.blocks.slice(0,400).map(s=>{
         if(!s || !['text','shape','image','ink'].includes(s.type)) return null;
         const b={id:id(),type:s.type,x:clamp(num(s.x,20),-4800,4800),y:clamp(num(s.y,20),-4800,4800),w:clamp(num(s.w,200),8,4800),h:clamp(num(s.h,70),8,4800)};
         if(s.type==='text') Object.assign(b,{text:str(s.text,'',16000),font:clamp(num(s.font,24),8,180),color:hex(s.color,'#1e2230'),fill:hex(s.fill,'transparent'),bold:s.bold===true});

@@ -12,6 +12,7 @@ _FIELDS = {
     "text": {"type": "string"}, "role": {"type": "string", "enum": ROLES}, "bold": {"type": "boolean"},
     "color": {"type": "string", "enum": TONES}, "fill": {"type": "string", "enum": ["none", "bg", "surface", "accent"]},
     "shape": {"type": "string", "enum": ["rect", "round", "ellipse"]}, "asset": {"type": "integer"},
+    "replaces": {"type": "integer"},
 }
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["blocks"],
@@ -35,7 +36,7 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 - 仮の文章や、作業の説明を載せません。
 
 ## 配置
-- 座標は左上が原点のCSSピクセルです。ページ寸法の中に収め、四辺に40以上の余白を取ります。帯などの図形は端まで伸ばせます。
+- 座標は左上が原点のCSSピクセルです。左右の余白は全ページ共通で design.margin です。内容の左端を x = margin、右端を x = width - margin にそろえます。上下にも margin と同じくらいの余白を取ります。帯などの図形だけは、ページの端まで伸ばせます。
 - blocks は背面から前面の順に並べます。文字どうしを重ねません。
 - 文字の大きさは role で決まり、design.fontSizes の値になります。行の高さは、その値に design.lineHeight を掛けた値です。
 - 全角1文字の幅は文字の大きさと同じです。「(w - 10) ÷ 文字の大きさ」を切り捨てた数が1行の文字数です。行数を数え、h は「行数 × 行の高さ + 8」以上にします。
@@ -48,7 +49,7 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 - ページに title は1つまで。見出しは heading、本文は body、補足は caption にします。
 
 ## 返答の項目
-- type は text、shape、asset のどれかです。使わない項目には、text は ""、role は "body"、bold は false、color は "text"、fill は "none"、shape は "rect"、asset は 0 を入れます。
+- type は text、shape、asset のどれかです。使わない項目には、text は ""、role は "body"、bold は false、color は "text"、fill は "none"、shape は "rect"、asset と replaces は 0 を入れます。
 - 箇条書きは text の中で「・」と改行を使います。
 - asset は今のページにある画像や手描きです。番号で指定し、縦横比を保ちます。指示がない限り、すべて残します。
 
@@ -63,6 +64,12 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 TASKS = {
     "page": "notes の指示に従い、このページを完成させます。notes が空なら、今の内容を保って配置と見た目を整えます。",
     "all": "全ページをそろえる作業の一部です。今の内容を保ち、notes があれば反映し、role、配色、余白を共通デザインに合わせて整えます。",
+    "range": """ページの一部だけを直す作業です。blocks のうち target が true の要素だけが対象です。
+- 返すのは、対象の要素を直したものだけです。対象でない要素は動かせず、返しても使われません。対象でない要素と重ねません。
+- 直す必要のない対象も、そのまま返します。返さなかった対象は消えます。消すのは、そう指示されたときだけです。
+- replaces には、置き換える要素の number を入れます。新しく足す要素は 0 にします。
+- すべて area の中に収めます。左右の余白の決まりより、area と元の位置を優先します。
+- notes の囲みは範囲を示すだけです。notes の言葉は、この範囲への指示として読みます。""",
 }
 
 
@@ -82,7 +89,7 @@ def build_prompt(request):
     for key, kind in (("blocks", list), ("notes", list), ("outline", list), ("design", dict)):
         if not isinstance(request.get(key), kind):
             raise ValueError("invalid request")
-    data = {k: request.get(k) for k in ("documentTitle", "outline", "page", "width", "height", "design", "assetCount", "blocks", "notes")}
+    data = {k: request.get(k) for k in ("documentTitle", "outline", "page", "width", "height", "design", "assetCount", "area", "blocks", "notes") if k in request}
     # 資料の文章が区切りを閉じられないよう、< はJSONの表記に置き換える。
     text = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     if len(text) > TEXT_LIMIT:
@@ -141,13 +148,13 @@ def explain(output):
     return AIError("failed", "AIの処理に失敗しました。通信状態を確認して、もう一度試してください。")
 
 
-def parse_result(text):
+def parse_result(text, allow_empty=False):
     try:
         result = json.loads(text)
     except ValueError:
         result = None
     blocks = result.get("blocks") if isinstance(result, dict) else None
-    if not isinstance(blocks, list) or not blocks or len(blocks) > 300 or not all(isinstance(b, dict) for b in blocks):
+    if not isinstance(blocks, list) or not (blocks or allow_empty) or len(blocks) > 300 or not all(isinstance(b, dict) for b in blocks):
         raise AIError("invalid", "AIの返答を読み取れませんでした。もう一度試してください。")
     return {"blocks": [{k: b.get(k) for k in _FIELDS} for b in blocks]}
 
@@ -182,4 +189,5 @@ def generate(request, cancelled=lambda: False, timeout=None):
         if process.returncode:
             raise explain((folder / "log.txt").read_text(encoding="utf-8", errors="replace"))
         result = folder / "result.json"
-        return parse_result(result.read_text(encoding="utf-8", errors="replace") if result.exists() else "")
+        return parse_result(result.read_text(encoding="utf-8", errors="replace") if result.exists() else "",
+                            allow_empty=request["mode"] == "range")
