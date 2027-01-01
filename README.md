@@ -2,7 +2,7 @@
 
 ページの上に指示を書き、AIに紙面を作らせて、確認してからPDFに書き出すローカルツールです。**ユーザーは指示役、生成はAI**です。Python標準ライブラリとブラウザーで動き、APIキーとnpmインストールは不要です。AIによる生成には、PCに入れた [Codex CLI](https://developers.openai.com/codex/cli) を使います（ChatGPTのアカウントが必要で、その利用枠を使います）。設定で [Claude Code](https://code.claude.com/docs/en/setup) に変えることもできます（Claude Consoleのアカウントが必要で、使った分だけ料金がかかります）。
 
-仕様と開発の決まりは `docs/` にあります: [基本仕様](docs/01-basic-spec.md)、[実装観点](docs/02-implementation.md)、[規則](docs/03-rules.md)、[テスト観点](docs/04-testing.md)、[スライドの種類](docs/05-slide-types.md)、[テーマ設定](docs/06-theme.md)、[Claudeでの生成](docs/07-claude.md)、[ブロックごとの設定](docs/08-block-design.md)、[AIへの指示で設定を変える](docs/09-ai-settings.md)、[画面の配置](docs/10-screen.md)。
+仕様と開発の決まりは `docs/` にあります: [基本仕様](docs/01-basic-spec.md)、[実装観点](docs/02-implementation.md)、[規則](docs/03-rules.md)、[テスト観点](docs/04-testing.md)、[スライドの種類](docs/05-slide-types.md)、[テーマ設定](docs/06-theme.md)、[Claudeでの生成](docs/07-claude.md)、[ブロックごとの設定](docs/08-block-design.md)、[AIへの指示で設定を変える](docs/09-ai-settings.md)、[画面の配置](docs/10-screen.md)、[PPTXで保存](docs/11-pptx.md)。
 
 ## Windowsで起動する
 
@@ -52,7 +52,13 @@ py -3 editor.py
 
 ### PPTXの編集
 
-「PPTXを開く」を使います。付属の `examples/editable-deck.pptx` で試せます。通常のテキストボックス・一部図形・埋め込みPNG/JPEG/GIF/WebPを編集可能なブロックに変換します。元ファイルは書き換えません。PowerPointへの再エクスポートは未対応です。マスタースライド、アニメーション、グループ、表、グラフ、画像トリミング、テーマ、特殊フォント、テキストの細かな書式や回転は完全再現しません。文字が枠をあふれる場合は、枠を広げるか、文字サイズをh1〜h5から選んでください。
+「PPTXを開く」を使います。付属の `examples/editable-deck.pptx` で試せます。通常のテキストボックス・一部図形・埋め込みPNG/JPEG/GIF/WebPを編集可能なブロックに変換します。元ファイルは書き換えません。PowerPointで続きを直すときは、下の「PPTXで保存」で新しいファイルを作ります。マスタースライド、アニメーション、グループ、表、グラフ、画像トリミング、テーマ、特殊フォント、テキストの細かな書式や回転は完全再現しません。文字が枠をあふれる場合は、枠を広げるか、文字サイズをh1〜h5から選んでください。
+
+### PPTXで保存
+
+「ファイル」の「PPTXで保存」を押すと、PowerPointで直せるファイルを作ります。ページを1枚の画像にするのではなく、文字は文字、表は表、棒・折れ線・円などのグラフは数値を直せる本物のグラフとして入ります。AIへの指示と、まだ採用していない修正案は入りません。ファイルはこのPCのブラウザーの中で作り、外へ送りません。
+
+文字の折り返しや影などの細かな見た目は、PowerPointで少し変わることがあります。配る前に開いて確かめてください。どれが何として入るかは、[PPTXで保存](docs/11-pptx.md) にあります。
 
 ## ローカルCodexプラグイン（任意）
 

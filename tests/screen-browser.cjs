@@ -14,7 +14,7 @@ const planned=(count,layout=true)=>{const d=doc(count);d.pages[0].blocks.at(-2).
 const choose=(tab,...at)=>tab.locator('#layers').selectOption(at.map(index=>({index})));
 
 // 部品の対応表（docs/10-screen.md）。場面ごとに、どの部品が、何回押せば使えるか。
-const always={docTitle:0,saveState:0,eraseSaved:1,new:1,open:1,save:1,pptx:1,tabSettings:0,print:0,undo:0,redo:0,zoom:0,generateAll:0};
+const always={docTitle:0,saveState:0,eraseSaved:1,new:1,open:1,save:1,pptx:1,savePptx:1,tabSettings:0,print:0,undo:0,redo:0,zoom:0,generateAll:0};
 const pages={addPage:0,pageUp:0,pageDown:0,dupPage:0,delPage:0,pageTitle:1,background:1,size:1};
 const PLACES={
  '何も選んでいないとき':{...always,...pages,lock:0,move:0,draw:0,drawHand:0,drawShape:0,image:0,revert:0,chooseType:0,fillType:0,showNotes:0,noteLayers:0,addText:0,addShape:0,generate:0,generateRange:0,layers:0},
@@ -23,7 +23,7 @@ const PLACES={
  '指示ペン':{inkColor:0,inkStroke:0},'手描きペン':{handColor:0,handStroke:0},'図形ペン':{shapeColor:0,shapeStroke:0},
  '設定':{...always,tabPage:0,setLook:0,setText:0,setFrame:0,setAi:0,designTemplate:0,designFont:0,designLine:0,resetSizes:0,'size-h1':0,'size-h2':0,'size-h3':0,'size-h4':0,'size-h5':0},
  '案が2ページ分あるとき':{...always,...pages,adopt:0,adoptAll:0,redoAi:0,discard:0},
- '設定と紙面の案があるとき':{docTitle:0,new:1,open:1,save:1,pptx:1,tabSettings:0,print:0,undo:0,redo:0,zoom:0,adopt:0,adoptAll:0,redoAi:0,discard:0,dropPlan:0},
+ '設定と紙面の案があるとき':{docTitle:0,new:1,open:1,save:1,pptx:1,savePptx:1,tabSettings:0,print:0,undo:0,redo:0,zoom:0,adopt:0,adoptAll:0,redoAi:0,discard:0,dropPlan:0},
  '採用した後':{revert:0,revertAll:0},
  '生成中':{cancelAi:0},
 };

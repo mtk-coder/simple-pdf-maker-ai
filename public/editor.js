@@ -793,9 +793,10 @@
   try{await store.erase()}catch{notify('保存した内容を消せませんでした。',true);return}
   endPause();restoreFailed=false;offerOthers([]);doc=M.fresh();pi=0;sel=null;undo=[];redo=[];$('saveBox').open=false;thumbs.changed();render();notify('保存した内容を消しました。');
  });
+ const fileName=()=>doc.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'layout';
  on('save',()=>{
   const a=make('a'),url=URL.createObjectURL(new Blob([JSON.stringify(doc,without('before','candidate','settingPlan'),2)],{type:'application/json'}));
-  a.href=url;a.download=(doc.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'layout')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  a.href=url;a.download=fileName()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
  });
  function readFile(k,fn){
   $(k).addEventListener('change',async e=>{
@@ -1202,6 +1203,19 @@
    return sheetEl(p,G.finished(p));
   }));
  }
+ // PPTXで保存。採用していない修正案の扱いと、知らせ方は、PDFと同じにする。
+ let exporting=false;
+ on('savePptx',async()=>{
+  if(exporting)return;exporting=true;$('savePptx').disabled=true;const n=doc.pages.length;
+  // 書き出しの途中で資料を直しても、混ざらないように、押した時点の内容を使う。
+  const copy=M.copy(doc),warn=copy.settingPlan||copy.pages.some(p=>p.candidate)?'まだ採用していない修正案があります。そのページは、修正前の内容がPPTXに出ます。':'';
+  try{
+   const bytes=await PdfPptxExport.build({doc:copy,sheet:p=>inDoc(copy,()=>sheetEl(p,G.finished(p))),blocksOf:p=>P.visible(G.finished(p)),progress:(i,all)=>{notify(`PPTXを書き出し中…（${i} / ${all}ページ）`);return new Promise(ok=>setTimeout(ok))}});
+   const url=URL.createObjectURL(new Blob([bytes],{type:PdfPptxExport.type})),a=make('a');a.href=url;a.download=fileName()+'.pptx';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+   notify([`PPTXを保存しました（${n}ページ）。文字の折り返しは、PowerPointで少し変わることがあります。`,warn].filter(Boolean).join('\n'),Boolean(warn));
+  }catch(error){console.error(error);notify(`PPTXを保存できませんでした。資料は変わっていません。もう一度試すか、PDFで保存してください。（${error instanceof Error?error.message:'原因不明'}）`,true)}
+  finally{exporting=false;$('savePptx').disabled=false}
+ });
  on('print',()=>{if(doc.settingPlan||doc.pages.some(p=>p.candidate))notify('まだ採用していない修正案があります。そのページは、修正前の内容がPDFに出ます。',true);else if(!notifyCut()){const clash=frameMessages();if(clash.length)notify(clash.join('\n'),true)}buildPrinter();window.print()});window.addEventListener('beforeprint',buildPrinter);
  // 窓の大きさ、知らせの行、左右の幅が変わったら、紙面を合わせ直す。
  new ResizeObserver(()=>{if(!drag&&fitted!==fits())renderStage()}).observe($('work'));
