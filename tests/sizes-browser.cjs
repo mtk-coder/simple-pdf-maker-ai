@@ -21,6 +21,7 @@ run('tabs by mouse and keyboard; h1-h5 sizes apply everywhere, validate, reset, 
   await tab.keyboard.press(key);assert.equal(await tab.evaluate(()=>document.activeElement.id),id);
   assert.deepEqual(await state(),id==='tabPage'?['true',true,false]:['false',false,true]);
  }
+ await tab.keyboard.press('Tab');assert.equal(await tab.evaluate(()=>document.activeElement.id),'setLook');
  await tab.keyboard.press('Tab');assert.equal(await tab.evaluate(()=>document.activeElement.id),'designTemplate');
  assert.ok(await tab.locator('#resetSizes').isDisabled());
  for(const [k,n] of Object.entries(D.defaultSizes()))assert.equal(await tab.inputValue('#size-'+k),String(n));

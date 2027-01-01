@@ -1,0 +1,132 @@
+// テーマ設定（全ページ共通）の項目、検証、色の計算、ロゴとヘッダー・フッターの配置。項目はここだけに定義し、設定画面はここから作る。
+// 値があるものだけを design.theme に残す。何も設定しない資料は、見た目もAIへの指示も変わらない。画面には依存しない。
+(function(root){
+  "use strict";
+  const option=(id,label)=>({id,label});
+  const slots=[option('headerLeft','ヘッダー 左'),option('headerCenter','ヘッダー 中央'),option('headerRight','ヘッダー 右'),option('footerLeft','フッター 左'),option('footerCenter','フッター 中央'),option('footerRight','フッター 右')];
+  const corners=[option('topLeft','左上'),option('topRight','右上'),option('bottomLeft','左下'),option('bottomRight','右下')];
+  // キーと選択肢のIDは保存データに残るので、公開後に変えたり消したりしない。
+  // tab は設定画面の置き場所、now はすぐに反映するか（ないものは次のAI生成から）、ai はAIへ渡すときのまとまり、auto は空欄の表示。
+  const fields=[
+    {key:'mainColor',label:'メイン',type:'color',tab:'look',group:'色',now:true,tone:'accent',ai:'colors'},
+    {key:'accentColor',label:'アクセント',type:'color',tab:'look',group:'色',now:true,tone:'highlight',ai:'colors'},
+    {key:'bgColor',label:'背景',type:'color',tab:'look',group:'色',now:true,tone:'bg',ai:'colors'},
+    {key:'audience',label:'読み手',type:'text',tab:'text',group:'読み手と目的',suggest:['社内','顧客','取引先','経営層','初心者','専門家','一般の方'],ai:'writing'},
+    {key:'purpose',label:'目的',type:'text',tab:'text',group:'読み手と目的',suggest:['提案','報告','説明','案内','依頼','教育','紹介'],ai:'writing'},
+    {key:'tone',label:'文体',type:'choice',tab:'text',group:'文章の調子',options:[option('polite','です・ます'),option('plain','である'),option('short','体言止め')],ai:'writing'},
+    {key:'amount',label:'情報量',type:'choice',tab:'text',group:'文章の調子',options:[option('less','少なめ（発表用）'),option('normal','標準'),option('more','多め（配布用）')],ai:'writing'},
+    {key:'formality',label:'かたさ',type:'choice',tab:'text',group:'文章の調子',detail:true,options:[option('soft','やわらかい'),option('normal','標準'),option('formal','かたい')],ai:'writing'},
+    {key:'logo',label:'ロゴ',type:'logo',tab:'frame',group:'ロゴ',now:true},
+    {key:'logoPosition',label:'ロゴの位置',type:'choice',tab:'frame',group:'ロゴ',now:true,auto:'右上',options:corners},
+    {key:'logoPages',label:'ロゴを出すページ',type:'choice',tab:'frame',group:'ロゴ',now:true,auto:'全ページ',options:[option('all','全ページ'),option('cover','表紙だけ')]},
+    {key:'pageNumber',label:'ページ番号',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'出さない',options:slots},
+    {key:'docTitle',label:'資料名',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'出さない',options:slots},
+    {key:'companyText',label:'会社名',type:'text',tab:'frame',group:'ヘッダー・フッター',now:true},
+    {key:'company',label:'会社名の位置',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'フッター 左',options:slots},
+    {key:'dateText',label:'日付',type:'date',tab:'frame',group:'ヘッダー・フッター',now:true},
+    {key:'date',label:'日付の位置',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'ヘッダー 右',options:slots},
+    {key:'labelText',label:'表示する文字',type:'text',tab:'frame',group:'ヘッダー・フッター',now:true,suggest:['社外秘','部外秘','関係者限り','案']},
+    {key:'label',label:'表示する文字の位置',type:'choice',tab:'frame',group:'ヘッダー・フッター',now:true,auto:'ヘッダー 左',options:slots},
+    {key:'frameOnCover',label:'表紙にも出す',type:'boolean',tab:'frame',group:'ヘッダー・フッター',now:true},
+  ];
+  const byKey=new Map(fields.map(f=>[f.key,f]));
+  const textLimit=60;
+  const defaults={logoPosition:'topRight',logoPages:'all',company:'footerLeft',date:'headerRight',label:'headerLeft'};
+  const isHex=v=>typeof v==='string'&&/^#[\da-f]{6}$/i.test(v);
+  const isDate=v=>{const m=typeof v==='string'&&/^(\d{4})(?:-(\d\d)(?:-(\d\d))?)?$/.exec(v);return Boolean(m)&&(!m[2]||m[2]>=1&&m[2]<=12)&&(!m[3]||m[3]>=1&&Number(m[3])<=new Date(Date.UTC(m[1],m[2],0)).getUTCDate())};
+  const limitOf=f=>f.limit??textLimit;
+  function valid(f,v){
+    if(f.type==='color')return isHex(v);
+    if(f.type==='choice')return f.options.some(o=>o.id===v);
+    if(f.type==='boolean')return v===true;
+    if(f.type==='date')return isDate(v);
+    if(f.type==='logo')return v!==null&&typeof v==='object'&&typeof v.id==='string'&&/^[\w-]{1,40}$/.test(v.id)&&Number.isFinite(v.ratio)&&v.ratio>=.05&&v.ratio<=50;
+    return typeof v==='string'&&v.trim()!==''&&v.length<=limitOf(f);
+  }
+  // 正しい値だけを残す。1つもなければ null。
+  function normalize(t){
+    const out={};
+    if(t!==null&&typeof t==='object')for(const f of fields)if(Object.hasOwn(t,f.key)&&valid(f,t[f.key]))out[f.key]=f.type==='logo'?{id:t.logo.id,ratio:t.logo.ratio}:t[f.key];
+    return Object.keys(out).length?out:null;
+  }
+  // 値を1つ変える。空にした項目は消し、全部が空なら theme ごと消す。
+  function set(design,key,value){
+    const next=normalize({...design.theme,[key]:value});
+    if(next)design.theme=next;else delete design.theme;
+  }
+
+  // ---- 色 ----
+  const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+  const mix=(a,b,t)=>'#'+rgb(a).map((v,i)=>Math.round(v*(1-t)+rgb(b)[i]*t).toString(16).padStart(2,'0')).join('');
+  const luminance=h=>rgb(h).map(v=>v/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0);
+  const contrast=(a,b)=>{const [x,y]=[luminance(a),luminance(b)].sort((p,q)=>q-p);return (x+.05)/(y+.05)};
+  const reads=(color,grounds,least=4.5)=>grounds.every(g=>contrast(color,g)>=least);
+  // 候補のうち、どの面でも読める最初の色。なければ、黒か白のうち差の大きいほう。
+  const pick=(candidates,grounds)=>candidates.find(c=>reads(c,grounds))??['#000000','#ffffff'].sort((a,b)=>Math.min(...grounds.map(g=>contrast(b,g)))-Math.min(...grounds.map(g=>contrast(a,g))))[0];
+  // 色合いを残したまま、読める濃さになるまで黒か白へ寄せる。
+  function adjust(color,grounds,least=4.5){
+    const to=pick([],grounds);
+    for(let t=0;t<1;t+=.05){const c=mix(color,to,t);if(reads(c,grounds,least))return c}
+    return to;
+  }
+  // テンプレートの配色に、選んだ色を重ねる。accentText と highlightText は、同じ色を文字に使うときの読める濃さ。
+  function colors(base,theme){
+    if(!theme?.mainColor&&!theme?.accentColor&&!theme?.bgColor)return base;
+    const bg=theme.bgColor??base.bg,accent=theme.mainColor??base.accent;
+    let surface=theme.mainColor||theme.bgColor?mix(bg,accent,.09):base.surface;
+    let text=pick([base.text,'#1b2634','#ffffff'],[bg,surface]);
+    if(!reads(text,[bg,surface])){surface=bg;text=pick([base.text],[bg])}
+    let muted=base.muted;for(let t=.35;!reads(muted,[bg,surface]);t-=.05)muted=mix(text,bg,Math.max(0,t));
+    const highlight=theme.accentColor??accent;
+    return {bg,surface,accent,onAccent:pick(['#ffffff',text],[accent]),text,muted,highlight,onHighlight:pick(['#ffffff',text],[highlight]),accentText:adjust(accent,[bg,surface]),highlightText:adjust(highlight,[bg,surface])};
+  }
+  // 選んだ色のままでは読みにくく、文字色を変えた組み合わせ。
+  function colorWarnings(c){
+    return [['メイン','accent'],['アクセント','highlight']].filter(([,k])=>c[k+'Text']&&c[k+'Text']!==c[k]&&c[k]!==c.bg&&(k==='accent'||c.highlight!==c.accent)).map(([name])=>name);
+  }
+
+  // ---- ロゴとヘッダー・フッター ----
+  const LOGO={w:140,h:36},GAP=12;
+  const showDate=value=>value.split('-').map((p,i)=>Number(p)+'年月日'[i]).join('');
+  const textWidth=(text,size)=>[...text].reduce((n,c)=>n+(/[\u0000-\u00ff\uff61-\uff9f]/.test(c)?.62:1),0)*size;
+  // アプリが紙面の端に描くもの。items は描く位置、top と bottom は本文に使えない高さ、fits は文字どうしが重ならないか。
+  function frame({theme,size,width,height,margin,number,title,cover}){
+    if(!theme)return null;
+    const value=key=>theme[key]??defaults[key],shown=!cover||theme.frameOnCover;
+    const words=!shown?[]:[['label',theme.labelText],['docTitle',title],['company',theme.companyText],['date',theme.dateText&&showDate(theme.dateText)],['pageNumber',String(number)]].filter(([k,t])=>value(k)&&t);
+    const logo=theme.logo&&(cover||value('logoPages')==='all')?value('logoPosition'):null;
+    if(!words.length&&!logo)return null;
+    const edge=Math.round(Math.max(10,Math.min(32,margin*.45))),line=Math.ceil(size*1.4),items=[];let fits=true;
+    const inset={};
+    for(const band of ['header','footer']){
+      const here=words.filter(([k])=>value(k).startsWith(band)),side=logo?.startsWith(band==='header'?'top':'bottom')?(logo.endsWith('Left')?'Left':'Right'):null;
+      if(!here.length&&!side){inset[band]=0;continue}
+      const h=Math.max(here.length?line:0,side?LOGO.h:0),y=band==='header'?edge:height-edge-h;
+      const ratio=theme.logo?.ratio??1,lw=Math.round(Math.min(LOGO.w,LOGO.h*ratio)),lh=Math.round(lw/ratio);
+      if(side)items.push({kind:'logo',id:theme.logo.id,x:side==='Left'?margin:width-margin-lw,y:Math.round(y+(h-lh)/2),w:lw,h:lh});
+      const room=width-margin*2,used={};
+      for(const at of ['Left','Center','Right']){
+        const text=here.filter(([k])=>value(k)===band+at).map(([,t])=>t).join('　');
+        const skip=side===at?lw+GAP:0;used[at]=skip+(text?Math.ceil(textWidth(text,size))+2:0);
+        if(!text)continue;
+        const w=Math.min(room-skip,used[at]-skip),x=at==='Left'?margin+skip:at==='Right'?width-margin-skip-w:Math.round((width-w)/2);
+        items.push({kind:'text',text,align:at.toLowerCase(),size,x,y:Math.round(y+(h-line)/2),w,h:line});
+      }
+      if(used.Center?Math.max(used.Left,used.Right)+GAP+used.Center/2>room/2:used.Left+used.Right+(used.Left&&used.Right?GAP:0)>room)fits=false;
+      inset[band]=edge+h+GAP;
+    }
+    return {items,top:inset.header,bottom:inset.footer,fits};
+  }
+
+  // ---- AIへ渡す形 ----
+  // 設定した項目だけを、名前の付いた構造で渡す。色は、段階や配色と同じ場所（colors）にも実際の値が入る。
+  function describe(theme,frame){
+    if(!theme)return null;
+    const out={};
+    for(const f of fields)if(f.ai&&theme[f.key]!==undefined)(out[f.ai]??={})[f.key]=f.type==='choice'?f.options.find(o=>o.id===theme[f.key]).label:theme[f.key];
+    if(frame)out.drawnByApp=frame.items.map(i=>i.kind==='logo'?'ロゴ':i.text);
+    return Object.keys(out).length?out:null;
+  }
+  const exports={fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
+  if(typeof module!=="undefined")module.exports=exports;else root.PdfTheme=exports;
+})(globalThis);

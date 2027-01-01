@@ -1,0 +1,22 @@
+{
+  "mainColor": [],
+  "accentColor": [],
+  "bgColor": [],
+  "audience": [],
+  "purpose": [],
+  "tone": ["polite","plain","short"],
+  "amount": ["less","normal","more"],
+  "formality": ["soft","normal","formal"],
+  "logo": [],
+  "logoPosition": ["topLeft","topRight","bottomLeft","bottomRight"],
+  "logoPages": ["all","cover"],
+  "pageNumber": ["headerLeft","headerCenter","headerRight","footerLeft","footerCenter","footerRight"],
+  "docTitle": ["headerLeft","headerCenter","headerRight","footerLeft","footerCenter","footerRight"],
+  "companyText": [],
+  "company": ["headerLeft","headerCenter","headerRight","footerLeft","footerCenter","footerRight"],
+  "dateText": [],
+  "date": ["headerLeft","headerCenter","headerRight","footerLeft","footerCenter","footerRight"],
+  "labelText": [],
+  "label": ["headerLeft","headerCenter","headerRight","footerLeft","footerCenter","footerRight"],
+  "frameOnCover": []
+}

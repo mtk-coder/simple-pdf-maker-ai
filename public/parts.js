@@ -193,7 +193,7 @@
       const tr=html('tr',style);
       cells.forEach((text,j)=>{
         const strong=data.emphasis.includes(j),cell=html(tag,{textAlign:data.columns[j].align??(numeric[j]?'right':'left'),padding:`6px ${PAD}px`,fontWeight:tag==='th'||strong||style.total?'700':'400',
-          borderBottom:`1px solid ${colors.muted}55`,...(tag==='th'?{background:strong?colors.accent:colors.surface,color:strong?colors.onAccent:colors.text}:strong?{background:colors.surface}:{})},text);
+          borderBottom:`1px solid ${colors.muted}55`,...(tag==='th'?{background:strong?colors.highlight??colors.accent:colors.surface,color:strong?colors.onHighlight??colors.onAccent:colors.text}:strong?{background:colors.surface}:{})},text);
         if(tag==='th')cell.scope='col';
         tr.append(cell);
       });
@@ -228,7 +228,7 @@
     for(const b of l.bars){
       if(b.value===null)continue;
       const rest=!many&&data.emphasis.length>0&&!data.emphasis.includes(b.category);
-      out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill:many?D.series[b.series]:rest?D.restColor(colors):colors.accent}));
+      out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill:many?D.series[b.series]:rest?D.restColor(colors):colors.highlight??colors.accent}));
     }
     for(const k of l.legend)out.append(svg('rect',{x:k.x,y:k.y,width:11,height:11,rx:2,fill:D.series[k.series]}));
     for(const t of l.texts)out.append(svg('text',{x:t.x,y:t.y,'font-size':t.size,'font-weight':t.bold?700:400,'text-anchor':t.anchor,'dominant-baseline':'central',fill:t.tone==='muted'?colors.muted:colors.text},t.text));
