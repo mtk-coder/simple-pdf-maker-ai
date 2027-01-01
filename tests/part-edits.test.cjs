@@ -44,6 +44,7 @@ test('中身が決まらない行は足さず、使えない変更は理由を�
   const owned=line();owned.items.forEach(s=>s.lane='店長');
   const more=propose(live(part('timeline',owned)),[edit('','','add'),edit('new1.head','検査'),edit('new1.date','2027-04-21'),edit('new1.end','2027-04-21')]);
   assert.deepEqual(data(more).items[2],{date:'2027-04-21',end:'2027-04-21',head:'検査'});assert.ok(!more.missing);
+  assert.deepEqual(more.changed.slice(0,2),['時間軸: 行を追加','時間軸 足した行 / 名前: 「検査」']);assert.ok(!more.changed.join().includes('→'),'仮の値は見せない');
   // 開始を今の終了より後にしても、終了も一緒に直っていれば当てる。
   const both=propose(live(part('timeline',line())),[edit('r0.date','2027-05-01'),edit('r0.end','2027-05-09')]);
   assert.deepEqual([data(both).items[0].date,data(both).items[0].end,both.missing],['2027-05-01','2027-05-09',undefined]);

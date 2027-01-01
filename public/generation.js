@@ -102,7 +102,7 @@
       const before=field.get(data),value=(commas?e.value.trim().replace(/^([+-]?)(\d{4,})(?=(\.\d+)?$)/,(m,sign,n)=>sign+n.replace(/\B(?=(\d{3})+$)/g,',')):e.value).slice(0,field.max),where=`${name} ${section.label(data)} / ${field.label}`;if(before===value){if(made)given[made[1]-1].add(field.key);return}
       attempt(d=>field.set(d,value));const now=list().find(s=>s.key===rowOf(row)).fields.find(f=>f.key===field.key).get(data);
       if(made)given[made[1]-1].add(field.key);
-      if(now!==before)changed.push({text:`${where}: ${quote(before)}→${quote(now)}`,label:`${name} ${field.label}`,before:made?'':before,now,...(made?{made:Number(made[1])}:{})});
+      if(now!==before)changed.push({text:made?`${name} 足した行 / ${field.label}: ${quote(now)}`:`${where}: ${quote(before)}→${quote(now)}`,label:`${name} ${field.label}`,before:made?'':before,now,...(made?{made:Number(made[1])}:{})});
     };
     for(const e of edits.filter(e=>e.op==='add'))try{add(e)}catch(error){rejected.push([e,error.message])}
     // 開始と終了のように、片方だけでは決まりに合わないものがあるので、残りをもう一度試す。
