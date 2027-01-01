@@ -43,6 +43,8 @@ class Tools:
 def assemble(settings, data, notes, label):
     """種類を選んだページ。フォームの入力を読み、置けるものを上から順に置く。"""
     tools = Tools(settings)
+    if label is None:
+        return untyped(tools, data, notes)
     if "put_cards" in tools.names or os.environ.get("FAKE_PLANNER"):
         types = json.loads((Path(__file__).parent.parent / "public" / "slide-types.json").read_text(encoding="utf-8"))["types"]
         kind = next(t["id"] for t in types if t["label"] == label)
@@ -95,6 +97,32 @@ def assemble(settings, data, notes, label):
         tools("finish_page")
 
 
+def untyped(tools, data, notes):
+    """種類を選ばない、新しいページ。今の方法の模擬と同じ紙面を、ツールで組み立てる。「4月=1200」があればグラフと表も置く。"""
+    def place(name, **args):
+        # 高さの足りない文章は1度断られる。画面側が枠を広げることも確かめるため、そのまま置き直す。
+        return tools(name, **args)["ok"] or tools(name, **args)["ok"]
+    if "作れない" in notes:
+        tools("report_missing", what="対象の期間", reason="何の記録か分からないため", handling="")
+        tools("finish_page")
+        return
+    if "壊れた" in notes:
+        return
+    if "空" not in notes:
+        box = dict(x=48, w=690)
+        place("put_shape", x=0, y=0, w=data["width"], h=140, shape="rect", fill="accent")
+        place("put_text", **box, y=40, h=70, text=f"生成した表題{data['page']}", level="h1")
+        place("put_text", **box, y=180, h=20, text="日本語の本文です。漢字、ひらがな、カタカナ、全角記号「」を含み、枠の幅に合わせて折り返します。" * 2, level="h3")
+        place("put_text", **box, y=220, h=40, text="次の見出し", level="h2", color="accent")
+        pairs = re.findall(r"(\S+?)=([\d.]+)", notes)
+        if pairs:
+            place("put_chart", **box, y=270, h=300, title="指示のグラフ", kind="bar", categories=[k for k, _ in pairs], series=[{"name": "", "values": [float(v) for _, v in pairs]}], sources=["n1"])
+            place("put_table", **box, y=590, h=200, title="指示の表", columns=["項目", "値"], rows=[list(p) for p in pairs], sources=["n1"])
+        for n, b in enumerate(b for b in data["blocks"] if b["type"] == "asset"):
+            place("put_asset", asset=n + 1, x=48, y=800 if pairs else 500, w=200, h=100)
+    tools("finish_page")
+
+
 def main():
     if sys.argv[1:] == ["features", "list"]:
         print("\n".join(f"{name:<40} stable             true" for name in FEATURES))
@@ -116,7 +144,8 @@ def main():
         time.sleep(60)
     settings = dict(v.split("=", 1) for flag, v in zip(args, args[1:]) if flag == "-c")
     if "mcp_servers.slide.command" in settings:
-        return assemble(settings, data, notes, re.search(r"## 紙面の種類\n.*?「(.+?)」（", prompt).group(1))
+        kind = re.search(r"## 紙面の種類\n(?!- ).*?「(.+?)」（", prompt)
+        return assemble(settings, data, notes, kind and kind.group(1))
     out = Path(args[args.index("--output-last-message") + 1])
     if "壊れた" in notes:
         out.write_text("not json", encoding="utf-8")

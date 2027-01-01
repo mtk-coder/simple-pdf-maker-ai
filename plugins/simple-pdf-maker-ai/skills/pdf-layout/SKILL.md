@@ -18,6 +18,7 @@ description: PDF構成、編集可能なプレビュー、画像・文字ブロ�
 - 表とグラフには、任意で `title`、`source`（出典）、`emphasis`（強調する列か項目の番号。0から数える）を付けられる。グラフは `"showValues":false` で数値を隠せる。1ページに合わせて12個まで。例は `examples/parts.json`。
 - テーマ設定は `design.theme`。項目は `public/theme.js` にある。例: `{"mainColor":"#0b6b5d","tone":"polite","pageNumber":"footerRight"}`。既存の資料の `theme`、ルートの `assets`、固定ページの `frame` は消さずに残す。ページ番号、ヘッダー、フッター、ロゴはアプリが描くので、設定があるときはブロックで作らない。`headingStyle` があるときは、見出しの下線、帯、左線も作らない。
 - ページの種類は、任意で `"slideType":"chart.bar"`。次のアプリ内のAI生成で使う紙面の型で、付けても見た目は変わらない。使えるIDは `public/slide-types.json` の `types` にある115種類。
+- アプリで新しく作ったページには `"method":"tools"` が付く。種類を選ばないときの生成の方法の印なので、既存のJSONを直すときは、あれば残し、なければ足さない。
 - 種類に渡す内容は `"input":{"common":{"title":"表題","message":"伝えたいこと"},"group":{"chart":{"unit":"万円"}},"content":{"chart.bar":{"data":{"columns":["分類","売上"],"rows":[["4月","1,200"]]}}}}`。数値も文字列で書き、空欄は省く。項目のキーは `public/slide-types.json` にある。資料にない内容を入れない。既存ページの `slideType`、`input`、画像の `ref` と `fit` は消さずに残す。
 - 共通デザインは、ルートの `design:{"template":"business","font":"gothic","line":"normal"}`。`template` は business / simple / natural / pop、`font` は gothic / meiryo / mincho / ud、`line` は narrow / normal / wide / xwide。h1〜h5 の大きさを変えるときだけ `"sizes":{"h1":…,"h2":…,"h3":…,"h4":…,"h5":…}` を足す（8〜180の整数で、大きい順。5つとも書く）。`design` を省略すると、ブロックに書いた値のまま表示する。
 - `design` を使うときは、テキストに `level`（h1 表題 / h2 見出し / h3 本文 / h4 補足・表 / h5 注記）と `colorTone`（text / muted / accent / onAccent）、図形とテキストの面に `fillTone`（bg / surface / accent）、ページに `"tone":"bg"` を付ける。文字サイズと色はアプリが決める。

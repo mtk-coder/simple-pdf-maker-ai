@@ -135,7 +135,7 @@
    const head=make('strong'),list=make('ul');head.textContent=title;
    list.append(...items.map(text=>{const li=make('li');li.textContent=text;return li}));return [head,list];
   }));
-  if(groups.length){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、「内容を入力」かページ上の指示を直して、もう一度生成します。';box.append(tip)}
+  if(groups.length){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、'+(page().slideType?'「内容を入力」か':'')+'ページ上の指示を直して、もう一度生成します。';box.append(tip)}
  }
  function renderStage(){
   renderCompare();stageLayout();

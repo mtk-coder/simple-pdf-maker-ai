@@ -5,8 +5,9 @@
   const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,T=node?require('./types.js'):root.PdfTypes,P=node?require('./parts.js'):root.PdfParts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
-  // カードに載せた画像は、種類を選んだページだけで渡す。ほかの生成では、カードと一緒に残す。
-  const isTyped=(p,mode)=>mode!=='range'&&Boolean(p.slideType);
+  // カードに載せた画像は、ツールで組み立てるページだけで渡す。ほかの生成では、カードと一緒に残す。
+  // ツールで組み立てるのは、種類を選んだページと、印（method）の付いた新しいページ。範囲指定では使わない。
+  const usesTools=(p,mode)=>mode!=='range'&&Boolean(p.slideType||p.method==='tools');
   const shown=(p,typed)=>typed?finished(p):P.visible(finished(p));
   const assets=(p,typed)=>shown(p,typed).filter(b=>['image','ink','part'].includes(b.type));
   const partLabel=P.labels;
@@ -144,10 +145,10 @@
 
   // ratioOf は、画像の元の縦横比を返す。
   function request(doc,index,mode,ratioOf=b=>b.w/b.h){
-    const p=doc.pages[index],typed=isTyped(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
+    const p=doc.pages[index],typed=usesTools(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
     const mark=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
-    return {mode,...(typed?{slideType:p.slideType,input:T.current(p,number)}:{}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
+    return {mode,...(!typed?{}:p.slideType?{slideType:p.slideType,input:T.current(p,number)}:{method:p.method}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
       design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
       blocks:shown(p,typed).map(b=>{
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
@@ -168,7 +169,7 @@
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null){
-    const p=doc.pages[index],typed=isTyped(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),report={changes:[],missing:[]};
+    const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),report={changes:[],missing:[]};
     // 範囲の中の部品の中身。位置が返らなくても、直した部品は元の場所に残す。
     const edited=new Map();
     if(part)part.targets.forEach((b,i)=>{

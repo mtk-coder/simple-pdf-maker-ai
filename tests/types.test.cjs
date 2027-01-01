@@ -67,7 +67,7 @@ test('依頼には、今の種類の入力、画像の番号、部品の元デ�
   const r=G.request(d,0,'page',()=>2);
   assert.deepEqual([r.slideType,r.input.content.image,r.blocks[1].ratio],['visual.photo-text',2,2]);assert.deepEqual(r.blocks[2].data.rows,[['1']]);assert.ok(!JSON.stringify(r).includes('1,200'));
   const range=G.request(d,0,'range');assert.ok(!('slideType' in range)&&!('data' in range.blocks[2]));
-  delete d.pages[0].slideType;assert.ok(!('data' in G.request(d,0,'page').blocks[2]));
+  delete d.pages[0].slideType;delete d.pages[0].method;assert.ok(!('data' in G.request(d,0,'page').blocks[2]));
   d.pages[0].slideType='visual.photo-text';d.pages[0].input.content['visual.photo-text'].image='gone';assert.equal(G.request(d,0,'page').input.content.image,0);
 });
 test('利用枠を使う前に、明らかな不足を見つける',()=>{

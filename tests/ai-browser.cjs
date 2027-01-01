@@ -45,7 +45,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
 
   // 失敗、返答の破損、中止のどれでも内容が変わらない。
   await openPage(2);
-  for(const [value,message] of [['失敗させる','AIの処理に失敗しました'],['壊れた返答','読み取れませんでした'],['未ログイン','ログインしていません']]){
+  for(const [value,message] of [['失敗させる','AIの処理に失敗しました'],['壊れた返答','紙面を完成できませんでした'],['未ログイン','ログインしていません']]){
    await note(value);const kept=await saved();
    await tab.click('#generate');await notice(message);assert.deepEqual(await saved(),kept);
    await tab.click('#delete');

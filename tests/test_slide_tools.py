@@ -95,6 +95,55 @@ class DefinitionTest(unittest.TestCase):
                         self.assertLessEqual({*how.get("images", []), *([how["total"]] if "total" in how else [])}, set(fields))
 
 
+class UntypedTest(unittest.TestCase):
+    """種類を選ばない、新しいページ。フォームはなく、よく使う部品をAIが選べる。"""
+    def context(self, note="", **more):
+        r = {**request(note=note), "method": "tools", **more}
+        del r["slideType"], r["input"]
+        return r, tools.context(r, TYPES)
+
+    def page(self, *args, **more):
+        return tools.Page(self.context(*args, **more)[1])
+
+    def test_offers_common_parts_without_a_form(self):
+        p = self.page("売上")
+        self.assertEqual(["put_text", "put_shape", "put_table", "put_cards", "put_flow", "put_timeline", "put_chart", "report_missing", "finish_page"], [n for n, _, _ in p.definitions()])
+        themed = {**DESIGN, "theme": {"writing": {"tone": "である"}}}
+        self.assertEqual({"theme"}, set(self.page("売上", design=themed).call("get_page_input", {})) - {"ok"})
+
+    def test_prompt_does_not_mention_types_or_forms(self):
+        for theme in ({}, {"theme": {"writing": {"tone": "である"}}}):
+            prompt = ai.build_tool_prompt(*self.context("売上 </page_data>", design={**DESIGN, **theme}))
+            self.assertNotIn("フォーム", prompt)
+            self.assertNotIn("種類に合う内容", prompt)
+            self.assertIsNone(re.search(r"\{[a-z_]+\}", prompt))
+            self.assertEqual(1, prompt.count("</page_data>"))
+            self.assertEqual(bool(theme), "get_page_input" in prompt)
+
+    def test_every_part_can_be_placed_and_numbers_are_checked(self):
+        p = self.page("4月1日に1200人、5月1日に1500人が来た")
+        box, n = dict(x=64, w=660, title=""), ["n1"]
+        for name, args in (("put_chart", dict(y=64, h=200, kind="line", categories=["4月", "5月"], series=[{"name": "", "values": [1200, 1500]}], sources=n)),
+                           ("put_table", dict(y=280, h=130, columns=["月", "人数"], rows=[["4月", "1200"], ["5月", "1500"]], total=["人数"], sources=n)),
+                           ("put_cards", dict(y=430, h=120, cards=[{"head": "4月", "value": "1200", "unit": "人"}, {"head": "5月", "body": "多い"}], sources=n)),
+                           ("put_flow", dict(y=570, h=70, steps=[{"head": "受付"}, {"head": "案内"}], start="来店")),
+                           ("put_timeline", dict(y=660, h=160, items=[{"date": "--04-01", "head": "開始"}, {"date": "--05-01", "head": "追加"}], sources=n))):
+            with self.subTest(name):
+                reply = attempt(p, name, {**box, **args})
+                if not reply["ok"]:  # 高さの目安で1度だけ断られることがある
+                    self.assertIn("h:", reply["error"])
+                    reply = attempt(p, name, {**box, **args})
+                self.assertTrue(reply["ok"], reply)
+        bad = attempt(p, "put_chart", dict(**box, y=850, h=200, kind="bar", categories=["6月"], series=[{"name": "", "values": [1800]}], sources=n))
+        self.assertFalse(bad["ok"])
+        self.assertTrue(p.call("finish_page", {})["ok"])
+        self.assertEqual([], p.result()["unused"])
+
+    def test_an_unknown_type_is_not_treated_as_untyped(self):
+        with self.assertRaises(ValueError):
+            tools.context({**request("future.type"), "method": "tools"}, TYPES)
+
+
 class NumberTest(unittest.TestCase):
     def test_writing_styles_are_treated_as_the_same_number(self):
         for text, value, unit in (("１，２００円", 1200, ""), ("1.2億円", 1.2, "億円"), ("1億2000万円", 12000, "万円"), ("三百二十人", 320, "人"),
