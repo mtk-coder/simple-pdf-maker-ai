@@ -667,7 +667,7 @@
   // この部品で選べる色。変えても見た目が変わらない色は出さない。
   function colorFields(b,design,images){
     const draw=colors=>element({...b,colors},design,images).outerHTML,now=draw(b.colors);
-    return D.colorFields(b).filter(f=>f.key==='fill'||b.colors?.[f.key]!==undefined||draw({...b.colors,[f.key]:'#12ab34'})!==now);
+    return D.colorFields(b).filter(f=>f.key==='fill'||f.look||b.colors?.[f.key]!==undefined||draw({...b.colors,[f.key]:'#12ab34'})!==now);
   }
   const exports={colorFields,limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,comparisons,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfParts=exports;

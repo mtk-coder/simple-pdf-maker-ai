@@ -70,18 +70,27 @@ class PromptTest(unittest.TestCase):
                 self.assertEqual(bool(extra), "remove_asset を呼びます" in after)
                 self.assertEqual(not extra, "removed にその asset" in after)
                 self.assertNotIn("{how}", after)
+                self.assertNotIn("{look}", after)
+                self.assertEqual(mode == "range" or bool(extra), ai.DRAWN_LOOK in after)
 
     def test_arrows_are_offered_only_for_described_drawings(self):
-        seen = []
+        seen, same = [], []
 
         class Engine(ai.CodexRun):
             def start(self, folder, prompt, image, names, schema):
-                seen.append(schema["properties"]["blocks"]["items"]["properties"]["shape"]["enum"])
+                item = schema["properties"]["blocks"]["items"]
+                seen.append(item["properties"]["shape"]["enum"])
+                same.append(set(item["required"]) == set(item["properties"]))
                 raise ai.AIError("stop", "")
         for note in ({"kind": "text", "text": "矢印"}, {"kind": "pen", "points": [[0, 0]], "description": "右向きの矢印"}):
             with self.assertRaises(ai.AIError):
                 ai.generate(request(notes=[note]), engine=Engine())
         self.assertEqual([["rect", "round", "ellipse"], ["rect", "round", "ellipse", *slide_tools.ARROWS]], seen)
+        # 範囲指定では、矢印と見た目の設定の両方を使える。
+        with self.assertRaises(ai.AIError):
+            ai.generate(request(mode="range", notes=[{"kind": "pen", "points": [[0, 0]], "description": "右向きの矢印"}]), engine=Engine())
+        self.assertEqual(slide_tools.ARROWS, seen[-1][3:])
+        self.assertEqual([True] * 3, same)
 
     def test_removed_shapes_are_read_only_when_asked_for(self):
         text = '{"blocks":[{"type":"text"}],"removed":[1,"2",null]}'
@@ -92,6 +101,26 @@ class PromptTest(unittest.TestCase):
     def test_only_five_levels_are_offered(self):
         self.assertEqual(["h1", "h2", "h3", "h4", "h5"], ai.SCHEMA["properties"]["blocks"]["items"]["properties"]["level"]["enum"])
         self.assertNotIn("fontSize", ai.parse_result('{"blocks":[{"level":"h1","fontSize":55}]}')["blocks"][0])
+
+    def test_block_settings_are_offered_only_for_range_and_tools(self):
+        self.assertNotIn("style", ai.build_prompt(request()))
+        prompt = ai.build_prompt(request(mode="range"))
+        for word in ("中央揃えは align", "angle", "pin が true", *slide_tools.SETTINGS):
+            self.assertIn(word, prompt)
+        self.assertNotIn("style", ai.SCHEMA["properties"]["blocks"]["items"]["properties"])
+        item = ai.RANGE_SCHEMA["properties"]["blocks"]["items"]
+        self.assertEqual(set(item["properties"]), set(item["required"]))
+        pairs = [{"key": k, "value": v} for k, v in (("align", "center"), ("angle", "-5"), ("italic", "true"), ("list", "none"), ("shadow", "濃い"), ("corner", "1e9"), ("color", "red"), ("align2", "x"))]
+        self.assertEqual({"align": "center", "angle": -5, "italic": True, "list": "none"}, ai.parse_result(json.dumps({"blocks": [{"style": pairs}]}))["blocks"][0]["style"])
+        for bad in (None, "x", [1], [{"key": ["a"], "value": "b"}]):
+            self.assertNotIn("style", ai.parse_result(json.dumps({"blocks": [{"style": bad}]}))["blocks"][0])
+        design = {"template": "ビジネス", "lineHeight": 1.5, "margin": 64, "levels": {k: {"use": k, "size": n} for k, n in zip(ai.LEVELS, (28, 24, 20, 16, 13))}}
+        for blocks, has in (([], False), ([{"type": "text", "x": 1, "y": 1, "w": 9, "h": 9, "text": "あ", "style": {"align": "center"}}], True)):
+            r = request(method="tools", design=design, blocks=blocks)
+            prompt = ai.build_tool_prompt(r, slide_tools.context(r, ai.slide_types()))
+            self.assertIn(ai.STYLE_RULES, prompt)
+            self.assertEqual(has, ai.STYLE_TOOLS in prompt)
+            self.assertEqual(has, '"style": {"align": "center"}' in prompt)
 
     def test_rejects_invalid_and_oversized_requests(self):
         for bad in (None, {}, request(mode="other"), request(notes="x")):

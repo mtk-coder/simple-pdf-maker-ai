@@ -44,7 +44,7 @@ run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told 
  assert.equal(await shape().locator('path').count(),2);const tidy=(await drawn())[0];
  await button('描いたまま').click();assert.equal(await shape().locator('path').count(),0);assert.equal(await shape().locator('polyline').count(),2);assert.equal((await drawn())[0].asDrawn,true);assert.deepEqual(await pressed(),['drawShape']);
  await shot('shapepen-as-drawn');await button('整えた形').click();assert.deepEqual((await drawn())[0],tidy);
- await tab.locator('#inspector select').selectOption('ellipse');assert.deepEqual(await forms(),['ellipse']);assert.deepEqual((await drawn())[0].points,tidy.points);await undo();assert.deepEqual(await drawn(),[tidy]);
+ await tab.locator('#inspector select:not([data-setting])').selectOption('ellipse');assert.deepEqual(await forms(),['ellipse']);assert.deepEqual((await drawn())[0].points,tidy.points);await undo();assert.deepEqual(await drawn(),[tidy]);
  // 矢印を2本に分けて描いても、四角を4本で描いても1つになる。「線ごとに分ける」で戻せる。十字は2本のまま。
  await stroke([[450,700],[620,700]]);assert.deepEqual(await forms(),['rect','line']);await stroke([[595,682],[620,700],[595,718]]);assert.deepEqual(await forms(),['rect','arrow']);
  await undo();assert.deepEqual(await forms(),['rect','line']);await tab.keyboard.press('Control+Shift+z');await button('線ごとに分ける').click();assert.deepEqual(await forms(),['rect','line',null]);await undo();
@@ -54,8 +54,8 @@ run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told 
  // 選ぶ、動かす、大きさ、色、太さ。図形の中の文字は、そのまま選べる。
  await load(doc());await tab.click('#drawShape');await stroke([[40,40],[380,40],[380,150],[40,150],[40,44]]);await tab.click('#move');
  await tab.mouse.click(...await at([150,80]));assert.equal(await tab.locator('#stage .selected').getAttribute('data-id'),(await saved()).pages[0].blocks[0].id);
- await tab.mouse.click(...await at([200,40]));let was=(await drawn())[0];assert.equal(await tab.locator('#stage .selected').getAttribute('data-id'),was.id);
- await stroke([[200,40],[230,240]]);let now=(await drawn())[0];assert.ok(Math.abs(now.x-was.x-30)<=1&&Math.abs(now.y-was.y-200)<=1&&now.w===was.w);await undo();assert.deepEqual(await drawn(),[was]);
+ await tab.mouse.click(...await at([100,40]));let was=(await drawn())[0];assert.equal(await tab.locator('#stage .selected').getAttribute('data-id'),was.id);
+ await tab.keyboard.down('Alt');await stroke([[200,40],[230,240]]);await tab.keyboard.up('Alt');let now=(await drawn())[0];assert.ok(Math.abs(now.x-was.x-30)<=1&&Math.abs(now.y-was.y-200)<=1&&now.w===was.w);await undo();assert.deepEqual(await drawn(),[was]);
  await tab.mouse.click(...await at([200,40]));const knob=await tab.locator('#stage .handle').boundingBox();await tab.mouse.move(knob.x+4,knob.y+4);await tab.mouse.down();await tab.mouse.move(knob.x+64,knob.y+44,{steps:4});await tab.mouse.up();
  now=(await drawn())[0];assert.ok(now.w>was.w+40&&now.h>was.h+30&&now.x===was.x);await undo();
  await tab.mouse.click(...await at([200,40]));await tab.getByLabel('線の色').fill('#aa3300');await tab.getByLabel('線の色').dispatchEvent('change');await tab.getByLabel('線の太さ').fill('9');await tab.getByLabel('線の太さ').press('Tab');

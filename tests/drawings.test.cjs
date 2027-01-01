@@ -1,6 +1,7 @@
 // 絵の説明と線のまとまり、図形ペンの図形の保存と、AIとの受け渡し。画面には依存しない。
 const test=require('node:test'),assert=require('node:assert/strict');
 const M=require('../public/model.js'),G=require('../public/generation.js'),D=require('../public/design.js');
+const L=require('../public/look.js'),S=require('../public/shapes.js');
 const strip=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 const text=(more={})=>({id:M.id(),type:'text',x:64,y:60,w:300,h:60,text:'本文',font:20,color:'#1b2634',fill:'transparent',bold:false,level:'h3',colorTone:'text',...more});
 const pen=(strokes,more={})=>({...M.fromStrokes(strokes,'#ce2545'),note:true,...more});
@@ -73,4 +74,47 @@ test('図形の色は、選ぶまでテーマに従う。取り込んだ線も�
   const d=open([shape(ARROW)]),b=d.pages[0].blocks[0];d.design.template='pop';D.apply(d);assert.equal(b.color,D.templates.pop.colors.accent);
   D.setColor(b,'color','#008844');d.design.template='natural';D.apply(d);assert.equal(b.color,'#008844');D.resetColors(b,d.design);assert.equal(b.color,D.templates.natural.colors.accent);
   const old=open([{type:'ink',points:[[0,0],[1,1]],color:'#ce2545'}]).pages[0].blocks[0];assert.ok(D.isLoose(old));D.followTheme(old,[]);assert.equal(old.colorTone,'accent');assert.ok(!old.fillTone);
+});
+
+test('図形ペンの図形にも、ブロックごとの設定が保存され、意味のない設定は付かない',()=>{
+  const look={shadow:35,corner:12,borderStyle:'dashed',clear:20,border:9,align:'center'},more={look,stroke:7,angle:30,flip:'x',pin:true,ratio:true,group:'g-1'};
+  const [b,loop]=open([shape(ARROW,more),shape([LOOP],more)]).pages[0].blocks;
+  assert.deepEqual(b.look,{shadow:35,borderStyle:'dashed',clear:20});assert.deepEqual(loop.look,{shadow:35,corner:12,borderStyle:'dashed',clear:20});
+  for(const q of [b,loop])assert.deepEqual([q.stroke,q.angle,q.flip,q.pin,q.ratio,q.group],[7,30,'x',true,true,'g-1']);
+  // 指示の絵には付かない。太さの範囲は、どちらも一覧の値を使う。
+  const [drawn]=open([pen(ARROW,{...more,stroke:99})]).pages[0].blocks;assert.ok(['look','angle','flip','pin','group'].every(k=>!(k in drawn)));assert.equal(drawn.stroke,L.fields.stroke.max);
+  // 角の丸みは四角の線に出る。0なら角ばる。
+  const path=corner=>S.path({...loop,stroke:4,look:{corner}});assert.match(path(12),/a10 10/);assert.doesNotMatch(path(0),/a/);assert.doesNotMatch(S.path({...loop,form:'round',look:{corner:0}}),/a/);
+});
+test('線の影は、淡い線の重ねで濃さが決まり、反転しても同じ向きにずれる',()=>{
+  const b=shape(ARROW,{stroke:12,look:{shadow:50,shadowX:6,shadowY:3,shadowBlur:10}}),list=L.lineShadow(b);
+  assert.ok(list.length>2&&list.every((s,i)=>!i||s.width<list[i-1].width));assert.ok(Math.abs(1-list.reduce((n,s)=>n*(1-s.alpha),1)-.5)<.01);assert.deepEqual([list[0].x,list[0].y],[6,3]);
+  assert.deepEqual([L.lineShadow({...b,flip:'x'})[0].x,L.lineShadow({...b,flip:'y'})[0].y],[-6,-3]);assert.deepEqual(L.lineShadow(shape(ARROW)),[]);
+  assert.equal(L.lineShadow({...b,look:{shadow:50,shadowBlur:0}}).length,1);
+});
+test('角度と反転は、AIに伝える向きと、線ごとに分けるときの位置に入る',()=>{
+  const [b]=open([shape(ARROW)]).pages[0].blocks,way=more=>S.facing({...b,...more});
+  assert.deepEqual([way({}),way({flip:'x'}),way({flip:'y'}),way({angle:90}),way({angle:-90}),way({flip:'x',angle:45}),way({angle:180})],['右','左','右','下','上','左上','左']);
+  const ends=more=>{const s=M.strokesOf({...b,...more})[0];return [s[0],s.at(-1)].map(p=>p.map(Math.round))},[a,z]=ends({}),cx=b.x+b.w/2,cy=b.y+b.h/2;
+  assert.deepEqual(ends({flip:'x'}),[a,z].map(([x,y])=>[Math.round(2*cx-x),y]));assert.deepEqual(ends({angle:90}),[a,z].map(([x,y])=>[Math.round(cx-(y-cy)),Math.round(cy+x-cx)]));
+});
+test('枠線と線の間で、太さと色を写せる',()=>{
+  const b=shape(ARROW,{stroke:7});assert.deepEqual(L.lineOf(b),{width:7,color:'accent'});D.setColor(b,'color','#aa3300');assert.deepEqual(L.lineOf(b),{width:7,color:'#aa3300'});
+  assert.deepEqual(L.lineOf({type:'shape',look:{border:3}}),{width:3,color:'accent'});assert.equal(L.lineOf({type:'shape'}),null);
+});
+test('AIの生成で、図形とその設定が一緒に残り、指示した設定だけが変わる',()=>{
+  const made=shape(ARROW,{look:{shadow:35,borderStyle:'dashed'},stroke:7,angle:20,group:'g-1'}),keep=b=>strip({look:b.look,stroke:b.stroke,angle:b.angle,group:b.group,form:b.form,points:b.points});
+  for(const method of [{},{method:'tools'}]){
+    const d=open([text(),made,pen([LOOP])],method),run=blocks=>G.propose({blocks},d,0,'page',heights).candidate,ink=c=>c.blocks.find(b=>b.type==='ink');
+    for(const c of [run([ai()]),run([ai(),ai({type:'asset',asset:1,x:300,y:300,w:200,h:40})])]){assert.deepEqual(keep(ink(c)),keep(made));assert.ok(!c.restyled)}
+    const next=ink(run([ai(),ai({type:'asset',asset:1,x:390,y:276,w:214,h:48,style:{stroke:12,borderStyle:'solid',shadow:0,corner:20,align:'center'}})]));
+    assert.deepEqual([next.stroke,next.look,next.angle],[12,{borderStyle:'solid',shadow:0},20]);
+    assert.equal(ink(run([ai(),ai({type:'asset',asset:1,x:390,y:276,w:214,h:48,style:{border:9}})])).stroke,9);
+    // 指示どおりに消した図形は、設定が外れたと知らせない。
+    const gone=G.propose({blocks:[ai()],removed:[1]},d,0,'page',heights).candidate;assert.equal(ink(gone),undefined);assert.ok(!gone.restyled);
+  }
+  // 今の設定もAIに伝わる。範囲指定でも同じ。
+  const d=open([text(),made,pen([LOOP]),pen([walk([[380,270],[620,270],[620,340],[380,340],[380,272]])])],{method:'tools'});
+  for(const mode of ['page','range']){const sent=G.request(d,0,mode).blocks.find(b=>b.kind==='手描き');assert.deepEqual(sent.style,{shadow:35,borderStyle:'dashed',stroke:7,angle:20},mode);assert.equal(sent.direction,'右')}
+  const c=G.propose({blocks:[]},d,0,'range',heights).candidate;assert.deepEqual(keep(c.blocks.find(b=>b.type==='ink')),keep(made));
 });

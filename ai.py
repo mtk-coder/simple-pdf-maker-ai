@@ -26,6 +26,12 @@ SCHEMA = {
         "type": "object", "additionalProperties": False, "required": list(_FIELDS), "properties": _FIELDS}}},
 }
 
+# 範囲指定だけは、ブロックごとの設定も変えられる。以前のページの作り方では、中身の同じブロックの設定をアプリが残すだけにする。
+RANGE_FIELDS = {**_FIELDS, "style": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["key", "value"], "properties": {
+    "key": {"type": "string", "enum": list(slide_tools.SETTINGS)}, "value": {"type": "string"}}}}}
+RANGE_SCHEMA = {**SCHEMA, "properties": {"blocks": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False, "required": list(RANGE_FIELDS), "properties": RANGE_FIELDS}}}}
+
 # アプリ内のAI指示文は、ここと public/slide-types.json の guide だけに置く（docs/03-rules.md）。
 LAYOUT = """## 配置
 - 座標は左上が原点のCSSピクセルです。左右の余白は全ページ共通で design.margin です。内容の左端を x = margin、右端を x = width - margin にそろえます。上下にも margin と同じくらいの余白を取ります。帯などの図形だけは、ページの端まで伸ばせます。
@@ -55,8 +61,9 @@ DRAWINGS = """- pen の strokes は線の並びで、全部で1つの絵です�
   - 「ここを短く」のように直し方を示す説明なら、絵が囲むか指す部分だけに当てます。
   - **説明の文言は紙面に載せません。** 載せる言葉が「」で示されていれば、その言葉だけを載せます。
 """
+DRAWN_LOOK = "線の太さ（stroke）、線の種類、影などの見た目は、notes に指示があるときだけ style で変えます。"  # style を使える方法だけに足す
 # 図形ペンの図形か手描きの線があるページだけに足す。消すときの知らせ方は、生成の方法で違う。
-DRAWN = """- kind が「手描き」の asset は、利用者が完成物として描いた図形や線です。form は形、direction は矢印の向きです。形や色は変えられません。指しているもの、囲んでいるもの、つないでいるものとの位置の関係を保ち、ほかの部品の場所が大きく変わらないかぎり、同じ場所と大きさで置きます。**消すのは、notes でそう指示されたときだけです。** 消すときは、{how}
+DRAWN = """- kind が「手描き」の asset は、利用者が完成物として描いた図形や線です。form は形、direction は矢印の見えている向きです。形と色は変えられません。{look}指しているもの、囲んでいるもの、つないでいるものとの位置の関係を保ち、ほかの部品の場所が大きく変わらないかぎり、同じ場所と大きさで置きます。**消すのは、notes でそう指示されたときだけです。** 消すときは、{how}
 """
 PROMPT = """あなたは日本語資料の編集デザイナーです。利用者は指示役で、紙面を完成させるのはあなたです。
 次のデータにある1ページだけを作り、JSONで返してください。コマンドやファイルは使わず、返答だけを作ります。
@@ -96,6 +103,17 @@ PART_EDITS = """
   - **直すのは、notes に指示のある所だけです。指示のない数値、名前、日付は変えません。** 書ける数値は、notes にある数値だけです。計算した数値は書きません。合計、割合、順位、日数はアプリが計算し直します。
   - グラフの種類、表の列の数、強調のように edits で変えられない指示は、unable に短く書きます。なければ [] にします。
 - edits がなければ [] にします。"""
+# ブロックごとの設定。ツールで組み立てるページと、範囲指定で使う。項目の一覧は public/block-settings.json にある。
+STYLE_RULES = """- **style は、そのブロックだけの見た目です。notes に見た目の指示があるときだけ、指示された項目だけを書きます。** 指示のないブロックや項目には書きません。書かない項目は、今の設定かテーマに従います。
+  - 中央揃えは align を center にします。枠の中での揃えなので、紙面の中央に見せたい文章は、枠を左右の余白いっぱいに取ります。
+  - 角を丸くするのは corner です。12 で少し、24 でしっかり丸くなります。面か枠線のあるもの、画像、表などに使います。
+  - 影は shadow です。20 が弱い、35 がふつう、55 が強い影です。
+  - 傾けるのは angle で、時計回りの度数です。「少し」は -5 か 5 くらいにします。**x、y、w、h は、傾ける前の枠のまま書きます。** 傾けた角が、ほかの要素や紙面の端にかからないようにします。
+  - 外すときは、数値は 0、はいといいえは false、list は none にします。
+- blocks の style は、利用者が今付けている設定です。指示のない設定は、そのまま残します。pin が true のブロックは、位置と大きさを変えません。
+"""
+STYLE_TOOLS = "- 今のブロックの文章や面を置き直すときは、replaces に元の ref を入れます。今の設定を引き継ぎます。\n"
+STYLE_RANGE = "\n- replaces のある要素と asset は、今の設定を引き継ぎます。style には、変える項目だけを key と value（どちらも文字列）で書きます。なければ [] にします。\n"
 # 図があるページだけに足す。
 FIGURES = "- 流れ図と時間軸も、表と同じく位置と大きさだけを変えられます。高さを今より小さくしません。\n"
 # 流れ図と時間軸のほかの図。あるページだけ、名前を足す。
@@ -195,6 +213,8 @@ TOOL_PROMPT = """あなたは日本語資料の編集デザイナーです。利
 - 置いた表とグラフは、あとからアプリが計算して描きます。blocks にある表やグラフを、新しい表やグラフに替えるときは、古いほうを put_asset で置きません。
 - {kept}は、指示がない限り残します。
 {drawn}{digits}
+## ブロックごとの見た目
+{styles}
 {layout}## 今回の作業
 {task}
 
@@ -233,11 +253,14 @@ def build_prompt(request):
             raise ValueError("invalid request")
     data = {k: request.get(k) for k in ("documentTitle", "outline", "page", "width", "height", "design", "assetCount", "area", "blocks", "notes") if k in request}
     prompt, task, parts = PROMPT, TASKS[request["mode"]], editable_parts(request)
+    if request["mode"] == "range":
+        options = "、".join(f"{k}（{f['label']}{'：' + '、'.join(f['options']) if 'options' in f else ''}）" for k, f in slide_tools.SETTINGS.items())
+        task += STYLE_RANGE + STYLE_RULES + f"  - 使える key: {options}"
     if parts:
         drawn = "".join("、" + k for k in SCENES if any(b.get("kind") == k for b in parts))
         prompt, task = prompt.replace("表とグラフは位置", "fields のない表とグラフは位置"), task + PART_EDITS.replace("流れ図、時間軸は、中身も", f"流れ図、時間軸{drawn}は、中身も")
     figures = "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸")), *((FIGURES.replace("流れ図と時間軸", k), (k,)) for k in SCENES)) if any(isinstance(b, dict) and b.get("kind") in kinds and b not in parts for b in request["blocks"]))
-    figures += DRAWN.replace("{how}", "blocks に入れず、removed にその asset の番号を書きます。なければ [] にします。") * bool(drawn_assets(request))
+    figures += DRAWN.replace("{look}", DRAWN_LOOK * (request["mode"] == "range")).replace("{how}", "blocks に入れず、removed にその asset の番号を書きます。なければ [] にします。") * bool(drawn_assets(request))
     return prompt.replace("{places}", PLACES + drawing_rules(request)).replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", figures).replace("{task}", task).replace("{data}", page_data(data))
 
 
@@ -295,11 +318,12 @@ def build_tool_prompt(request, context):
     names = [name for name, _, _ in slide_tools.Page(context).definitions()]
     given = f"利用者がフォームに入れた内容{'とテーマ' if context['theme'] else ''}を読みます。値には番号が付きます。empty は、あなたに任された項目です。" if typed else "利用者が資料全体に決めたテーマを読みます。"
     parts = {
-        "{places}": PLACES + drawing_rules(request), "{drawn}": DRAWN.replace("{how}", "put_asset の代わりに remove_asset を呼びます。") * bool(drawn_assets(request)), "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
+        "{places}": PLACES + drawing_rules(request), "{drawn}": DRAWN.replace("{look}", DRAWN_LOOK).replace("{how}", "put_asset の代わりに remove_asset を呼びます。") * bool(drawn_assets(request)), "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
         "{first}": f"- 最初に {slide_tools.READ} を呼び、{given}\n" if slide_tools.READ in names else "",
         "{kind}": f"{title}\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}{FLOW_RULES * bool({'put_flow', 'put_timeline'} & set(names))}{FRAME_RULES * ('put_frame' in names)}{RELATION_RULES * ('put_relation' in names)}{KIND_RULE * typed}".rstrip("\n"),
         "{data_names}": "フォームの入力、" * typed + "blocks、題名、画像", "{basis}": "種類" if typed else "notes ", "{form}": FORM_RULES * typed,
         "{kept}": "画像と手描き" if typed else "blocks にある画像、手描き、表、グラフ、カード、図",
+        "{styles}": STYLE_RULES + STYLE_TOOLS * bool(context["origins"]["text"] or context["origins"]["shape"]),
         "{digits}": DIGITS * (not context["theme"].get("notation", {}).get("digits")),
         "{layout}": LAYOUT + theme_rules(request["design"], f"{slide_tools.READ} が返す theme "), "{task}": (TOOL_TASKS if typed else TASKS)[request["mode"]], "{data}": page_data(data)}
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], TOOL_PROMPT)
@@ -391,7 +415,7 @@ def parse_result(text, allow_empty=False, request=None, drawn=False):
     blocks = result.get("blocks") if isinstance(result, dict) else None
     if not isinstance(blocks, list) or not (blocks or allow_empty) or len(blocks) > 300 or not all(isinstance(b, dict) for b in blocks):
         raise AIError("invalid", "AIの返答を読み取れませんでした。もう一度試してください。")
-    out = {"blocks": [{k: b.get(k) for k in _FIELDS} for b in blocks]}
+    out = {"blocks": [{**{k: b.get(k) for k in _FIELDS}, **({"style": style} if (style := slide_tools.style_of(b.get("style"))) else {})} for b in blocks]}
     if drawn:
         removed = result.get("removed")
         out["removed"] = [n for n in removed if isinstance(n, int)][:400] if isinstance(removed, list) else []
@@ -460,10 +484,11 @@ def generate(request, cancelled=lambda: False, timeout=None, engine=None):
     else:
         prompt, names = build_prompt(request), None
     parts = [] if context else editable_parts(request)
-    schema = {**SCHEMA, "required": ["blocks", "edits", "unable"], "properties": {**SCHEMA["properties"], "edits": EDITS, "unable": {"type": "array", "items": {"type": "string"}}}} if parts else SCHEMA
+    base = RANGE_SCHEMA if request["mode"] == "range" else SCHEMA
+    schema = {**base, "required": ["blocks", "edits", "unable"], "properties": {**base["properties"], "edits": EDITS, "unable": {"type": "array", "items": {"type": "string"}}}} if parts else base
     if not context and described(request):
         blocks = schema["properties"]["blocks"]
-        fields = {**_FIELDS, "shape": {"type": "string", "enum": [*_FIELDS["shape"]["enum"], *slide_tools.ARROWS]}}
+        fields = {**blocks["items"]["properties"], "shape": {"type": "string", "enum": [*_FIELDS["shape"]["enum"], *slide_tools.ARROWS]}}
         schema = {**schema, "properties": {**schema["properties"], "blocks": {**blocks, "items": {**blocks["items"], "properties": fields}}}}
     drawn = not context and bool(drawn_assets(request))
     if drawn:

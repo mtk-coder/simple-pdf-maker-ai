@@ -2,7 +2,7 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,T=node?require('./types.js'):root.PdfTypes,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
   // カードに載せた画像は、ツールで組み立てるページだけで渡す。ほかの生成では、カードと一緒に残す。
@@ -69,20 +69,20 @@
   }
   // 囲みに少しでもかかっているか。
   function touches(b,poly){
-    const corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.h],[b.x,b.y+b.h]];
-    return poly.some(([x,y])=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)||corners.some(c=>inside(c,poly))
+    const corners=A.corners(b);
+    return poly.some(([x,y])=>b.angle?inside([x,y],corners):x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)||corners.some(c=>inside(c,poly))
       ||poly.some((q,i)=>corners.some((c,j)=>crosses(poly.at(i-1),q,corners.at(j-1),c)));
   }
   function range(doc,p){
     const outlines=pending(p).flatMap(outlinesOf),all=P.visible(finished(p));
     const targets=all.filter(b=>outlines.some(o=>touches(b,o)));
     if(!targets.length)return {outlines:outlines.length,targets};
-    const xs=targets.flatMap(b=>[b.x,b.x+b.w]),ys=targets.flatMap(b=>[b.y,b.y+b.h]);
+    const boxes=targets.map(A.bounds),xs=boxes.flatMap(b=>[b.x,b.x+b.w]),ys=boxes.flatMap(b=>[b.y,b.y+b.h]);
     for(const o of outlines)for(const [x,y] of o){xs.push(x);ys.push(y)}
     const x=M.clamp(Math.floor(Math.min(...xs)),0,doc.width-8),y=M.clamp(Math.floor(Math.min(...ys)),0,doc.height-8);
     const w=M.clamp(Math.ceil(Math.max(...xs)),x+8,doc.width)-x,h=M.clamp(Math.ceil(Math.max(...ys)),y+8,doc.height)-y;
     // 文章が伸びてよい下端。すぐ下にある対象外の要素の手前まで。
-    const below=all.filter(b=>!targets.includes(b)&&b.y>=y+h&&b.x<x+w&&b.x+b.w>x).map(b=>b.y);
+    const below=all.filter(b=>!targets.includes(b)).map(A.bounds).filter(b=>b.y>=y+h&&b.x<x+w&&b.x+b.w>x).map(b=>b.y);
     return {outlines:outlines.length,targets,area:{x,y,w,h},limit:Math.min(doc.height,...below)};
   }
 
@@ -153,11 +153,12 @@
   // ratioOf は、画像の元の縦横比を返す。
   function request(doc,index,mode,ratioOf=b=>b.w/b.h){
     const p=doc.pages[index],typed=usesTools(p,mode),kept=assets(p,typed),part=mode==='range'?range(doc,p):null;
-    const mark=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
+    const marked=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
     return {mode,...(!typed?{}:p.slideType?{slideType:p.slideType,input:T.current(p,number)}:{method:p.method}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
       design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
       blocks:shown(p,typed).map(b=>{
+        const style=typed||part?L.describe(b):null,mark=b=>({...marked(b),...(style?{style}:{})});
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
         return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(tidy(b)?{form:S.forms[b.form],...(b.form==='arrow'?{direction:S.facing(b)}:{})}:{}),...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
@@ -178,6 +179,22 @@
   // 利用者がブロックに選んだ色の引き継ぎ。中身が同じまま残ったブロックには、選んだ色を付け直す。
   // 中身が変わったもの、色についての指示があるときの文字と図形は、テーマの色のままにし、その名前を返す。部品の色はAIが変えられないので、指示があっても残す。
   const asksColor=p=>pending(p).some(b=>/色|カラー|colou?r|(赤|青|緑|黄|黒|白|紫|橙|灰|ピンク|オレンジ|グレー)(く|に|で|の)/i.test(b.text??b.description??''));
+  // 中身が同じまま残ったブロックか。
+  const kin=(o,n)=>n.type===o.type&&(o.type==='text'?n.text===o.text.trim():o.type==='part'?n.part===o.part&&JSON.stringify(n.data)===JSON.stringify(o.data):n.shape===o.shape&&['x','y','w','h'].every(k=>Math.abs(o[k]-n[k])<=12));
+  // ブロックごとの設定の引き継ぎ。AIが元のブロックを示したもの（sources）と、中身が同じまま残ったものに付け直し、そのうえで、AIの返した変更（styles）を当てる。
+  // 行き先のない設定は、外れたことを知らせるために名前を返す。
+  function carryLooks(doc,originals,blocks,used,sources,styles){
+    const taken=new Set(sources.keys()),lost=[];
+    for(const [n,o] of sources)L.inherit(n,o,D.fonts);
+    for(const o of originals){
+      if(o.type==='ink')continue; // 描いた図形は、設定も含めて元のまま残る。消えるのは、指示で消したときだけ
+      const names=L.names(o,k=>D.fonts[k].label);if(!names.length&&!o.group||used.has(o)||[...sources.values()].includes(o))continue;
+      const n=blocks.find(n=>!taken.has(n)&&kin(o,n));if(n){taken.add(n);L.inherit(n,o,D.fonts)}
+      else if(names.length)lost.push(`${o.type==='text'?`文字「${o.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:o.type==='part'?P.labels[o.part]:'図形'}の${names.join('、')}`);
+    }
+    for(const [n,style] of styles){const before=n.angle;L.change(n,style,D.fonts);if(n.angle&&n.angle!==before&&!n.pin)A.keepInside(n,doc.width,doc.height)}
+    return lost;
+  }
   function carryColors(p,originals,blocks,used,slots){
     const asked=asksColor(p),taken=new Set(),lost=[],near=(a,b)=>['x','y','w','h'].every(k=>Math.abs(a[k]-b[k])<=12);
     for(const o of originals.filter(D.hasOwnColors)){
@@ -194,7 +211,7 @@
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null){
-    const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),report={changes:[],missing:[],recolored:[]};
+    const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),sources=new Map(),styles=new Map(),before=part?part.targets:shown(p,typed),report={changes:[],missing:[],recolored:[],restyled:[]};
     // 範囲の中の部品の中身。位置が返らなくても、直した部品は元の場所に残す。
     const edited=new Map();
     if(part)part.targets.forEach((b,i)=>{
@@ -204,7 +221,9 @@
     // アクセントの色は、テーマで選んだ資料だけで使える。
     const extra=doc.design.theme?.accentColor?['highlight','onHighlight']:[];
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
-    const add=(b,s)=>{blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
+    const add=(b,s)=>{
+      const o=before[(part?s.replaces:typed?s.source:0)-1];if(o&&b.type!=='part'&&!used.has(o))sources.set(b,o);if(s.style)styles.set(b,s.style);
+      blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
     // カードの画像を、ページの画像の番号から、変わらない番号（ref）に直す。画像のブロックは、カードと同じ場所に小さく残す。
     const withImages=(s,at)=>({...s,data:{...s.data,[s.part==='cards'?'cards':'nodes']:(s.data?.[s.part==='cards'?'cards':'nodes']??[]).map(({image,...card},i)=>{
       const original=kept[image-1];if(original?.type!=='image'||used.has(original))return card;
@@ -215,17 +234,21 @@
       if(!s||!['x','y','w','h'].every(k=>Number.isFinite(s[k])))continue;
       const x=M.clamp(Math.round(s.x),area.x,right-8),y=M.clamp(Math.round(s.y),area.y,bottom-8);
       const at={x,y,w:M.clamp(Math.round(s.w),8,right-x),h:M.clamp(Math.round(s.h),8,bottom-y)};
+      // 傾けたブロックの枠は、回す前の形で持つ。見た目が範囲に収まるなら、範囲からはみ出す枠も認める。位置を固定したものは動かさない。
+      const held=s.type==='asset'?kept[s.asset-1]:before[(part?s.replaces:typed?s.source:0)-1];
+      if(held?.pin)Object.assign(at,box(held));
+      else if(held?.angle){const given={...box(s),angle:held.angle},r=A.bounds(given);Object.assign(at,given.w>=8&&given.h>=8&&r.x>=area.x-4&&r.y>=area.y-4&&r.x+r.w<=right+4&&r.y+r.h<=bottom+4?box(given):box(held))}
       const fillTone=['bg','surface','accent',...extra].includes(s.fill)?s.fill:null;
       if(s.type==='asset'){
         const original=kept[s.asset-1];
         if(!original||used.has(original)||(part&&!part.targets.includes(original)))continue;
         used.add(original);const b={...M.copy(original),...at,id:M.id()};if(edited.has(original))b.data=edited.get(original);
-        if(b.type==='image'&&s.fit==='cover')b.fit='cover';else if(s.fit==='contain')delete b.fit;
+        if(b.type==='image'&&s.fit==='cover')b.fit='cover';else if(s.fit==='contain'&&b.fit!=='contain')for(const k of ['fit','cropX','cropY'])delete b[k];
         add(b,s);
       }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
         add({id:M.id(),type:'part',...at,...P.normalize(['cards','relation'].includes(s.part)?withImages(s,at):s,'AIの返答の')},s);
       }else if(s.type==='shape'&&Object.hasOwn(S.arrows,s.shape)){ // 説明付きの絵の指示から作る矢印。図形ペンの矢印と同じものにする
-        const ends=M.copy(S.arrows[s.shape]);add({id:M.id(),type:'ink',...at,points:ends,corners:M.copy(ends),form:'arrow',color:'#17456e',colorTone:fillTone==='highlight'?'highlight':'accent',stroke:4},s);
+        const ends=M.copy(S.arrows[s.shape]);add({id:M.id(),type:'ink',...at,points:ends,corners:M.copy(ends),form:'arrow',color:'#17456e',colorTone:fillTone==='highlight'?'highlight':'accent',stroke:L.fields.stroke.default},s);
       }else if(s.type==='shape'&&fillTone){
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
@@ -243,6 +266,7 @@
     // 今のカードを残したときは、載せてある画像も一緒に残す。
     if(!part){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]),more=finished(p).filter(b=>inside(b)&&!used.has(b));more.forEach(b=>used.add(b));blocks.push(...more.map(b=>({...M.copy(b),id:M.id()})))}
     if(!part&&!answered)throw new Error('AIの返答に紙面の内容がありませんでした。');
+    report.restyled=carryLooks(doc,before,blocks,used,sources,styles);
     report.recolored=carryColors(p,part?part.targets:finished(p),blocks,used,slots);
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
     if(all.length>M.limits.blocks)throw new Error('AIの返答の要素が多すぎました。');
@@ -264,7 +288,8 @@
 
   // 内容の左右の端を、共通の余白にそろえる。端まで伸ばした帯や画像と、意図して片側に寄せた配置は動かさない。
   function align(blocks,width,design){
-    const m=D.margin(width,design),bleeds=b=>!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
+    // 傾けたものと、位置を固定したものも動かさない。
+    const m=D.margin(width,design),bleeds=b=>b.angle||b.pin||!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
     const pad=b=>b.type==='text'&&!b.fillTone?5:0; // 面のない文字は、枠の内側の余白の分だけ外に出す
     const left=b=>b.x+pad(b),right=b=>b.x+b.w-pad(b),body=blocks.filter(b=>!bleeds(b));
     if(!body.length)return blocks;
@@ -298,6 +323,7 @@
         missing:[...report.missing,...(Array.isArray(result.rejected)?result.rejected:[]),...(Array.isArray(result.unable)?result.unable:[]).filter(t=>typeof t==='string'&&t.trim()).map(what=>({what,reason:'範囲指定では直せないため',handling:'この部分は元のままです'}))]});
       Object.assign(findings,more);
     }
+    if(report.restyled.length)findings.restyled=report.restyled.slice(0,20);
     if(report.recolored.length)findings.recolored=report.recolored.slice(0,20);
     D.apply({design:doc.design,pages:[{blocks}]});
     const aligned=part?blocks:align(blocks,doc.width,doc.design);
@@ -309,7 +335,7 @@
   // 枠からあふれる文字や表の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。
   function reflow(blocks,needed,pageHeight){
     const out=blocks.map(b=>({...b}));
-    const order=out.filter(b=>['text','part'].includes(b.type)).sort((a,b)=>a.y-b.y),done=new Set();
+    const order=out.filter(b=>['text','part'].includes(b.type)&&!b.angle&&!b.pin).sort((a,b)=>a.y-b.y),done=new Set();
     for(const first of order){
       if(done.has(first))continue;
       const row=order.filter(b=>!done.has(b)&&Math.abs(b.y-first.y)<=4);
@@ -319,12 +345,15 @@
       const d=Math.max(...grow.map(([,v])=>v)),top=Math.min(...grow.map(([b])=>b.y)),bottom=Math.min(...grow.map(([b])=>b.y+b.h));
       const grown=new Map(grow);
       for(const b of out){
+        if(b.pin)continue;
         if(grown.has(b))b.h+=grown.get(b);
         else if(b.y>=bottom-1)b.y+=d;
         else if(b.type==='shape'&&b.y<=top&&b.y+b.h>=bottom-1)b.h=b.h>=pageHeight*.9?b.h:b.h+d;
       }
     }
-    return out.some(b=>b.y+b.h>pageHeight)?blocks:out;
+    // 傾けた文章は、ほかを動かさずに枠だけを広げる。
+    for(const b of out)if(b.angle&&!b.pin)b.h=Math.max(b.h,Math.ceil(needed.get(b.id)??0));
+    return out.some(b=>!b.angle&&!b.pin&&b.y+b.h>pageHeight)?blocks:out;
   }
 
   // 修正案を採用する。生成前の内容を before に残し、使った指示は反映済みにする。

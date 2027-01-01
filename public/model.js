@@ -4,6 +4,7 @@
   const P=typeof module!=="undefined"?require('./parts.js'):root.PdfParts;
   const T=typeof module!=="undefined"?require('./types.js'):root.PdfTypes;
   const S=typeof module!=="undefined"?require('./shapes.js'):root.PdfShapes;
+  const L=typeof module!=="undefined"?require('./look.js'):root.PdfLook;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const num=(x,d)=>Number.isFinite(Number(x))?Number(x):d;
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
@@ -35,9 +36,8 @@
       if(s.type==='image'){
         if(typeof s.src!=='string' || s.src.length>6000000 || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(s.src))throw new Error(where+'埋め込み画像の形式または容量を確認してください。');
         b.src=s.src;
-        // ref は、フォームから画像を指す変わらない番号。fit は、枠いっぱいに切り抜くとき。
+        // ref は、フォームから画像を指す変わらない番号。fit（枠を埋めるか、全体を見せるか）は、look.js が確かめる。
         if(typeof s.ref==='string'&&/^[\w-]{1,40}$/.test(s.ref))b.ref=s.ref;
-        if(s.fit==='cover')b.fit='cover';
       }
       if(s.type==='ink'){
         if(!Array.isArray(s.points)||!s.points.length)throw new Error(where+'手描きの座標がありません。');
@@ -47,7 +47,7 @@
             throw new Error(where+(k+1)+'点目の座標が不正です。');
           return point.map(v=>clamp(v,0,1));
         });
-        b.color=hex(s.color,'#ce2545'); b.stroke=clamp(num(s.stroke,4),1,22);
+        b.color=hex(s.color,'#ce2545'); b.stroke=L.value('stroke',num(s.stroke,L.fields.stroke.default));
         // starts は、何本かの線でできた絵の、2本目からの書き始めの番号。
         if(s.starts!==undefined){
           if(!Array.isArray(s.starts)||!s.starts.every((n,k)=>Number.isInteger(n)&&n>(k?s.starts[k-1]:0)&&n<s.points.length))throw new Error(where+'手描きの線の区切りが不正です。');
@@ -78,7 +78,7 @@
   // AIが知らせた、足りない情報、食い違い、確かめられない数値、使われなかった入力。修正案と一緒に残す。
   function findings(s){
     const list=(v,keys)=>(Array.isArray(v)?v:[]).slice(0,20).flatMap(x=>keys?(x&&typeof x==='object'?[Object.fromEntries(keys.map(k=>[k,str(x[k],'',300)]))]:[]):typeof x==='string'?[x.slice(0,300)]:[]);
-    const out={missing:list(s?.missing,['what','reason','handling']),conflicts:list(s?.conflicts,['field','detail']),unverified:list(s?.unverified),unused:list(s?.unused),changed:list(s?.changed),recolored:list(s?.recolored)};
+    const out={missing:list(s?.missing,['what','reason','handling']),conflicts:list(s?.conflicts,['field','detail']),unverified:list(s?.unverified),unused:list(s?.unused),changed:list(s?.changed),recolored:list(s?.recolored),restyled:list(s?.restyled)};
     return Object.fromEntries(Object.entries(out).filter(([,v])=>v.length));
   }
   function pageExtras(p,page,title,design,blocks){
@@ -112,20 +112,21 @@
     return withAssets(doc,m.assets);
   }
   // 何本かの線（ページの座標）を、1つの絵にする。
-  function fromStrokes(strokes,color,stroke=4,square=false){
+  function fromStrokes(strokes,color,stroke=L.fields.stroke.default,square=false){
     const box=S.boundsOf(strokes.flat());let x=box.x-4,y=box.y-4,w=Math.max(8,box.w+8),h=Math.max(8,box.h+8);
     if(square){const side=Math.max(w,h);x-=(side-w)/2;y-=(side-h)/2;w=h=side}
     let n=0;const starts=strokes.slice(0,-1).map(s=>n+=s.length);
     return {id:id(),type:'ink',x,y,w,h,color,stroke,points:strokes.flat().map(p=>[(p[0]-x)/w,(p[1]-y)/h]),...(starts.length?{starts}:{})};
   }
   const fromStroke=(points,color)=>fromStrokes([points],color);
-  // 絵を、線ごとの点の並びに分ける。place が false なら、枠の中の0〜1の位置のまま返す。
+  // 絵を、線ごとの点の並びに分ける。反転と角度も当てた、見えている位置にする。place が false なら、枠の中の0〜1の位置のまま返す。
   function strokesOf(b,place=true){
-    const at=place?([x,y])=>[b.x+x*b.w,b.y+y*b.h]:p=>p,cuts=[0,...(b.starts??[]),b.points.length];
+    const t=(b.angle??0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t),side=(v,axis,size)=>(v-.5)*size*(b.flip?.includes(axis)?-1:1);
+    const at=!place?p=>p:b.angle||b.flip?([x,y])=>{const dx=side(x,'x',b.w),dy=side(y,'y',b.h);return [b.x+b.w/2+dx*c-dy*s,b.y+b.h/2+dx*s+dy*c]}:([x,y])=>[b.x+x*b.w,b.y+y*b.h],cuts=[0,...(b.starts??[]),b.points.length];
     return cuts.slice(1).map((end,i)=>b.points.slice(cuts[i],end).map(at));
   }
   // 図形ペンの線。見分けられれば整えた形にし、見分けられなければ描いた線のまま置く。描いた線は、どちらでも残す。
-  function fromDrawing(strokes,color,stroke=4){
+  function fromDrawing(strokes,color,stroke=L.fields.stroke.default){
     const found=S.recognize(strokes),box=S.boundsOf(strokes.flat()),[a,z]=[box.w,box.h].sort((p,q)=>p-q);
     // 縦横がほぼ同じなら、正方形や円にそろえる。
     const b=fromStrokes(strokes,color,stroke,Boolean(found)&&!found.corners&&a>=z*.9);

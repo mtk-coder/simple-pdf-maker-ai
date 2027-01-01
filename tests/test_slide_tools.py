@@ -54,6 +54,31 @@ def assembled(kind, form=True, notes=False, size=(1056, 594), **options):
     return p, end, log
 
 
+class StyleTest(unittest.TestCase):
+    BLOCKS = [{"type": "text", "x": 64, "y": 64, "w": 300, "h": 40, "text": "あ"}, {"type": "shape", "x": 64, "y": 200, "w": 300, "h": 40}, {"type": "asset", "x": 64, "y": 300, "w": 300, "h": 100, "kind": "画像"}]
+
+    def setUp(self):
+        self.page = page("message.bullets", blocks=self.BLOCKS)
+        self.schemas = {n: s["properties"] for n, _, s in self.page.definitions()}
+
+    def test_only_usable_settings_and_matching_blocks_are_offered(self):
+        self.assertEqual(set(tools.SETTINGS) - {"stroke"}, set(self.schemas["put_text"]["style"]["properties"]))
+        self.assertEqual({"corner", "shadow", "border", "borderStyle", "clear", "angle"}, set(self.schemas["put_shape"]["style"]["properties"]))
+        self.assertEqual({"corner", "shadow", "border", "stroke", "borderStyle", "clear", "angle"}, set(self.schemas["put_asset"]["style"]["properties"]))
+        self.assertEqual(["b1"], self.schemas["put_text"]["replaces"]["enum"])
+        self.assertEqual(["b2"], self.schemas["put_shape"]["replaces"]["enum"])
+        self.assertNotIn("replaces", {n: s["properties"] for n, _, s in page("message.bullets").definitions()}["put_text"])
+
+    def test_settings_reach_the_result_only_when_used(self):
+        text = {"x": 64, "y": 64, "w": 300, "h": 60, "text": "あ", "level": "h3"}
+        self.assertTrue(attempt(self.page, "put_text", text)["ok"])
+        self.assertFalse({"style", "source"} & set(self.page.parts[-1]))
+        self.assertTrue(attempt(self.page, "put_text", {**text, "replaces": "b1", "style": {"align": "center", "angle": -5}})["ok"])
+        self.assertEqual(({"align": "center", "angle": -5}, 1), (self.page.parts[-1]["style"], self.page.parts[-1]["source"]))
+        for bad in ({"style": {"align": "斜め"}}, {"style": {"color": "red"}}, {"style": {"corner": "丸く"}}, {"replaces": "b2"}):
+            self.assertFalse(attempt(self.page, "put_text", {**text, **bad})["ok"], bad)
+
+
 class DefinitionTest(unittest.TestCase):
     def test_every_type_has_fields_and_ready_types_have_guides(self):
         self.assertEqual(115, len(TYPES["types"]))

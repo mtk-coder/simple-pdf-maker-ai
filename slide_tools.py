@@ -1,7 +1,8 @@
 """Tools that let the signed-in Codex CLI assemble one page (docs/05-slide-types.md).
 
 ai.py imports `context` to prepare the data. Codex starts this file as an MCP server over stdio with
-one temporary folder; it only reads context.json and writes parts.json there. No network, no commands.
+one temporary folder; it only reads context.json (and the setting list shipped with the app) and writes
+parts.json there. No network, no commands.
 """
 import datetime, json, math, os, re, sys, unicodedata
 from decimal import Decimal
@@ -438,6 +439,7 @@ def context(request, definitions):
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
         "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind"), **({"form": b["form"]} if b.get("form") else {})} for b in assets],
         "noteCount": len(request["notes"]), "arrows": any(n.get("description") for n in request["notes"]),
+        "origins": {kind: [f"b{i}" for i, b in enumerate(request["blocks"], 1) if b.get("type") == kind] for kind in ("text", "shape")},
         "limits": definitions["partLimits"], "frames": definitions["frames"],
         # アプリに同梱した絵記号の番号と呼び名。使う種類だけに渡す。
         "icons": {o["id"]: o["label"] for f in kind["fields"] for c in f.get("columns", []) if c["key"] == "icon" for o in c["options"]} if kind.get("tools", {}).get("put_cards", {}).get("icons") else {},
@@ -456,6 +458,50 @@ def obj(properties, optional=()):
 
 def text_arg(limit, description=""):
     return {"type": "string", "maxLength": limit, **({"description": description} if description else {})}
+
+
+def _settings():
+    found = json.loads((Path(__file__).resolve().parent / "public" / "block-settings.json").read_text(encoding="utf-8"))
+    fields = {f["key"]: f for f in found["settings"]}
+    return {key: fields[key] for key in found["ai"]}
+
+
+SETTINGS = _settings()  # AIが指示に応じて変えられる、ブロックごとの設定。一覧は public/block-settings.json にある
+
+
+def style_arg(*kinds):
+    """ブロックごとの設定を変える引数。その種類のブロックで使える項目だけを見せる。"""
+    out = {}
+    for key, f in SETTINGS.items():
+        if not set(kinds) & set(f["types"]):
+            continue
+        if f["kind"] == "flag":
+            out[key] = {"type": "boolean", "description": f["label"]}
+        elif f["kind"] == "choice":
+            names = "、".join(f"{k} は{v}" for k, v in f["options"].items())
+            out[key] = {"type": "string", "enum": [*f["options"], *(["none"] if f["default"] is None else [])], "description": f"{f['label']}。{names}"}
+        else:
+            out[key] = {"type": "number", "description": f"{f['label']}。{f['min']} から {f['max']}"}
+    return {**obj(out, tuple(out)), "description": "このブロックだけの見た目。notes に指示があるときだけ、変える項目だけを書く"}
+
+
+def style_of(pairs):
+    """範囲指定の返答の、設定の名前と値の組。読めないものは使わない。"""
+    out = {}
+    for pair in pairs if isinstance(pairs, list) else []:
+        key, text = (pair.get("key"), pair.get("value")) if isinstance(pair, dict) else (None, None)
+        f = SETTINGS.get(key) if isinstance(key, str) else None
+        if not f or not isinstance(text, str):
+            continue
+        if f["kind"] == "flag":
+            if text in ("true", "false"):
+                out[key] = text == "true"
+        elif f["kind"] == "choice":
+            if text in f["options"] or text == "none":
+                out[key] = text
+        elif re.fullmatch(r"-?\d{1,4}(\.\d+)?", text):
+            out[key] = float(text)
+    return out
 
 
 BOX = {k: {"type": "number"} for k in "xywh"}
@@ -545,14 +591,14 @@ class Page:
         tools += [
             ("put_text", "文章を1つ置く。x、y、w、h は枠（CSSピクセル）。", obj({**BOX, "text": text_arg(16000), "level": {"type": "string", "enum": LEVELS},
                 "bold": {"type": "boolean"}, "color": {"type": "string", "enum": TONES + extra},
-                "fill": {"type": "string", "enum": ["none", *fills]}}, ("bold", "color", "fill"))),
+                "fill": {"type": "string", "enum": ["none", *fills]}, "style": style_arg("text"), **self.source_arg("text")}, ("bold", "color", "fill", "style", "replaces"))),
             ("put_shape", "背景の面や帯を1つ置く。先に置いたものが背面になる。" + "arrow- で始まる形は矢印で、枠の端から端まで引く。" * self.data["arrows"], obj({**BOX, "shape": {"type": "string", "enum": ["rect", "round", "ellipse", *ARROWS * self.data["arrows"]]},
-                "fill": {"type": "string", "enum": fills}})),
+                "fill": {"type": "string", "enum": fills}, "style": style_arg("shape"), **self.source_arg("shape")}, ("style", "replaces"))),
         ]
         if self.data["assets"]:
             tools.append(("put_asset", "今のページにある画像、手描き、表、グラフを番号で置く。fit は画像だけに使い、contain は全体を見せ、cover は枠いっぱいに切り抜く。",
                           obj({**BOX, "asset": {"type": "integer", "enum": list(range(1, len(self.data["assets"]) + 1))},
-                               "fit": {"type": "string", "enum": ["contain", "cover"]}}, ("fit",))))
+                               "fit": {"type": "string", "enum": ["contain", "cover"]}, "style": style_arg("image", "ink", "part")}, ("fit", "style"))))
         if self.drawn and self.data["noteCount"]:
             tools.append(("remove_asset", "利用者が描いた図形や線（kind が手描き）を、notes の指示で消すときだけ使う。note_ref は、消すように書いてある指示の番号。", obj({
                 "asset": {"type": "integer", "enum": self.drawn}, "note_ref": {"type": "string", "enum": [f"n{i + 1}" for i in range(self.data["noteCount"])]}})))
@@ -637,6 +683,14 @@ class Page:
                 "detail": text_arg(300, "何が、どう食い違うか")})))
         tools.append((FINISH, "部品をすべて置き終えたことを知らせる。最後に1回だけ呼ぶ。", obj({})))
         return tools
+
+    def source_arg(self, kind):
+        refs = self.data.get("origins", {}).get(kind)
+        return {"replaces": {"type": "string", "enum": refs, "description": "今のブロックを置き直すときの、元の ref。見た目の設定を引き継ぐ"}} if refs else {}
+
+    def styled(self, args):
+        """設定の変更と、元のブロックの番号。使ったときだけ部品に足す。"""
+        return {**({"style": args["style"]} if args.get("style") else {}), **({"source": int(args["replaces"][1:])} if "replaces" in args else {})}
 
     def call(self, name, args):
         if self.finished or self.stopped:
@@ -775,10 +829,10 @@ class Page:
             raise Refused(f"h: この文章は約{lines}行で、{need} 以上の高さが必要です。枠を広げるか、文章を短くしてください")
         self.watch(args["text"])
         self.parts.append({"type": "text", **box, "text": args["text"], "level": args["level"], "bold": args.get("bold", False),
-                           "color": args.get("color", "text"), "fill": args.get("fill", "none")})
+                           "color": args.get("color", "text"), "fill": args.get("fill", "none"), **self.styled(args)})
 
     def put_shape(self, args):
-        self.parts.append({"type": "shape", **self.keep_clear(self.box(args, free=True)), "shape": args["shape"], "fill": args["fill"]})
+        self.parts.append({"type": "shape", **self.keep_clear(self.box(args, free=True)), "shape": args["shape"], "fill": args["fill"], **self.styled(args)})
 
     def put_asset(self, args):
         box, asset = self.box(args, free=self.data["tools"].get("put_asset", {}).get("bleed", False)), self.data["assets"][args["asset"] - 1]
@@ -798,7 +852,7 @@ class Page:
             if clear and any(p["type"] != "shape" and not self.over(p) and overlaps(p, box) for p in self.parts):
                 raise Refused("x、y、w、h: 先に置いた文章やカードに重なっています。図に何も重ならない場所に置いてください")
         self.placed.add(args["asset"])
-        self.parts.append({**part, **box})
+        self.parts.append({**part, **box, **self.styled(args)})
         return {"box": box}
 
     def group_value(self, key):

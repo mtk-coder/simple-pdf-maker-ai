@@ -183,8 +183,9 @@
     }
     if(b.form==='triangle')return poly((b.corners?.length===3?b.corners.map(at):[[s+w/2,s],[s+w,s+h],[s,s+h]]),'Z');
     if(b.form==='ellipse')return `M${n(s)} ${n(s+h/2)}a${n(w/2)} ${n(h/2)} 0 1 1 ${n(w)} 0a${n(w/2)} ${n(h/2)} 0 1 1 ${n(-w)} 0Z`;
-    if(b.form==='round'){const r=Math.min(15,w/3,h/3);return `M${n(s+r)} ${n(s)}h${n(w-2*r)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(r)}v${n(h-2*r)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(r)}h${n(2*r-w)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(-r)}v${n(2*r-h)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(-r)}Z`}
-    return poly(outlineOf(b.form,{x:s,y:s,w,h}),'Z');
+    const corner=b.look?.corner; // 角の丸みの設定。線の外側で測るので、太さの半分を引く
+    if(['rect','round'].includes(b.form)&&(corner??(b.form==='round'?15:0))>0){const r=corner===undefined?Math.min(15,w/3,h/3):Math.min(Math.max(0,corner-s),w/2,h/2);return `M${n(s+r)} ${n(s)}h${n(w-2*r)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(r)}v${n(h-2*r)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(r)}h${n(2*r-w)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(-r)}v${n(2*r-h)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(-r)}Z`}
+    return poly(outlineOf(b.form==='round'?'rect':b.form,{x:s,y:s,w,h}),'Z');
   }
   // 線と矢印の両端。手で形を選んだときは、書き始めと、そこから最も遠い点にする。
   function ends(b){
@@ -194,10 +195,10 @@
   }
   // AIが置ける矢印の向き。名前は ai.py と slide_tools.py の指定と同じ。値は、枠の中の元と先。
   const arrows=Object.freeze({'arrow-right':[[0,.5],[1,.5]],'arrow-left':[[1,.5],[0,.5]],'arrow-down':[[.5,0],[.5,1]],'arrow-up':[[.5,1],[.5,0]],'arrow-right-down':[[0,0],[1,1]],'arrow-right-up':[[0,1],[1,0]],'arrow-left-down':[[1,0],[0,1]],'arrow-left-up':[[1,1],[0,0]]});
-  // AIに伝える向き。
+  // AIに伝える、見えている向き。反転と角度も数える。
   function facing(b){
-    const [a,z]=ends(b),t=Math.atan2((z[1]-a[1])*b.h,(z[0]-a[0])*b.w)*180/Math.PI;
-    return ['右','右下','下','左下','左','左上','上','右上'][(Math.round(t/45)+8)%8];
+    const [a,z]=ends(b),side=axis=>b.flip?.includes(axis)?-1:1,t=Math.atan2((z[1]-a[1])*b.h*side('y'),(z[0]-a[0])*b.w*side('x'))*180/Math.PI+(b.angle??0);
+    return ['右','右下','下','左下','左','左上','上','右上'][(Math.round(t/45)%8+8)%8];
   }
   const exports={forms,arrows,has,recognize,path,facing,boundsOf};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfShapes=exports;

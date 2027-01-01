@@ -5,6 +5,11 @@ from pathlib import Path
 from planner import Planner
 
 
+def styles(notes):
+    """指示の「align:center」を、そのまま設定の変更にする。"""
+    return re.findall(r"\b([a-zA-Z]+):([\w.-]+)", notes)
+
+
 def block(**values):
     base = dict(type="text", x=48, y=48, w=690, h=60, text="", level="h3", bold=False,
                 color="text", fill="none", shape="rect", asset=0, replaces=0)
@@ -101,6 +106,14 @@ def drawn(b):
     return b.get("kind") == "手描き"
 
 
+def look(tools, b, notes):
+    """「図形の見た目 stroke:9」を、描いた図形の設定の変更にする。"""
+    if not drawn(b) or "図形の見た目" not in notes:
+        return {}
+    kinds = tools.schemas["put_asset"]["properties"]["style"]["properties"]
+    return {"style": {k: float(v) if kinds[k]["type"] == "number" else v for k, v in styles(notes)}}
+
+
 def untyped(tools, data, notes):
     """種類を選ばない、新しいページ。今の方法の模擬と同じ紙面を、ツールで組み立てる。「4月=1200」があればグラフと表も置く。"""
     def place(name, **args):
@@ -111,6 +124,18 @@ def untyped(tools, data, notes):
         tools("finish_page")
         return
     if "壊れた" in notes:
+        return
+    if "置き直し" in notes:
+        # 今の文章をそのまま置き直す。「元を示して」があれば元の番号を付け、「書き直し」なら言葉を変える。見た目の指示は1つ目だけに当てる。
+        kinds = {k: (lambda v: v == "true") if s["type"] == "boolean" else float if s["type"] == "number" else str for k, s in tools.schemas["put_text"]["properties"]["style"]["properties"].items()}
+        for i, b in enumerate(b for b in data["blocks"] if b["type"] == "text"):
+            more = {"replaces": b["ref"]} if "元を示して" in notes else {}
+            if i == 0 and styles(notes):
+                more["style"] = {k: kinds[k](v) for k, v in styles(notes)}
+            place("put_text", **{k: b[k] for k in "xywh"}, text=b["text"] + "（直した）" * ("書き直し" in notes), level=b.get("level", "h3"), **more)
+        for n, _ in enumerate(b for b in data["blocks"] if b["type"] == "asset"):
+            place("put_asset", asset=n + 1, x=60, y=800, w=200, h=100)
+        tools("finish_page")
         return
     if "空" not in notes:
         box = dict(x=48, w=690)
@@ -126,7 +151,7 @@ def untyped(tools, data, notes):
             if drawn(b) and "図形を消して" in notes:
                 tools("remove_asset", asset=n + 1, note_ref="n1")
             elif not (drawn(b) and "図形を忘れて" in notes):
-                place("put_asset", asset=n + 1, x=48, y=800 if pairs else 500, w=200, h=100)
+                place("put_asset", asset=n + 1, x=48, y=800 if pairs else 500, w=200, h=100, **look(tools, b, notes))
     # 描いた図形を忘れると1度断られる。それでも置かないときは、アプリが元の場所に残す。
     if not tools("finish_page")["ok"]:
         tools("finish_page")
@@ -177,7 +202,10 @@ def reply(data, notes):
     if data.get("area"):
         targets = [b for b in data["blocks"] if b["target"] and not drawn(b)]
         # 範囲外への書き込みも混ぜ、アプリ側で防げることを確かめる。
-        blocks = [block(**{k: b[k] for k in "xywh"}, text=f"直した文章{b['number']}", replaces=b["number"]) for b in targets]
+        blocks = [block(**{k: b[k] for k in "xywh"}, text=f"直した文章{b['number']}", replaces=b["number"],
+                        **({"style": [dict(key=k, value=v) for k, v in styles(notes)]} if b["type"] == "text" else {})) for b in targets]
+        if "図形の見た目" in notes:
+            blocks += [block(type="asset", asset=b["asset"], replaces=b["number"], **{k: b[k] for k in "xywh"}, style=[dict(key=k, value=v) for k, v in styles(notes)]) for b in data["blocks"] if b["target"] and drawn(b)]
         blocks.insert(0, block(type="shape", x=0, y=0, w=2000, h=2000, fill="surface", replaces=99))
         # 表や図の中身は、指示の「r0.v0=1600」「+r0」「-r1」をそのまま変更にする。範囲外への変更も混ぜる。
         part = next((b for b in targets if b.get("fields")), None)
