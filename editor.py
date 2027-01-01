@@ -5,7 +5,7 @@ from pathlib import Path, PurePosixPath
 from posixpath import normpath, join
 from xml.etree import ElementTree as E
 
-import ai
+import ai, connections
 
 ROOT = Path(__file__).resolve().parent / "public"
 MAX = 24*1024*1024
@@ -115,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers(); self.wfile.write(payload)
     def do_GET(self):
-        known={"/":("index.html","text/html"),"/editor.js":("editor.js","text/javascript"),"/style.css":("style.css","text/css"),"/model.js":("model.js","text/javascript"),"/design.js":("design.js","text/javascript"),"/parts.js":("parts.js","text/javascript"),"/analytics.js":("analytics.js","text/javascript"),"/volumes.js":("volumes.js","text/javascript"),"/icons.js":("icons.js","text/javascript"),"/charts.js":("charts.js","text/javascript"),"/flows.js":("flows.js","text/javascript"),"/frames.js":("frames.js","text/javascript"),"/relations.js":("relations.js","text/javascript"),"/theme.js":("theme.js","text/javascript"),"/generation.js":("generation.js","text/javascript"),"/types.js":("types.js","text/javascript"),"/type-dialogs.js":("type-dialogs.js","text/javascript"),"/slide-types.js":("slide-types.json","text/javascript")}
+        known={"/":("index.html","text/html"),"/editor.js":("editor.js","text/javascript"),"/style.css":("style.css","text/css"),"/model.js":("model.js","text/javascript"),"/design.js":("design.js","text/javascript"),"/parts.js":("parts.js","text/javascript"),"/analytics.js":("analytics.js","text/javascript"),"/volumes.js":("volumes.js","text/javascript"),"/icons.js":("icons.js","text/javascript"),"/charts.js":("charts.js","text/javascript"),"/flows.js":("flows.js","text/javascript"),"/frames.js":("frames.js","text/javascript"),"/relations.js":("relations.js","text/javascript"),"/theme.js":("theme.js","text/javascript"),"/generation.js":("generation.js","text/javascript"),"/types.js":("types.js","text/javascript"),"/connection.js":("connection.js","text/javascript"),"/type-dialogs.js":("type-dialogs.js","text/javascript"),"/slide-types.js":("slide-types.json","text/javascript")}
         known["/autosave.js"]=("autosave.js","text/javascript")
         if not self.permitted() or self.path not in known:
             return self.send_data(404,b"Not found","text/plain")
@@ -124,11 +124,19 @@ class Handler(BaseHTTPRequestHandler):
         if name.endswith(".json"): payload=b"globalThis.SlideTypes="+payload.strip()+b";"
         self.send_data(200,payload,mime+"; charset=utf-8")
     def do_POST(self):
-        routes={"/api/pptx":("application/octet-stream",self.import_pptx),"/api/ai/page":("application/json",self.generate_page)}
+        routes={"/api/pptx":("application/octet-stream",self.import_pptx),"/api/ai/page":("application/json",self.generate_page),
+                **{f"/api/ai/connection/{name}":("application/json",lambda name=name:self.connection_action(name)) for name in connections.ACTIONS}}
         mime,action=routes.get(self.path,(None,None))
         if not self.permitted() or not action or self.headers.get("Origin")!=f"http://127.0.0.1:{self.server.server_port}" or self.headers.get("Content-Type")!=mime:
+            self.discard_body()
             return self.send_data(403,b"Forbidden","text/plain")
         action()
+    def discard_body(self):
+        """断る要求の短い本文を読み捨てる。残したまま閉じると、断った返事が届かないことがある。"""
+        try:
+            self.connection.settimeout(1)
+            self.rfile.read(min(max(int(self.headers.get("Content-Length","0")),0),65536))
+        except (ValueError, OSError): pass
     def send_json(self, status, value):
         self.send_data(status,json.dumps(value,ensure_ascii=False).encode(),"application/json")
     def disconnected(self):
@@ -136,12 +144,21 @@ class Handler(BaseHTTPRequestHandler):
         try:
             return bool(select.select([self.connection],[],[],0)[0]) and self.connection.recv(1,socket.MSG_PEEK)==b""
         except OSError: return True
+    def connection_action(self, name):
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0 < length <= 1000: raise ValueError("invalid length")
+            self.connection.settimeout(20)
+            result=connections.act(name,json.loads(self.rfile.read(length)))
+        except (ValueError, OSError, RecursionError):
+            return self.send_json(400,{"error":"操作を読み取れませんでした。画面を再読込して、もう一度試してください。"})
+        self.send_json(200,result)
     def generate_page(self):
         try:
             length=int(self.headers.get("Content-Length","0"))
             if not 0 < length <= MAX: raise ValueError("invalid length")
             self.connection.settimeout(20)
-            result=ai.generate(json.loads(self.rfile.read(length)),self.disconnected)
+            result=connections.generate(json.loads(self.rfile.read(length)),self.disconnected)
         except ai.Cancelled: return
         except ai.AIError as error: return self.send_json(502,{"error":str(error),"code":error.code})
         except (ValueError, OSError, RecursionError):
@@ -157,17 +174,22 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OverflowError, KeyError, TypeError, E.ParseError, zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError):
             self.send_data(400,json.dumps({"error":"PPTXを読み込めませんでした。形式・容量・圧縮状態を確認してください。"},ensure_ascii=False).encode(),"application/json")
 
+class Server(ThreadingHTTPServer):
+    # 既定の5では、画面が部品をまとめて読むときに、接続を断ってしまうことがある。
+    request_queue_size=128
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--open", action="store_true", help="Open the local editor in the default browser")
     args=parser.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1",args.port),Handler) as server:
+    with Server(("127.0.0.1",args.port),Handler) as server:
         print(f"Simple PDF Maker: http://127.0.0.1:{server.server_port}",flush=True)
         if args.open:
             import threading, webbrowser
             threading.Thread(target=webbrowser.open, args=(f"http://127.0.0.1:{server.server_port}",), daemon=True).start()
         try: server.serve_forever()
         except KeyboardInterrupt: pass
+        finally: connections.close()
 
 if __name__=="__main__": main()

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/theme.js"></script><script defer src="/design.js"></script><script defer src="/slide-types.js"></script><script defer src="/analytics.js"></script><script defer src="/volumes.js"></script><script defer src="/charts.js"></script><script defer src="/flows.js"></script><script defer src="/frames.js"></script><script defer src="/relations.js"></script><script defer src="/icons.js"></script><script defer src="/parts.js"></script><script defer src="/types.js"></script><script defer src="/model.js"></script><script defer src="/generation.js"></script><script defer src="/type-dialogs.js"></script><script defer src="/autosave.js"></script><script defer src="/editor.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/theme.js"></script><script defer src="/design.js"></script><script defer src="/slide-types.js"></script><script defer src="/analytics.js"></script><script defer src="/volumes.js"></script><script defer src="/charts.js"></script><script defer src="/flows.js"></script><script defer src="/frames.js"></script><script defer src="/relations.js"></script><script defer src="/icons.js"></script><script defer src="/parts.js"></script><script defer src="/types.js"></script><script defer src="/model.js"></script><script defer src="/generation.js"></script><script defer src="/type-dialogs.js"></script><script defer src="/autosave.js"></script><script defer src="/connection.js"></script><script defer src="/editor.js"></script></head>
 <body>
 <header>
   <div><strong>Simple PDF Maker</strong><small>指示を書いて、AIが仕上げる。</small></div>
@@ -28,7 +28,7 @@
  <label>ページ見出し<input id="pageTitle" maxlength="140"></label><label>背景色 <input id="background" type="color"></label>
  </div>
  <div id="panelSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
- <div class="tabs sub" role="tablist" aria-label="設定の分類"><button id="setLook" role="tab" aria-controls="panelLook" aria-selected="true">見た目</button><button id="setText" role="tab" aria-controls="panelText" aria-selected="false" tabindex="-1">文章</button><button id="setFrame" role="tab" aria-controls="panelFrame" aria-selected="false" tabindex="-1">ヘッダー・フッター</button></div>
+ <div class="tabs sub" role="tablist" aria-label="設定の分類"><button id="setLook" role="tab" aria-controls="panelLook" aria-selected="true">見た目</button><button id="setText" role="tab" aria-controls="panelText" aria-selected="false" tabindex="-1">文章</button><button id="setFrame" role="tab" aria-controls="panelFrame" aria-selected="false" tabindex="-1">ヘッダー・フッター</button><button id="setAi" role="tab" aria-controls="panelAi" aria-selected="false" tabindex="-1">AIの接続</button></div>
  <div id="panelLook" role="tabpanel" aria-labelledby="setLook">
  <fieldset><legend>共通デザイン（全ページ）</legend>
  <label>デザイン<select id="designTemplate"></select></label>
@@ -42,6 +42,7 @@
  </div>
  <div id="panelText" role="tabpanel" aria-labelledby="setText" hidden></div>
  <div id="panelFrame" role="tabpanel" aria-labelledby="setFrame" hidden></div>
+ <div id="panelAi" role="tabpanel" aria-labelledby="setAi" hidden></div>
  </div>
 </aside>
 <article>
