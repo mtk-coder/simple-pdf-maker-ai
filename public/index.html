@@ -1,72 +1,109 @@
 <!doctype html>
 <html lang="ja">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/document-settings.js"></script><script defer src="/theme.js"></script><script defer src="/block-settings.js"></script><script defer src="/look.js"></script><script defer src="/arrange.js"></script><script defer src="/design.js"></script><script defer src="/slide-types.js"></script><script defer src="/analytics.js"></script><script defer src="/volumes.js"></script><script defer src="/charts.js"></script><script defer src="/flows.js"></script><script defer src="/frames.js"></script><script defer src="/relations.js"></script><script defer src="/icons.js"></script><script defer src="/parts.js"></script><script defer src="/types.js"></script><script defer src="/shapes.js"></script><script defer src="/model.js"></script><script defer src="/settings.js"></script><script defer src="/generation.js"></script><script defer src="/type-dialogs.js"></script><script defer src="/autosave.js"></script><script defer src="/connection.js"></script><script defer src="/look-panel.js"></script><script defer src="/settings-panel.js"></script><script defer src="/editor.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/document-settings.js"></script><script defer src="/theme.js"></script><script defer src="/block-settings.js"></script><script defer src="/look.js"></script><script defer src="/arrange.js"></script><script defer src="/design.js"></script><script defer src="/slide-types.js"></script><script defer src="/analytics.js"></script><script defer src="/volumes.js"></script><script defer src="/charts.js"></script><script defer src="/flows.js"></script><script defer src="/frames.js"></script><script defer src="/relations.js"></script><script defer src="/icons.js"></script><script defer src="/parts.js"></script><script defer src="/types.js"></script><script defer src="/shapes.js"></script><script defer src="/model.js"></script><script defer src="/settings.js"></script><script defer src="/generation.js"></script><script defer src="/type-dialogs.js"></script><script defer src="/autosave.js"></script><script defer src="/connection.js"></script><script defer src="/look-panel.js"></script><script defer src="/settings-panel.js"></script><script defer src="/panels.js"></script><script defer src="/editor.js"></script></head>
 <body>
+<a class="skip" href="#askHead">「AIに頼む」へ移る</a>
 <header>
-  <div><strong>Simple PDF Maker</strong><small>指示を書いて、AIが仕上げる。</small></div>
-  <details id="saveBox"><summary id="saveState">保存の準備中…</summary><div><p>編集中の資料は、このPCのこのブラウザーだけに自動で保存します。別のPCで使うときや、長く残すときは「JSONを保存」を使ってください。</p><button id="eraseSaved">保存した内容を消す</button></div></details>
-  <div class="line"><button id="new">新規</button><label class="btn">PPTXを開く<input type="file" id="pptx" accept=".pptx"></label><label class="btn">JSONを開く<input type="file" id="open" accept=".json"></label><button id="save">JSONを保存</button><button id="generateAll">全ページをAIで修正</button><button id="print" class="primary">プレビュー / PDF</button></div>
+ <strong class="brand">Simple PDF Maker</strong>
+ <input id="docTitle" maxlength="140" aria-label="資料名" title="資料名">
+ <details id="saveBox" class="menu"><summary id="saveState">保存の準備中…</summary><div><p>編集中の資料は、このPCのこのブラウザーだけに自動で保存します。別のPCで使うときや、長く残すときは「JSONを保存」を使ってください。</p><button id="eraseSaved">保存した内容を消す</button></div></details>
+ <span class="gap"></span>
+ <details id="fileMenu" class="menu"><summary class="btn quiet">ファイル</summary><div class="items"><button id="new">新規</button><label class="btn">JSONを開く<input type="file" id="open" accept=".json"></label><button id="save">JSONを保存</button><label class="btn">PPTXを開く<input type="file" id="pptx" accept=".pptx"></label></div></details>
+ <button id="tabSettings" class="quiet" aria-expanded="false" aria-controls="panelSettings">設定</button>
+ <button id="print">プレビュー / PDF</button>
 </header>
 <section class="notice" id="notice" aria-live="polite"></section>
+<section class="notice" id="savePaused" hidden></section>
 <section class="notice" id="saveAlert" role="alert" hidden></section>
 <section class="notice" id="saveOthers" aria-live="polite" hidden></section>
 <div id="busy" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="busyText"></span><button id="cancelAi">中止</button></div>
 <main>
-<aside class="panel">
- <div class="tabs" role="tablist" aria-label="左側の設定"><button id="tabPage" role="tab" aria-controls="panelPage" aria-selected="true">ページ</button><button id="tabSettings" role="tab" aria-controls="panelSettings" aria-selected="false" tabindex="-1">設定</button></div>
- <div id="panelPage" role="tabpanel" aria-labelledby="tabPage">
- <label>資料名<input id="docTitle" maxlength="140"></label>
- <label>ページサイズ<select id="size"><option value="custom">読み込みサイズ</option></select></label>
- <ol id="outline"></ol><button id="addPage" class="full">＋ ページ</button>
- <div class="line"><button id="pageUp" aria-label="ページを前に">↑</button><button id="pageDown" aria-label="ページを後に">↓</button><button id="dupPage">複製</button><button id="delPage">削除</button></div>
- <button id="lock" class="full" aria-pressed="false">このページを固定</button>
- <label>ページ見出し<input id="pageTitle" maxlength="140"></label><label>背景色 <input id="background" type="color"></label>
+<aside class="panel left" aria-label="ページと設定">
+ <div id="panelPage" role="group" aria-label="ページ">
+  <ol id="outline"></ol>
+  <div id="pageTools">
+   <button id="addPage" class="wide">＋ ページ</button>
+   <button id="pageUp" aria-label="ページを前に">↑</button><button id="pageDown" aria-label="ページを後に">↓</button><button id="dupPage" aria-label="ページを複製">複製</button><button id="delPage" aria-label="ページを削除">削除</button>
+   <button id="lock" class="half" aria-pressed="false">ページを固定</button>
+   <details id="pageMenu" class="menu half"><summary class="btn">ページ設定</summary><div>
+    <label>ページ見出し<input id="pageTitle" maxlength="140"></label>
+    <label class="color-row">このページの背景色<input id="background" type="color"></label>
+    <label>ページサイズ（全ページ）<select id="size"><option value="custom">読み込みサイズ</option></select></label>
+   </div></details>
+  </div>
  </div>
- <div id="panelSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
- <div class="tabs sub" role="tablist" aria-label="設定の分類"><button id="setLook" role="tab" aria-controls="panelLook" aria-selected="true">見た目</button><button id="setText" role="tab" aria-controls="panelText" aria-selected="false" tabindex="-1">文章</button><button id="setFrame" role="tab" aria-controls="panelFrame" aria-selected="false" tabindex="-1">ヘッダー・フッター</button><button id="setAi" role="tab" aria-controls="panelAi" aria-selected="false" tabindex="-1">AIの接続</button></div>
- <div id="panelLook" role="tabpanel" aria-labelledby="setLook">
- <fieldset><legend>共通デザイン（全ページ）</legend>
- <label>デザイン<select id="designTemplate"></select></label>
- <label>フォント<select id="designFont"></select></label>
- <label>行間<select id="designLine"></select></label>
- </fieldset>
- <fieldset id="sizes"><legend>文字サイズ（全ページ）</legend>
- <button id="resetSizes" class="full">既定に戻す</button>
- <p class="hint">固定したページと、PPTXや以前の資料の文字は変わりません。以前の文字は、AIで修正して採用すると5種類にそろいます。</p>
- </fieldset>
+ <div id="panelSettings" role="group" aria-labelledby="settingsHead" hidden>
+  <div class="panel-head"><h2 id="settingsHead">設定</h2><button id="tabPage">設定を閉じる</button></div>
+  <div class="tabs sub" role="tablist" aria-label="設定の分類"><button id="setLook" role="tab" aria-controls="panelLook" aria-selected="true">見た目</button><button id="setText" role="tab" aria-controls="panelText" aria-selected="false" tabindex="-1">文章</button><button id="setFrame" role="tab" aria-controls="panelFrame" aria-selected="false" tabindex="-1">ヘッダー・フッター</button><button id="setAi" role="tab" aria-controls="panelAi" aria-selected="false" tabindex="-1">AIの接続</button></div>
+  <div id="panelLook" role="tabpanel" aria-labelledby="setLook">
+  <fieldset><legend>共通デザイン（全ページ）</legend>
+  <label>デザイン<select id="designTemplate"></select></label>
+  <label>フォント<select id="designFont"></select></label>
+  <label>行間<select id="designLine"></select></label>
+  </fieldset>
+  <fieldset id="sizes"><legend>文字サイズ（全ページ）</legend>
+  <button id="resetSizes" class="full">既定に戻す</button>
+  <p class="hint">固定したページと、PPTXや以前の資料の文字は変わりません。以前の文字は、AIで修正して採用すると5種類にそろいます。</p>
+  </fieldset>
+  </div>
+  <div id="panelText" role="tabpanel" aria-labelledby="setText" hidden></div>
+  <div id="panelFrame" role="tabpanel" aria-labelledby="setFrame" hidden></div>
+  <div id="panelAi" role="tabpanel" aria-labelledby="setAi" hidden></div>
  </div>
- <div id="panelText" role="tabpanel" aria-labelledby="setText" hidden></div>
- <div id="panelFrame" role="tabpanel" aria-labelledby="setFrame" hidden></div>
- <div id="panelAi" role="tabpanel" aria-labelledby="setAi" hidden></div>
- </div>
+ <div id="allTools" role="group" aria-label="全ページ"><button id="generateAll">全ページをAIで修正</button><button id="revertAll">全ページを戻す</button></div>
 </aside>
-<article>
- <div id="toolbar" class="line">
-  <button id="undo" aria-label="元に戻す">↶</button><button id="redo" aria-label="やり直す">↷</button>
-  <button id="move" aria-pressed="true" title="選ぶ、動かす、大きさを変える（Escキー）">移動</button>
-  <span class="group" role="group" aria-label="AIへの指示"><span>AIへの指示</span><span class="tools"><button id="draw" aria-pressed="false" title="AIへの指示を絵で書く。PDFには出ません。Escキーで移動に戻ります">指示ペン</button><input id="inkColor" aria-label="指示ペンの色" type="color" value="#ce2545"><input id="inkStroke" class="pen-size" aria-label="指示ペンの太さ" title="指示ペンの太さ" type="number"></span><button id="addText">＋ テキスト</button><button id="addShape" title="場所や囲みを示す、AIへの指示の枠。PDFには出ません">＋ 図形の指示</button><label><input type="checkbox" id="showNotes" checked>指示を表示</label></span>
-  <span class="group made" role="group" aria-label="PDFに残るもの"><span>PDFに残る</span><span class="tools"><button id="drawHand" aria-pressed="false" title="文字、サイン、下線、絵などを、描いたままPDFに残します。形は直しません。Escキーで移動に戻ります">手描きペン</button><input id="handColor" aria-label="手描きペンの色" type="color" value="#1b2634"><input id="handStroke" class="pen-size" aria-label="手描きペンの太さ" title="手描きペンの太さ" type="number"></span><span class="tools"><button id="drawShape" aria-pressed="false" title="描いた線や図形が、そのままPDFに残ります。四角、円、矢印などは整えます。Escキーで移動に戻ります">図形ペン</button><input id="shapeColor" aria-label="図形ペンの色" type="color" value="#17456e"><input id="shapeStroke" class="pen-size" aria-label="図形ペンの太さ" title="図形ペンの太さ" type="number"></span></span>
-  <label class="btn">＋ 画像<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" id="image"></label>
-  <button id="generate" class="primary">AIによる生成</button><button id="generateRange">囲んだ範囲をAIで修正</button><button id="revert">生成前に戻す</button><button id="revertAll">全ページを戻す</button>
-  <label id="zoomLabel">倍率 <select id="zoom"><option value="fit">フィット</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.5">150%</option></select></label>
+<article aria-label="紙面">
+ <div id="toolbar">
+  <button id="undo" class="quiet" aria-label="元に戻す" title="元に戻す（Ctrl+Z）"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3L2 7l4 4M2 7h8a4 4 0 010 7H7"/></svg></button><button id="redo" class="quiet" aria-label="やり直す" title="やり直す（Ctrl+Shift+Z）"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l4 4-4 4M14 7H6a4 4 0 000 7h3"/></svg></button>
+  <strong id="compareTitle" hidden></strong>
+  <span id="editTools">
+   <span class="segment" role="group" aria-label="道具"><button id="move" aria-pressed="true" title="選ぶ、動かす、大きさを変える（Escキー）"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l9 5-4 1.500 2.500 4.500-2 1-2.500-4.500-3 3z"/></svg>移動</button><span role="group" aria-label="AIへの指示"><button id="draw" aria-pressed="false" title="AIへの指示を絵で書く。PDFには出ません。Escキーで移動に戻ります"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14l1-4 8-8 3 3-8 8zM10 3l3 3"/></svg>指示ペン</button></span><span role="group" aria-label="PDFに残るもの"><button id="drawHand" aria-pressed="false" title="文字、サイン、下線、絵などを、描いたままPDFに残します。形は直しません。Escキーで移動に戻ります"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.500 11c2-7 4.500-8 4.500-4.500S4 13 6 13s2.500-5 4.500-5-.5 4 1.500 4 2-1 2.500-2"/></svg>手描きペン</button><button id="drawShape" aria-pressed="false" title="描いた線や図形が、そのままPDFに残ります。四角、円、矢印などは整えます。Escキーで移動に戻ります"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h8v8H2zM10 9a4 4 0 100-7 4 4 0 00-4 3"/></svg>図形ペン</button></span></span>
+   <span class="pen-options" data-tool="pen" hidden><input id="inkColor" aria-label="指示ペンの色" title="指示ペンの色" type="color" value="#ce2545"><input id="inkStroke" class="pen-size" aria-label="指示ペンの太さ" title="指示ペンの太さ" type="number"></span>
+   <span class="pen-options" data-tool="hand" hidden><input id="handColor" aria-label="手描きペンの色" title="手描きペンの色" type="color" value="#1b2634"><input id="handStroke" class="pen-size" aria-label="手描きペンの太さ" title="手描きペンの太さ" type="number"></span>
+   <span class="pen-options" data-tool="shape" hidden><input id="shapeColor" aria-label="図形ペンの色" title="図形ペンの色" type="color" value="#17456e"><input id="shapeStroke" class="pen-size" aria-label="図形ペンの太さ" title="図形ペンの太さ" type="number"></span>
+   <label class="btn">＋ 画像<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" id="image"></label>
+   <button id="revert" class="quiet">生成前に戻す</button>
+  </span>
+  <label id="zoomLabel" title="紙面の倍率"><span>倍率</span> <select id="zoom"><option value="fit">全体</option><option value="width">幅に合わせる</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.5">150%</option></select></label>
  </div>
- <div id="typeBox" class="line" role="group" aria-labelledby="typeHead"><span id="typeHead">このページの種類</span><strong id="typeName"></strong><button id="chooseType">種類を選ぶ</button><button id="fillType">内容を入力</button><span class="hint">紙面は、次の生成で変わります。</span></div>
- <div id="work"><div id="compare" hidden><div class="line"><strong id="compareTitle"></strong><button id="adopt" class="primary">採用</button><button id="redoAi">やり直し</button><button id="discard">元のままにする</button><button id="adoptAll">すべて採用</button><button id="dropPlan">設定の変更だけやめる</button></div><div id="plan" hidden></div><div id="findings" hidden></div><div id="panes"></div></div><div id="stageBox"><div id="stage"></div></div></div>
- <footer>「AIへの指示」の囲みから書いたものは、PDFに残りません。手描きペンの線と、図形ペンの図形は残ります。生成すると、ページの内容が<span id="sentTo">OpenAIのCodexへ送られます。</span></footer>
+ <div id="work"><div id="compare" hidden><div id="panes"></div></div><div id="stageBox"><div id="stage"></div></div></div>
+ <footer id="toolHint"></footer>
 </article>
-<aside class="panel">
- <section id="noteBox" class="list-box" aria-labelledby="noteHead"><h2 id="noteHead">AIへの指示</h2><p class="hint">「AIによる生成」などを押すと、AIに送られます。書いただけでは送られず、PDFにも出ません。</p><select id="noteLayers" size="4" multiple aria-label="指示の一覧"></select><p id="noNotes">このページに指示はありません。</p></section>
- <section id="blockBox" class="list-box" aria-labelledby="blockHead"><h2 id="blockHead">ブロック</h2><p class="hint">PDFに出る、ページの中身です。</p><select id="layers" size="5" multiple aria-label="ブロック一覧"></select></section>
- <div id="arrange"><div class="line"><button id="back" title="いちばん後ろへ">背面へ</button><button id="front" title="いちばん前へ">前面へ</button><button id="duplicate" title="Ctrl+Dキーでも複製できます">複製</button><button id="delete" title="Deleteキーでも削除できます">削除</button></div>
- <details id="arrangeMore"><summary>そろえる・重なり・グループ</summary>
- <label>そろえる先<select id="alignTo"><option value="page">紙面</option><option value="margin">余白の内側</option><option value="each">選んだものどうし</option></select></label>
- <div class="line" role="group" aria-label="そろえる"><button data-align="left">左</button><button data-align="center">中央</button><button data-align="right">右</button><button data-align="top">上</button><button data-align="middle">上下中央</button><button data-align="bottom">下</button></div>
- <div class="line" role="group" aria-label="等間隔"><button id="spaceX">横に等間隔</button><button id="spaceY">縦に等間隔</button></div>
- <div class="line" role="group" aria-label="重なり"><button id="backward">1つ背面へ</button><button id="forward">1つ前面へ</button></div>
- <div class="line" role="group" aria-label="グループ"><button id="group">グループ化</button><button id="ungroup">グループ解除</button></div>
- <div class="line" role="group" aria-label="スタイル"><button id="copyStyle">スタイルをコピー</button><button id="pasteStyle">スタイルを貼り付け</button></div>
- <p class="hint">Shiftキーを押しながら選ぶか、空いた所から囲むと、複数を選べます。矢印キーで1ずつ、Shiftキーと一緒なら10ずつ動きます。Altキーを押しながら動かすと、目安線に吸い付きません。</p></details></div>
- <div id="inspector"></div>
+<aside class="panel right" aria-label="AIへの依頼とブロック">
+ <section id="ask" aria-labelledby="askHead">
+  <div class="steps">
+   <h2 id="askHead" tabindex="-1">AIに頼む</h2>
+   <div id="typeBox" role="group" aria-labelledby="typeHead"><span id="typeSketch"></span><span class="type-now"><span id="typeHead">ページの種類</span><strong id="typeName"></strong></span><button id="chooseType">種類を選ぶ</button></div>
+   <div id="fillBox" role="group" aria-label="内容"><span>内容<span id="fillState"></span></span><button id="fillType">内容を入力</button></div>
+   <section id="noteBox" aria-labelledby="noteHead"><div class="note-head"><h3 id="noteHead">AIへの指示</h3><label><input type="checkbox" id="showNotes" checked>指示を表示</label></div>
+    <select id="noteLayers" size="4" multiple aria-label="指示の一覧"></select><p id="noNotes">このページに指示はありません。</p>
+    <div id="noteTools"><button id="addText">＋ テキスト</button><button id="addShape" title="場所や囲みを示す、AIへの指示の枠。PDFには出ません">＋ 図形の指示</button></div>
+    <p class="hint" id="noteHint">「AIによる生成」などを押すと、AIに送られます。書いただけでは送られず、PDFにも出ません。</p></section>
+  </div>
+  <div class="send"><button id="generate" class="primary">AIによる生成</button><button id="generateRange">囲んだ範囲をAIで修正</button>
+   <p id="lockHint" hidden>固定したページです。「固定を外す」を押すと、AIで生成できます。</p><p id="sentLine">ページの内容が<span id="sentTo">OpenAIのCodexへ送られます。</span></p></div>
+ </section>
+ <section id="blockBox" aria-labelledby="blockHead">
+  <div class="block-head"><h2 id="blockHead">ブロック</h2><span class="hint">PDFに出る、ページの中身</span></div>
+  <select id="layers" size="4" multiple aria-label="ブロック一覧"></select>
+  <div id="arrange" role="group" aria-label="選んだものの操作"><button id="duplicate" title="Ctrl+Dキーでも複製できます">複製</button><button id="delete" title="Deleteキーでも削除できます">削除</button><button id="back" title="いちばん後ろへ">背面へ</button><button id="front" title="いちばん前へ">前面へ</button></div>
+  <div id="inspector"></div>
+  <details id="arrangeMore"><summary>そろえる・重なり・グループ</summary>
+   <label>そろえる先<select id="alignTo"><option value="page">紙面</option><option value="margin">余白の内側</option><option value="each">選んだものどうし</option></select></label>
+   <div class="pair three" role="group" aria-label="そろえる"><button data-align="left">左</button><button data-align="center">中央</button><button data-align="right">右</button><button data-align="top">上</button><button data-align="middle">上下中央</button><button data-align="bottom">下</button></div>
+   <div class="pair" role="group" aria-label="等間隔"><button id="spaceX">横に等間隔</button><button id="spaceY">縦に等間隔</button></div>
+   <div class="pair" role="group" aria-label="重なり"><button id="backward">1つ背面へ</button><button id="forward">1つ前面へ</button></div>
+   <div class="pair" role="group" aria-label="グループ"><button id="group">グループ化</button><button id="ungroup">グループ解除</button></div>
+   <p class="hint">矢印キーで1ずつ、Shiftキーと一緒なら10ずつ動きます。Altキーを押しながら動かすと、目安線に吸い付きません。</p></details>
+  <div id="styleTools" class="pair" role="group" aria-label="スタイル"><button id="copyStyle">スタイルをコピー</button><button id="pasteStyle">スタイルを貼り付け</button></div>
+ </section>
+ <section id="review" aria-labelledby="reviewHead" hidden>
+  <div class="steps"><h2 id="reviewHead" tabindex="-1">案の確認</h2>
+   <div id="plan" hidden></div>
+   <div id="findings" hidden></div>
+   <div id="asked" hidden><h3>頼んだこと</h3><ol></ol></div></div>
+  <div class="send"><button id="adopt" class="primary">この案を採用</button><button id="adoptAll">すべて採用</button><button id="redoAi">やり直し</button><button id="discard">元のままにする</button><button id="dropPlan">設定の変更だけやめる</button><p id="reviewHint"></p></div>
+ </section>
 </aside>
 </main>
 <dialog id="typePicker" aria-labelledby="pickerTitle"></dialog>

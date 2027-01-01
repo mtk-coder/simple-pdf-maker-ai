@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const { spawn,execFileSync }=require('node:child_process');
 const os=require('node:os');
 const path=require('node:path');
-const {raw,waitOnLoad}=require('./browser-helper.cjs');
+const {raw,reach,waitOnLoad}=require('./browser-helper.cjs');
 const python=process.env.PYTHON||(process.platform==='win32'?'python':'python3');
 
 (async()=>{
@@ -37,7 +37,7 @@ const python=process.env.PYTHON||(process.platform==='win32'?'python':'python3')
   await tab.click('#undo');assert.equal((await model()).pages[0].blocks.length,1);
   await tab.click('#redo');assert.equal((await model()).pages[0].blocks.length,2);
   await tab.click('#addPage');await tab.click('.picker-auto');
-  await tab.locator('#pageTitle').fill('Discussion');await tab.locator('#pageTitle').press('Tab');
+  await reach(tab,'#pageTitle');await tab.locator('#pageTitle').fill('Discussion');await tab.locator('#pageTitle').press('Tab');
   await tab.click('#pageUp');assert.equal((await model()).pages[0].title,'Discussion');
   await tab.click('#print');assert.equal(await tab.locator('#printer .paper').count(),2);
   assert.equal(await tab.evaluate(()=>window.didPrint),true);
