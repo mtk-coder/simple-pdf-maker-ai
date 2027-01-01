@@ -325,10 +325,6 @@ article {
     touch-action: none
 }
 
-.drawing {
-    cursor: crosshair
-}
-
 .block {
     position: absolute;
     overflow: hidden;
@@ -356,6 +352,16 @@ article {
     height: 12px;
     cursor: nwse-resize;
     z-index: 2
+}
+
+/* ペンの道具。箱の上でも線だけを書くので、カーソルを変えず、使えないつまみは出さない */
+#stage[data-tool=pen],
+#stage[data-tool=pen] * {
+    cursor: crosshair
+}
+
+#stage[data-tool=pen] .handle {
+    display: none
 }
 
 .block img,
@@ -552,6 +558,12 @@ footer {
     border-radius: 8px;
     padding: 3px 8px;
     color: #7a1733
+}
+
+.tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px
 }
 
 .group label {

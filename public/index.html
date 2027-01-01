@@ -48,7 +48,7 @@
 <article>
  <div id="toolbar" class="line">
   <button id="undo" aria-label="元に戻す">↶</button><button id="redo" aria-label="やり直す">↷</button>
-  <span class="group" role="group" aria-label="AIへの指示"><span>AIへの指示</span><button id="addText">＋ テキスト</button><button id="addShape">＋ 図形</button><button id="draw" aria-pressed="false">ペン</button><input id="inkColor" aria-label="ペン色" type="color" value="#ce2545"><label><input type="checkbox" id="showNotes" checked>指示を表示</label></span>
+  <span class="group" role="group" aria-label="AIへの指示"><span>AIへの指示</span><span class="tools" role="group" aria-label="道具"><button id="move" aria-pressed="true" title="選ぶ、動かす、大きさを変える（Escキー）">移動</button><button id="draw" aria-pressed="false" title="線を書く。Escキーで移動に戻ります">ペン</button><input id="inkColor" aria-label="ペン色" type="color" value="#ce2545"></span><button id="addText">＋ テキスト</button><button id="addShape">＋ 図形</button><label><input type="checkbox" id="showNotes" checked>指示を表示</label></span>
   <label class="btn">＋ 画像<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" id="image"></label>
   <button id="generate" class="primary">AIによる生成</button><button id="generateRange">囲んだ範囲をAIで修正</button><button id="revert">生成前に戻す</button><button id="revertAll">全ページを戻す</button>
   <label id="zoomLabel">倍率 <select id="zoom"><option value="fit">フィット</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.5">150%</option></select></label>
@@ -57,7 +57,7 @@
  <footer>テキスト・図形・ペンはAIへの指示です。PDFには残りません。生成すると、ページの内容がOpenAIのCodexへ送られます。</footer>
 </article>
 <aside class="panel">
- <section id="noteBox" class="list-box" aria-labelledby="noteHead"><h2 id="noteHead">AIへの指示</h2><p class="hint">AIに伝える内容です。PDFには出ません。</p><select id="noteLayers" size="4" aria-label="指示の一覧"></select><p id="noNotes">このページに指示はありません。</p></section>
+ <section id="noteBox" class="list-box" aria-labelledby="noteHead"><h2 id="noteHead">AIへの指示</h2><p class="hint">「AIによる生成」などを押すと、AIに送られます。書いただけでは送られず、PDFにも出ません。</p><select id="noteLayers" size="4" aria-label="指示の一覧"></select><p id="noNotes">このページに指示はありません。</p></section>
  <section id="blockBox" class="list-box" aria-labelledby="blockHead"><h2 id="blockHead">ブロック</h2><p class="hint">PDFに出る、ページの中身です。</p><select id="layers" size="5" aria-label="ブロック一覧"></select></section>
  <div id="arrange" class="line"><button id="back">背面へ</button><button id="front">前面へ</button><button id="delete" title="Deleteキーでも削除できます">削除</button></div>
  <div id="inspector"></div>
