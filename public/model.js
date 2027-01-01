@@ -17,7 +17,7 @@
     return value;
   }
   // ページと修正案に共通の中身。不正な要素は読み飛ばさず、場所を付けて知らせる。
-  function pageBody(p,page,title){
+  function pageBody(p,page,title,design){
     if(!Array.isArray(p?.blocks))throw new Error(page+'の blocks がありません。');
     if(p.blocks.length>limits.blocks)throw new Error(`${page}のブロックは${limits.blocks}個までです（現在${p.blocks.length}個）。`);
     return {title:checkedString(p.title,title,limits.title,page+'の見出し'),background:hex(p.background,'#ffffff'),...(D.tones.includes(p.tone)?{tone:p.tone}:{}),blocks:p.blocks.map((s,j)=>{
@@ -40,15 +40,22 @@
         });
         b.color=hex(s.color,'#ce2545'); b.stroke=clamp(num(s.stroke,4),1,22);
       }
-      D.extras(s,b);
+      D.extras(s,b,design);
       return b;
     })};
   }
   // 固定、生成前の内容、採用前の修正案。生成前の内容は控えなので、壊れていれば省く。修正案は失わないよう、壊れていれば知らせる。
-  function pageExtras(p,page,title,design){
-    const out=p.locked===true?{locked:true,design:D.normalize(p.design??design)}:{};
-    if(p.before)try{out.before=pageBody(p.before,page,title)}catch{}
-    if(p.candidate)out.candidate={...pageBody(p.candidate,page+'の修正案',title),mode:['page','all','range'].includes(p.candidate.mode)?p.candidate.mode:'page'};
+  // 以前の形式の修正案は、採用で5種類にそろうよう、AIが直した文字に段階を付ける。範囲外の、元と同じ文字は変えない。
+  function candidateBody(p,page,title,design,blocks){
+    const out={...pageBody(p.candidate,page+'の修正案',title,design),mode:['page','all','range'].includes(p.candidate.mode)?p.candidate.mode:'page'};
+    const plain=b=>JSON.stringify({...b,id:''}),kept=new Set(out.mode==='range'?blocks.map(plain):[]);
+    p.candidate.blocks.forEach((s,i)=>{const b=out.blocks[i],level=D.legacyLevel(s,design);if(level&&!b.note&&!kept.has(plain(b))){b.level=level;b.font=D.normalize(design).sizes[level]}});
+    return out;
+  }
+  function pageExtras(p,page,title,design,blocks){
+    const out=p.locked===true?{locked:true,design:D.normalize(design)}:{};
+    if(p.before)try{out.before=pageBody(p.before,page,title,design)}catch{}
+    if(p.candidate)out.candidate=candidateBody(p,page,title,design,blocks);
     return out;
   }
   function normalize(m){
@@ -56,7 +63,8 @@
     if(m.pages.length>limits.pages)throw new Error(`資料は${limits.pages}ページまでです（現在${m.pages.length}ページ）。`);
     return {version:1,design:D.normalize(m.design),title:checkedString(m.title,'無題の資料',limits.title,'資料名'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.map((p,i)=>{
       const page=`${i+1}ページ目`,title=`ページ ${i+1}`;
-      return {...pageBody(p,page,title),...pageExtras(p,page,title,m.design)};
+      const design=p?.locked===true?p.design??m.design:m.design,body=pageBody(p,page,title,design);
+      return {...body,...pageExtras(p,page,title,design,body.blocks)};
     })};
   }
   function fromStroke(points,color){

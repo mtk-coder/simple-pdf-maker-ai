@@ -11,7 +11,7 @@
   function describeDesign(design,width){
     const t=D.templates[design.template];
     return {template:t.label,guide:t.guide,colors:t.colors,font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width),
-      fontSizes:Object.fromEntries(Object.keys(D.roles).map(r=>[r,D.fontSize(design,r)]))};
+      levels:Object.fromEntries(Object.entries(D.levels).map(([k,l])=>[k,{use:l.label,size:design.sizes[k]}]))};
   }
   function describeNote(b){
     if(b.type==='text')return {kind:'text',...box(b),text:b.text};
@@ -63,7 +63,7 @@
     return {mode,documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
       design:describeDesign(doc.design,doc.width),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
       blocks:finished(p).map(b=>{
-        if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.role?{role:b.role}:{fontSize:b.font})};
+        if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
         return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='image'?'画像':'手描き'};
       })};
@@ -76,6 +76,8 @@
     const under=blocks.slice(0,blocks.indexOf(text)).filter(b=>b.fillTone&&b.x<=cx&&b.x+b.w>=cx&&b.y<=cy&&b.y+b.h>=cy).at(-1);
     return under?.fillTone==='accent';
   }
+  // 返答の段階が5種類のどれでもないときは、置き換える文字の段階か、本文にする。
+  const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null){
     const p=doc.pages[index],kept=assets(p),used=new Set(),blocks=[],slots=new Map();
@@ -94,7 +96,7 @@
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
         const b={id:M.id(),type:'text',...at,text:s.text.trim().slice(0,M.limits.text),font:24,color:'#1e2230',fill:'transparent',bold:s.bold===true,
-          role:Object.hasOwn(D.roles,s.role)?s.role:'body',colorTone:['text','muted','accent','onAccent'].includes(s.color)?s.color:'text'};
+          level:levelOf(s.level,part?.targets[s.replaces-1]?.level),colorTone:['text','muted','accent','onAccent'].includes(s.color)?s.color:'text'};
         if(fillTone)b.fillTone=fillTone;
         add(b,s);
       }

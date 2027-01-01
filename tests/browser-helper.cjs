@@ -22,6 +22,7 @@ async function run(name,test){
   const notice=text=>tab.locator('#notice').filter({hasText:text}).waitFor();
   const note=async value=>{await tab.click('#addText');await tab.fill('#inspector textarea',value);await tab.press('#inspector textarea','Tab')};
   const openPage=n=>tab.locator('#outline li').nth(n-1).locator('button').first().click();
+  const setSize=async(level,value)=>{await tab.click('#tabSettings');await tab.fill('#size-'+level,String(value));await tab.press('#size-'+level,'Tab')};
   // 資料の座標で、ペンの線を引く。
   const pen=async points=>{
    await tab.click('#draw');
@@ -43,7 +44,7 @@ async function run(name,test){
    return {text:text.normalize('NFKC').replace(/\s/g,''),pages:text.split('\f').length-1,raw:(await fs.readFile(target)).toString('latin1')};
   };
   await tab.goto(url);
-  await test({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,KEY});
+  await test({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,KEY});
   assert.deepEqual(errors,[]);
   console.log('PASS: '+name);
  }finally{if(browser)await browser.close();server.kill();await fs.rm(temp,{recursive:true,force:true})}

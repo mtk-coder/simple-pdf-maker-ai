@@ -4,13 +4,13 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const run=require('./browser-helper.cjs');
 
-const text=(y,value,extra={})=>({type:'text',x:64,y,w:500,h:44,text:value,font:20,color:'#1b2634',role:'body',colorTone:'text',...extra});
-const page=n=>({title:`章${n}`,background:'#ffffff',tone:'bg',blocks:[text(80,`見出し${n}`,{role:'title',h:70}),text(300,`本文${n}の一つ目`),text(500,`本文${n}の二つ目`)]});
-const doc=count=>({version:1,title:'架空の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',size:'M'},pages:Array.from({length:count},(_,i)=>page(i+1))});
+const text=(y,value,extra={})=>({type:'text',x:64,y,w:500,h:44,text:value,font:20,color:'#1b2634',level:'h3',colorTone:'text',...extra});
+const page=n=>({title:`章${n}`,background:'#ffffff',tone:'bg',blocks:[text(80,`見出し${n}`,{level:'h1',h:70}),text(300,`本文${n}の一つ目`),text(500,`本文${n}の二つ目`)]});
+const doc=count=>({version:1,title:'架空の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes:{h1:38,h2:27,h3:20,h4:16,h5:13}},pages:Array.from({length:count},(_,i)=>page(i+1))});
 const plain=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 const finished=p=>p.blocks.filter(b=>!b.note);
 
-run('range edit keeps everything else; compare, adopt, redo, discard; 12-page revision; page lock',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,KEY})=>{
+run('range edit keeps everything else; compare, adopt, redo, discard; 12-page revision; page lock',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,KEY})=>{
  const looks=()=>tab.evaluate(()=>{
   const el=[...document.querySelectorAll('#stage .textbody')][0],s=getComputedStyle(el);
   return [s.fontFamily,s.fontSize,s.lineHeight,s.color,getComputedStyle(document.querySelector('#stage')).backgroundColor];
@@ -86,7 +86,7 @@ run('range edit keeps everything else; compare, adopt, redo, discard; 12-page re
  assert.deepEqual([...new Set(edges)],['64,730']);
 
  // 固定: 共通デザインを変えても見た目とデータが変わらない。再読込・JSON読込後も残る。
- await tab.selectOption('#designTemplate','pop');await tab.selectOption('#designFont','mincho');await tab.selectOption('#designLine','xwide');await tab.selectOption('#designSize','LL');
+ await tab.click('#tabSettings');await tab.selectOption('#designTemplate','pop');await tab.selectOption('#designFont','mincho');await tab.selectOption('#designLine','xwide');await setSize('h1',53);await tab.click('#tabPage');
  await openPage(5);assert.deepEqual(await looks(),look);
  assert.deepEqual((await saved()).pages[4],source.pages[4]);
  await tab.click('#print');

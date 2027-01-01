@@ -407,6 +407,41 @@ legend {
     padding: 0 4px
 }
 
+.tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid #d1dae4
+}
+
+.tabs button {
+    flex: 1;
+    border-radius: 7px 7px 0 0;
+    margin-bottom: -1px
+}
+
+.tabs button[aria-selected=true] {
+    border-color: #175f86;
+    background: #175f86;
+    color: #fff
+}
+
+.panel .size-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between
+}
+
+.panel .size-row input {
+    width: 76px;
+    margin: 0
+}
+
+.hint {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: #52667a
+}
+
 #outline li {
     display: flex;
     gap: 4px

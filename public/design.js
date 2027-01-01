@@ -27,18 +27,38 @@
     wide:{label:'広い',value:1.75},
     xwide:{label:'とても広い',value:2},
   };
-  const sizes={LL:28,L:24,M:20,S:16,SS:13};
-  const roles={title:{label:'表題',scale:1.9},heading:{label:'見出し',scale:1.35},body:{label:'本文',scale:1},caption:{label:'注記',scale:.8}};
+  // 文字サイズの5段階。size が既定の大きさで、既定を変えるときはここだけを直す。大きい順に並べる。
+  const levels={h1:{label:'表題',size:28},h2:{label:'見出し',size:24},h3:{label:'本文',size:20},h4:{label:'補足・表',size:16},h5:{label:'注記',size:13}};
+  const sizeRange=Object.freeze({min:8,max:180});
+  const defaultSizes=()=>Object.fromEntries(Object.entries(levels).map(([k,l])=>[k,l.size]));
+  // 以前の資料（LL〜SS と役割の倍率）を、保存時の大きさで開くためだけに使う。既定値を変えても、ここは変えない。
+  const legacySizes={LL:28,L:24,M:20,S:16,SS:13};
+  const legacyRoles={title:{scale:1.9,level:'h1'},heading:{scale:1.35,level:'h2'},body:{scale:1,level:'h3'},caption:{scale:.8,level:'h5'}};
   const tones=['bg','surface','accent','onAccent','text','muted'];
   const has=(o,k)=>typeof k==='string'&&Object.hasOwn(o,k);
 
-  const fresh=()=>({template:'business',font:'gothic',line:'normal',size:'M'});
+  const fresh=()=>({template:'business',font:'gothic',line:'normal',sizes:defaultSizes()});
   // 設定のない以前の資料は、元の見た目を保つ。
   function normalize(d){
     return {template:has(templates,d?.template)?d.template:'original',font:has(fonts,d?.font)?d.font:'original',
-      line:has(lines,d?.line)?d.line:'original',size:has(sizes,d?.size)?d.size:'M'};
+      line:has(lines,d?.line)?d.line:'original',sizes:normalizeSizes(d?.sizes)};
   }
-  const fontSize=(design,role)=>Math.round(sizes[design.size]*roles[role].scale);
+  const validSize=n=>Number.isInteger(n)&&n>=sizeRange.min&&n<=sizeRange.max;
+  // 欠けた値、範囲外の値、大小が逆の値があれば、5つとも既定に戻す。
+  function normalizeSizes(s){
+    const values=Object.keys(levels).map(k=>s?.[k]);
+    return values.every((n,i)=>validSize(n)&&(i===0||values[i-1]>=n))?Object.fromEntries(Object.keys(levels).map((k,i)=>[k,values[i]])):defaultSizes();
+  }
+  // 入力された大きさを変えられない理由。変えられるときは空の文字列を返す。同じ大きさは認め、逆転は認めない。
+  function sizeError(sizes,key,input){
+    const n=String(input).trim()===''?NaN:Number(input),keys=Object.keys(levels),i=keys.indexOf(key),[up,down]=[keys[i-1],keys[i+1]];
+    if(!validSize(n))return `${key}の大きさは、${sizeRange.min}から${sizeRange.max}までの整数で入力してください。元の大きさに戻しました。`;
+    if(up&&n>sizes[up])return `${key}は${up}（${sizes[up]}）より大きくできません。先に${up}を大きくしてください。元の大きさに戻しました。`;
+    if(down&&n<sizes[down])return `${key}は${down}（${sizes[down]}）より小さくできません。先に${down}を小さくしてください。元の大きさに戻しました。`;
+    return '';
+  }
+  // 段階を持つ前の形式か。
+  const isLegacy=design=>!design?.sizes;
   // 左右の余白。全ページで同じ値を使う。
   const margin=width=>Math.round(width*.08);
   // 固定したページは、固定した時点の設定を使い続ける。
@@ -46,34 +66,38 @@
   const family=design=>fonts[design.font].family;
   const lineHeight=design=>lines[design.line].value;
 
-  // 役割と配色の名前から、実際の大きさと色を計算し直す。何度呼んでも結果は同じ。
+  // 段階と配色の名前から、実際の大きさと色を計算し直す。何度呼んでも結果は同じ。
   function apply(doc){
     for(const p of doc.pages)for(const side of p.candidate?[p,p.candidate]:[p]){
       const design=of(doc,p),colors=templates[design.template].colors;
       if(colors&&side.tone)side.background=colors[side.tone];
       for(const b of side.blocks){
         if(b.note)continue;
-        if(b.role)b.font=fontSize(design,b.role);
+        if(b.level)b.font=design.sizes[b.level];
         if(colors&&b.colorTone)b.color=colors[b.colorTone];
         if(colors&&b.fillTone)b.fill=colors[b.fillTone];
       }
     }
     return doc;
   }
-  function lock(doc,p){p.design={...doc.design};p.locked=true}
+  function lock(doc,p){p.design={...doc.design,sizes:{...doc.design.sizes}};p.locked=true}
   function unlock(p){delete p.locked;delete p.design}
   // 個別に直した項目は、共通設定との結び付きを外す。
   function detach(b,key){
-    const link={font:'role',color:'colorTone',fill:'fillTone'}[key];
+    const link={font:'level',color:'colorTone',fill:'fillTone'}[key];
     if(link)delete b[link];
   }
   // ブロックに付く、指示と共通デザインの項目を検証して写す。
-  function extras(source,b){
+  // 以前の役割は、保存時の大きさに直して外す。design は、そのページに効く検証前の設定。
+  function extras(source,b,design){
     if(source.note===true&&b.type!=='image'){b.note=true;if(source.done===true)b.done=true;return}
-    if(b.type==='text'&&has(roles,source.role))b.role=source.role;
+    if(b.type==='text'&&has(levels,source.level)){b.level=source.level;b.font=normalizeSizes(design?.sizes)[b.level]}
+    else if(b.type==='text'&&isLegacy(design)&&has(legacyRoles,source.role))b.font=Math.round(legacySizes[has(legacySizes,design?.size)?design.size:'M']*legacyRoles[source.role].scale);
     if(b.type==='text'&&tones.includes(source.colorTone))b.colorTone=source.colorTone;
     if(['text','shape'].includes(b.type)&&tones.includes(source.fillTone))b.fillTone=source.fillTone;
   }
-  const exports={templates,fonts,lines,sizes,roles,tones,fresh,normalize,fontSize,margin,of,family,lineHeight,apply,lock,unlock,detach,extras};
+  // 以前の形式で保存した修正案の文字に付ける段階。
+  const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
+  const exports={templates,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,family,lineHeight,apply,lock,unlock,detach,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

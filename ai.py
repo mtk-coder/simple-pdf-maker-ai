@@ -5,11 +5,11 @@ from pathlib import Path
 TIMEOUT = 300
 TEXT_LIMIT = 400_000
 TONES = ["bg", "surface", "accent", "onAccent", "text", "muted"]
-ROLES = ["title", "heading", "body", "caption"]
+LEVELS = ["h1", "h2", "h3", "h4", "h5"]
 _FIELDS = {
     "type": {"type": "string", "enum": ["text", "shape", "asset"]},
     "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"},
-    "text": {"type": "string"}, "role": {"type": "string", "enum": ROLES}, "bold": {"type": "boolean"},
+    "text": {"type": "string"}, "level": {"type": "string", "enum": LEVELS}, "bold": {"type": "boolean"},
     "color": {"type": "string", "enum": TONES}, "fill": {"type": "string", "enum": ["none", "bg", "surface", "accent"]},
     "shape": {"type": "string", "enum": ["rect", "round", "ellipse"]}, "asset": {"type": "integer"},
     "replaces": {"type": "integer"},
@@ -38,7 +38,7 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 ## 配置
 - 座標は左上が原点のCSSピクセルです。左右の余白は全ページ共通で design.margin です。内容の左端を x = margin、右端を x = width - margin にそろえます。上下にも margin と同じくらいの余白を取ります。帯などの図形だけは、ページの端まで伸ばせます。
 - blocks は背面から前面の順に並べます。文字どうしを重ねません。
-- 文字の大きさは role で決まり、design.fontSizes の値になります。行の高さは、その値に design.lineHeight を掛けた値です。
+- 文字の大きさは level（h1〜h5）で決まり、design.levels の size になります。使えるのはこの5種類だけです。行の高さは、その値に design.lineHeight を掛けた値です。
 - 全角1文字の幅は文字の大きさと同じです。「(w - 10) ÷ 文字の大きさ」を切り捨てた数が1行の文字数です。行数を数え、h は「行数 × 行の高さ + 8」以上にします。
 - 面に文字を載せるときは、内側に16以上の余白を取ります。
 - 余った場所を無理に埋めません。要素の左端と間隔をそろえます。
@@ -46,10 +46,10 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 ## 共通デザイン
 - design は全ページ共通です。guide に沿い、色は名前で指定します。背景は bg です。
 - accent の面に載せる文字は onAccent、それ以外は text、muted、accent のどれかにします。
-- ページに title は1つまで。見出しは heading、本文は body、補足は caption にします。
+- level は、大きさではなく design.levels の use（用途）で選びます。表題は h1 でページに1つまで、見出しは h2、本文は h3、補足や表は h4、注記は h5 にします。blocks に fontSize がある文字は5種類にそろう前のものなので、用途に合う level に直します。
 
 ## 返答の項目
-- type は text、shape、asset のどれかです。使わない項目には、text は ""、role は "body"、bold は false、color は "text"、fill は "none"、shape は "rect"、asset と replaces は 0 を入れます。
+- type は text、shape、asset のどれかです。使わない項目には、text は ""、level は "h3"、bold は false、color は "text"、fill は "none"、shape は "rect"、asset と replaces は 0 を入れます。
 - 箇条書きは text の中で「・」と改行を使います。
 - asset は今のページにある画像や手描きです。番号で指定し、縦横比を保ちます。指示がない限り、すべて残します。
 
@@ -63,7 +63,7 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 """
 TASKS = {
     "page": "notes の指示に従い、このページを完成させます。notes が空なら、今の内容を保って配置と見た目を整えます。",
-    "all": "全ページをそろえる作業の一部です。今の内容を保ち、notes があれば反映し、role、配色、余白を共通デザインに合わせて整えます。",
+    "all": "全ページをそろえる作業の一部です。今の内容を保ち、notes があれば反映し、level、配色、余白を共通デザインに合わせて整えます。",
     "range": """ページの一部だけを直す作業です。blocks のうち target が true の要素だけが対象です。
 - 返すのは、対象の要素を直したものだけです。対象でない要素は動かせず、返しても使われません。対象でない要素と重ねません。
 - 直す必要のない対象も、そのまま返します。返さなかった対象は消えます。消すのは、そう指示されたときだけです。
