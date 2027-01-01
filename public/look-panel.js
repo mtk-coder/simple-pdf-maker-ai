@@ -43,15 +43,16 @@
     }
     if(can('fit'))quick.append(field('fit'));
     const pair=make('div','geom');
+    if(can('stroke'))pair.append(field('stroke'));
     if(can('corner'))pair.append(field('corner'));
     if(can('shadow')){
       const {value,mixed}=common('shadow'),label=make('label','','影'),el=make('select'),known=value===undefined||Object.hasOwn(SHADOWS,value);
-      el.append(...(mixed?[new Option('（混在）','?')]:[]),new Option('テーマに合わせる',''),...Object.entries(SHADOWS).map(([k,t])=>new Option(t,k)),...(known?[]:[new Option(`調整済み（${value}％）`,value)]));
+      el.append(...(mixed?[new Option('（混在）','?')]:[]),new Option(blocks.every(b=>b.type==='ink')?'指定なし':'テーマに合わせる',''),...Object.entries(SHADOWS).map(([k,t])=>new Option(t,k)),...(known?[]:[new Option(`調整済み（${value}％）`,value)]));
       el.value=mixed?'?':value??'';el.dataset.setting='shadow-preset';el.addEventListener('change',()=>{if(el.value!=='?')apply('shadow',el.value===''?undefined:Number(el.value))});label.append(el);pair.append(label);
     }
     if(pair.children.length)quick.append(pair);
     if(quick.children.length)box.append(quick);
-    const shown=new Set(['align','fit','corner','angle']);
+    const shown=new Set(['align','fit','stroke','corner','angle']);
     for(const [group,title] of Object.entries(GROUPS)){
       // 1つだけ選んだときの枠線の色は、ほかの色と一緒に「色」の欄に出す。
       const list=L.settings.filter(f=>f.group===group&&!shown.has(f.key)&&can(f.key)&&(f.key!=='borderColor'||blocks.length>1));

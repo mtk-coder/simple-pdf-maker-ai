@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const S=require('../public/settings.js'),M=require('../public/model.js'),D=require('../public/design.js'),H=require('../public/theme.js'),L=require('../public/look.js'),T=require('../public/types.js');
 const own=require('../public/block-settings.json'),{PHOTO}=require('./look-sample.cjs');
 const text=(t,y,more={})=>({type:'text',x:60,y,w:300,h:60,text:t,font:20,level:'h3',bold:false,color:'#1b2634',fill:'transparent',...more});
-const samples=()=>[text('見出し',60,{level:'h2'}),{type:'shape',shape:'rect',x:60,y:200,w:120,h:80,fill:'#eaf1f8'},{type:'image',src:PHOTO,x:60,y:320,w:200,h:120},{type:'ink',x:60,y:500,w:200,h:60,points:[[0,0],[1,1]],color:'#ce2545',stroke:4},
+const samples=()=>[text('見出し',60,{level:'h2'}),{type:'shape',shape:'rect',x:60,y:200,w:120,h:80,fill:'#eaf1f8'},{type:'image',src:PHOTO,x:60,y:320,w:200,h:120},{type:'ink',x:60,y:500,w:200,h:60,points:[[0,0],[1,0],[1,1],[0,1]],starts:[2],form:'rect',color:'#ce2545',stroke:4},
  {type:'part',part:'table',x:60,y:600,w:400,h:140,data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}},text('全体を青系に',800,{note:true}),text('見やすくして',880,{note:true})];
 const doc=(...pages)=>M.normalize({version:1,title:'架空の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes:{h1:28,h2:24,h3:20,h4:16,h5:13}},pages:pages.length?pages:[{title:'一',background:'#ffffff',tone:'bg',blocks:samples()},{title:'二',background:'#ffffff',tone:'bg',blocks:samples()},{title:'三',background:'#ffffff',tone:'bg',blocks:[text('三つ目',60)]}]});
 const plan=(steps,more={})=>({mode:'page',page:0,pages:[1],unable:[],layout:[],steps:steps.map(s=>({note:'p1n6',quote:'全体を青系に',...s})),...more});

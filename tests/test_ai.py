@@ -48,6 +48,56 @@ class PromptTest(unittest.TestCase):
             self.assertIn(json.dumps({"ref": "n1", **note}, ensure_ascii=False), prompt)
             self.assertEqual("slideType" in extra, "配置、大きさ、見せ方は notes に従います" in prompt)
 
+    def test_descriptions_and_drawn_shapes_are_explained_only_when_present(self):
+        design = {"template": "ビジネス", "lineHeight": 1.5, "margin": 64, "levels": {k: {"use": k, "size": n} for k, n in zip(ai.LEVELS, (28, 24, 20, 16, 13))}}
+        box, drawn = {"x": 400, "y": 300, "w": 200, "h": 48}, {"type": "asset", "asset": 1, "kind": "手描き", "form": "矢印", "direction": "右"}
+        pen = {"kind": "pen", **box, "strokes": [[[400, 320], [600, 320]], [[580, 300], [600, 320]]], "description": "ここに右向きの矢印"}
+        plain = {"kind": "pen", **box, "points": [[400, 320], [600, 320]]}
+
+        def build(mode, **extra):
+            r = request(mode=mode, design=design, **extra)
+            return ai.build_tool_prompt(r, slide_tools.context(r, ai.slide_types())) if "method" in extra or "slideType" in extra else ai.build_prompt(r)
+        for mode, extra in (("page", {}), ("all", {}), ("range", {}), ("page", {"method": "tools"}), ("all", {"slideType": "message.bullets"})):
+            with self.subTest(mode, **extra):
+                before = build(mode, notes=[plain], **extra)
+                self.assertNotIn("description は", before)
+                self.assertNotIn("消すのは、notes でそう", before)
+                self.assertNotIn("{drawn}", before)
+                after = build(mode, notes=[pen], blocks=[{**drawn, **box}], **extra)
+                self.assertEqual(1, after.count(ai.DRAWINGS))
+                self.assertIn('"description": "ここに右向きの矢印"', after)
+                self.assertEqual(1, after.count("**消すのは、notes でそう指示されたときだけです。**"))
+                self.assertEqual(bool(extra), "remove_asset を呼びます" in after)
+                self.assertEqual(not extra, "removed にその asset" in after)
+                self.assertNotIn("{how}", after)
+                self.assertNotIn("{look}", after)
+                self.assertEqual(mode == "range" or bool(extra), ai.DRAWN_LOOK in after)
+
+    def test_arrows_are_offered_only_for_described_drawings(self):
+        seen, same = [], []
+
+        class Engine(ai.CodexRun):
+            def start(self, folder, prompt, image, names, schema):
+                item = schema["properties"]["blocks"]["items"]
+                seen.append(item["properties"]["shape"]["enum"])
+                same.append(set(item["required"]) == set(item["properties"]))
+                raise ai.AIError("stop", "")
+        for note in ({"kind": "text", "text": "矢印"}, {"kind": "pen", "points": [[0, 0]], "description": "右向きの矢印"}):
+            with self.assertRaises(ai.AIError):
+                ai.generate(request(notes=[note]), engine=Engine())
+        self.assertEqual([["rect", "round", "ellipse"], ["rect", "round", "ellipse", *slide_tools.ARROWS]], seen)
+        # 範囲指定では、矢印と見た目の設定の両方を使える。
+        with self.assertRaises(ai.AIError):
+            ai.generate(request(mode="range", notes=[{"kind": "pen", "points": [[0, 0]], "description": "右向きの矢印"}]), engine=Engine())
+        self.assertEqual(slide_tools.ARROWS, seen[-1][3:])
+        self.assertEqual([True] * 3, same)
+
+    def test_removed_shapes_are_read_only_when_asked_for(self):
+        text = '{"blocks":[{"type":"text"}],"removed":[1,"2",null]}'
+        self.assertNotIn("removed", ai.parse_result(text))
+        self.assertEqual([1], ai.parse_result(text, drawn=True)["removed"])
+        self.assertEqual([], ai.parse_result('{"blocks":[{"type":"text"}]}', drawn=True)["removed"])
+
     def test_only_five_levels_are_offered(self):
         self.assertEqual(["h1", "h2", "h3", "h4", "h5"], ai.SCHEMA["properties"]["blocks"]["items"]["properties"]["level"]["enum"])
         self.assertNotIn("fontSize", ai.parse_result('{"blocks":[{"level":"h1","fontSize":55}]}')["blocks"][0])

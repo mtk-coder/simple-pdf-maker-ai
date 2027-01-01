@@ -85,7 +85,7 @@ const scenes={
  },
  // 画面にある欄と、設定の一覧の対応。欄を足して一覧に書かないと、ここで失敗する。
  async coverage({tab,load}){
-  const d=doc(sheet('見本',text(60,'見本の文章',{look:{border:2,shadow:20}}),{type:'shape',shape:'rect',x:60,y:200,w:100,h:60,fill:'#eeeeee'},{type:'image',x:200,y:200,w:100,h:50,src:PHOTO,fit:'cover'},{type:'ink',x:60,y:400,w:100,h:50,points:[[0,0],[1,1]],color:'#1b2634',stroke:4},
+  const d=doc(sheet('見本',text(60,'見本の文章',{look:{border:2,shadow:20}}),{type:'shape',shape:'rect',x:60,y:200,w:100,h:60,fill:'#eeeeee'},{type:'image',x:200,y:200,w:100,h:50,src:PHOTO,fit:'cover'},{type:'ink',x:60,y:400,w:100,h:50,points:[[0,0],[1,0],[1,1],[0,1]],starts:[2],form:'rect',look:{shadow:20},color:'#1b2634',stroke:4},
    {type:'part',part:'table',x:60,y:500,w:600,h:200,data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}},{type:'part',part:'chart',x:60,y:720,w:600,h:200,data:{kind:'bar',title:'',categories:['甲'],series:[{name:'乙',values:[1]}]}}),sheet('次'));
   await load(d);const settings=new Map(),find=(list,at)=>{for(const f of list)settings.set(at+(f.key??f.op),f.control??`[data-setting=${f.key}]`)};
   find(defs.document,'document.');find(defs.page,'page.');find(defs.operations,'pages.');find([...own.basic,...own.settings],'block.');find(own.operations,'blocks.');settings.set('form',defs.form.control);

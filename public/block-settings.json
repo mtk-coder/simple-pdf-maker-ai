@@ -1,6 +1,6 @@
 {
   "note": "ブロックごとの設定の一覧。画面、検証、保存、AIの道具が、同じものを読む。公開後に key と選択肢を変えたり消したりしない（docs/08-block-design.md）。at が look のものはテーマに重ねる見た目で、block のものは位置や向き。default が theme のものは、設定がなければテーマに従う。flow は、文字の入る量が変わる項目。ai は、紙面を作るAIが、文章や配置と一緒に変えられる項目。設定だけの指示では、basic（位置、大きさ、文字、色など）と operations（並べ方など）も含めて、全部を変えられる（docs/09-ai-settings.md）。control は画面の欄の場所で、なければ data-setting が key と同じ欄。",
-  "ai": ["align", "valign", "list", "italic", "underline", "strike", "corner", "shadow", "border", "borderStyle", "clear", "angle"],
+  "ai": ["align", "valign", "list", "italic", "underline", "strike", "corner", "shadow", "border", "stroke", "borderStyle", "clear", "angle"],
   "tones": {"accent": "強調色", "text": "文字の色", "muted": "淡い文字の色", "surface": "面の色", "bg": "背景色", "onAccent": "強調色の上の文字の色", "highlight": "アクセントの色"},
   "settings": [
     {"key": "align", "label": "文字の揃え", "group": "text", "at": "look", "kind": "choice", "types": ["text"], "options": {"left": "左", "center": "中央", "right": "右", "justify": "両端"}, "default": "left", "control": "[data-setting^=align-]"},
@@ -13,12 +13,13 @@
     {"key": "line", "label": "行間（倍）", "group": "text", "at": "look", "kind": "number", "types": ["text"], "min": 0.8, "max": 3, "step": 0.05, "default": "theme", "flow": true},
     {"key": "spacing", "label": "字間（％）", "group": "text", "at": "look", "kind": "number", "types": ["text"], "min": -10, "max": 100, "step": 1, "default": 0, "flow": true},
     {"key": "pad", "label": "内側の余白", "group": "text", "at": "look", "kind": "number", "types": ["text", "part"], "min": 0, "max": 200, "step": 1, "default": "theme", "flow": true},
-    {"key": "corner", "label": "角の丸み", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part"], "min": 0, "max": 400, "step": 1, "default": "theme"},
-    {"key": "shadow", "label": "影の濃さ（％）", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part"], "min": 0, "max": 100, "step": 1, "default": "theme", "control": "[data-setting=shadow], [data-setting=shadow-preset]"},
-    {"key": "shadowX", "label": "影の横のずれ", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part"], "min": -60, "max": 60, "step": 1, "default": 0, "needs": "shadow"},
-    {"key": "shadowY", "label": "影の縦のずれ", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part"], "min": -60, "max": 60, "step": 1, "default": 2, "needs": "shadow"},
-    {"key": "shadowBlur", "label": "影のぼかし", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part"], "min": 0, "max": 80, "step": 1, "default": 8, "needs": "shadow"},
+    {"key": "corner", "label": "角の丸み", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part", "ink"], "min": 0, "max": 400, "step": 1, "default": "theme"},
+    {"key": "shadow", "label": "影の濃さ（％）", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part", "ink"], "min": 0, "max": 100, "step": 1, "default": "theme", "control": "[data-setting=shadow], [data-setting=shadow-preset]"},
+    {"key": "shadowX", "label": "影の横のずれ", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part", "ink"], "min": -60, "max": 60, "step": 1, "default": 0, "needs": "shadow"},
+    {"key": "shadowY", "label": "影の縦のずれ", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part", "ink"], "min": -60, "max": 60, "step": 1, "default": 2, "needs": "shadow"},
+    {"key": "shadowBlur", "label": "影のぼかし", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part", "ink"], "min": 0, "max": 80, "step": 1, "default": 8, "needs": "shadow"},
     {"key": "border", "label": "枠線の太さ", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part"], "min": 0, "max": 40, "step": 1, "default": 0, "flow": true},
+    {"key": "stroke", "label": "線の太さ", "group": "effect", "at": "block", "kind": "number", "types": ["ink"], "min": 1, "max": 22, "step": 1, "default": 4},
     {"key": "borderStyle", "label": "線の種類", "group": "effect", "at": "look", "kind": "choice", "types": ["text", "shape", "image", "part", "ink"], "options": {"solid": "実線", "dashed": "破線", "dotted": "点線"}, "default": "solid", "needs": "border"},
     {"key": "borderColor", "label": "枠線の色", "group": "effect", "at": "look", "kind": "color", "types": ["text", "shape", "image", "part"], "default": "accent", "needs": "border", "control": "[data-setting=borderColor], [data-color=border]"},
     {"key": "clear", "label": "透明度（％）", "group": "effect", "at": "look", "kind": "number", "types": ["text", "shape", "image", "part", "ink"], "min": 0, "max": 95, "step": 1, "default": 0},
@@ -43,7 +44,8 @@
     {"key": "fill", "label": "背景か塗りの色", "kind": "color", "types": ["text", "shape", "part"], "clear": true, "control": "[data-color=fill], [data-clear=fill]"},
     {"key": "surface", "label": "部品の面の色", "kind": "color", "types": ["part"], "clear": true, "control": "[data-color=surface], [data-clear=surface]"},
     {"key": "accent", "label": "部品の主な色", "kind": "color", "types": ["part"], "control": "[data-color=accent]"},
-    {"key": "stroke", "label": "線の太さ", "kind": "number", "types": ["ink"], "min": 1, "max": 22, "step": 1}
+    {"key": "form", "label": "図形ペンの形", "kind": "choice", "types": ["ink"], "options": {"line": "線", "arrow": "矢印", "rect": "四角", "round": "角丸の四角", "ellipse": "円・楕円", "triangle": "三角", "diamond": "ひし形"}},
+    {"key": "asDrawn", "label": "描いたままの線で見せる", "kind": "flag", "types": ["ink"]}
   ],
   "operations": [
     {"op": "left", "label": "左にそろえる", "to": true, "control": "[data-align=left]"},
@@ -65,6 +67,7 @@
     {"op": "resetLook", "label": "見た目をテーマに戻す", "control": "[data-setting=reset]"},
     {"op": "resetColors", "label": "色をテーマに戻す", "control": "#themeColors"},
     {"op": "duplicate", "label": "ブロックの複製", "control": "#duplicate"},
+    {"op": "split", "label": "図形ペンの線ごとに分ける", "control": "[data-setting=split]"},
     {"op": "delete", "label": "ブロックの削除", "control": "#delete"}
   ]
 }

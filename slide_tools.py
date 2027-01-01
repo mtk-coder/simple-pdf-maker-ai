@@ -285,9 +285,14 @@ def unverified(text, sources, in_english=False):
     return out
 
 
+def note_text(note):
+    """指示の言葉。文章の指示の本文か、ペンの絵と図形の指示に付けた説明。"""
+    return next((note[k] for k in ("text", "description") if isinstance(note.get(k), str)), None)
+
+
 def check_edits(blocks, notes, edits, in_english=False):
     """範囲指定で、部品の中身の変更を確かめる。指示にない数値に変えるもの、指示なしに数値か行を消すものは使わない。"""
-    texts = [n["text"] for n in notes if isinstance(n.get("text"), str)]
+    texts = [t for t in map(note_text, notes) if t]
     told = [n for t in texts for n in numbers(t) + numbers(western(t))]
     erase = re.search(r"消|削|外し|外す|除|減ら|なく|無く|不要|省|カット|空に|空欄|delete|remove", " ".join(texts), re.I)
     targets = {b["number"]: {f["key"]: f for f in b["fields"]} for b in blocks if b.get("target") and isinstance(b.get("fields"), list)}
@@ -418,7 +423,7 @@ def context(request, definitions):
                          **({"columns": field["columns"], "rows": _rows(field, values[field["key"]], len(assets), era)} if field["type"] == "rows" else {}),
                          "raw": values[field["key"]], "words": _words(field, shown), "from": field.get("from", {}).get("field")}
     texts = {**{r: json.dumps(f["shown"], ensure_ascii=False) for r, f in form.items()},
-             **{f"n{i}": n["text"] for i, n in enumerate(request["notes"], 1) if isinstance(n.get("text"), str)},
+             **{f"n{i}": note_text(n) for i, n in enumerate(request["notes"], 1) if note_text(n) is not None},
              **{f"b{i}": b.get("text") or json.dumps(b["data"], ensure_ascii=False)
                 for i, b in enumerate(request["blocks"], 1) if b.get("text") or b.get("data")}}
     design = request["design"]
@@ -432,7 +437,8 @@ def context(request, definitions):
         "sizes": {k: v["size"] for k, v in design["levels"].items()}, "lineHeight": design["lineHeight"],
         "form": form, "texts": texts, "theme": theme, "english": in_english, "era": era, "contentArea": design.get("contentArea"), "headingInset": design.get("headingInset", 0),
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
-        "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind")} for b in assets],
+        "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind"), **({"form": b["form"]} if b.get("form") else {})} for b in assets],
+        "noteCount": len(request["notes"]), "arrows": any(n.get("description") for n in request["notes"]),
         "origins": {kind: [f"b{i}" for i, b in enumerate(request["blocks"], 1) if b.get("type") == kind] for kind in ("text", "shape")},
         "limits": definitions["partLimits"], "frames": definitions["frames"],
         # アプリに同梱した絵記号の番号と呼び名。使う種類だけに渡す。
@@ -499,6 +505,8 @@ def style_of(pairs):
 
 
 BOX = {k: {"type": "number"} for k in "xywh"}
+# 矢印の図形。説明の付いた絵の指示があるときだけ使える。名前は public/shapes.js の arrows と同じ。
+ARROWS = [f"arrow-{d}" for d in ("right", "left", "down", "up", "right-down", "right-up", "left-down", "left-up")]
 TONES = ["text", "muted", "accent", "onAccent"]
 
 
@@ -536,6 +544,8 @@ class Page:
         self.reads = bool(self.form or data["theme"])  # 読むものがあるときだけ、読み取り用のツールを見せる
         self.parts, self.missing, self.conflicts, self.unverified = [], [], [], []
         self.read = not self.reads
+        # 利用者が図形ペンで描いた完成物。指示なしに消えないようにする。
+        self.drawn, self.removed, self.reminded = [i for i, a in enumerate(data["assets"], 1) if a["kind"] == "手描き"], [], False
         self.calls = self.failures = 0
         self.finished = self.stopped = self.warned = False
         self.used, self.tight, self.placed, self.used_avoided = set(), set(), set(), set()
@@ -582,13 +592,16 @@ class Page:
             ("put_text", "文章を1つ置く。x、y、w、h は枠（CSSピクセル）。", obj({**BOX, "text": text_arg(16000), "level": {"type": "string", "enum": LEVELS},
                 "bold": {"type": "boolean"}, "color": {"type": "string", "enum": TONES + extra},
                 "fill": {"type": "string", "enum": ["none", *fills]}, "style": style_arg("text"), **self.source_arg("text")}, ("bold", "color", "fill", "style", "replaces"))),
-            ("put_shape", "背景の面や帯を1つ置く。先に置いたものが背面になる。", obj({**BOX, "shape": {"type": "string", "enum": ["rect", "round", "ellipse"]},
+            ("put_shape", "背景の面や帯を1つ置く。先に置いたものが背面になる。" + "arrow- で始まる形は矢印で、枠の端から端まで引く。" * self.data["arrows"], obj({**BOX, "shape": {"type": "string", "enum": ["rect", "round", "ellipse", *ARROWS * self.data["arrows"]]},
                 "fill": {"type": "string", "enum": fills}, "style": style_arg("shape"), **self.source_arg("shape")}, ("style", "replaces"))),
         ]
         if self.data["assets"]:
             tools.append(("put_asset", "今のページにある画像、手描き、表、グラフを番号で置く。fit は画像だけに使い、contain は全体を見せ、cover は枠いっぱいに切り抜く。",
                           obj({**BOX, "asset": {"type": "integer", "enum": list(range(1, len(self.data["assets"]) + 1))},
                                "fit": {"type": "string", "enum": ["contain", "cover"]}, "style": style_arg("image", "ink", "part")}, ("fit", "style"))))
+        if self.drawn and self.data["noteCount"]:
+            tools.append(("remove_asset", "利用者が描いた図形や線（kind が手描き）を、notes の指示で消すときだけ使う。note_ref は、消すように書いてある指示の番号。", obj({
+                "asset": {"type": "integer", "enum": self.drawn}, "note_ref": {"type": "string", "enum": [f"n{i + 1}" for i in range(self.data["noteCount"])]}})))
         english_labels = {"labels": {"type": "array", "maxItems": 200, "description": "言い換え。文体、情報量、言葉の決まりに合わせるときだけ使う。from は data_ref のセルの元の言葉、to は言い換えた文。数値は変えない",
                                      "items": obj({"from": text_arg(lim["cell"]), "to": text_arg(lim["cell"])})}} if self.rewrites and not self.data["english"] and self.data["tools"].get("put_table", {}).get("from") else {"labels": {"type": "array", "maxItems": 200, "description": "英語の表記。from は data_ref の見出し、項目、セル、単位、出典の元の言葉、to はその英語。数値だけのセルは書かない。単位の桁も同じにする（万円は 10,000 yen）",
                                      "items": obj({"from": text_arg(lim["cell"]), "to": text_arg(lim["cell"])})}} if self.data["english"] else {}
@@ -703,7 +716,7 @@ class Page:
 
     def result(self):
         return {"finished": self.finished, "stopped": self.stopped, "blocks": self.parts, "missing": self.missing,
-                "conflicts": self.conflicts, "unverified": self.unverified[:20], "unused": self.unused()}
+                "conflicts": self.conflicts, "unverified": self.unverified[:20], "unused": self.unused(), "removed": self.removed}
 
     # 読み取りと進行
     def get_page_input(self, _):
@@ -750,6 +763,10 @@ class Page:
             if not self.missing:
                 raise Refused("紙面に何もありません。部品を置くか、足りない情報を report_missing で知らせてください")
             self.parts = []
+        left = [i for i in self.drawn if i not in self.placed and i not in self.removed] if self.parts else []
+        if left and not self.reminded:
+            self.reminded = True
+            raise Refused(f"利用者が描いた図形か線（asset {'、'.join(map(str, left))}）が残っています。put_asset で置いてください。消すのは、notes で指示されたときだけです")
         lost = self.unused() if self.parts else []
         if lost and not self.warned:
             self.warned = True
@@ -769,10 +786,20 @@ class Page:
     def keep_clear(self, box):
         """地図と図面には、何も重ねさせない。書き加えたものが、元の図の一部に見えるため。"""
         if self.data["tools"].get("put_asset", {}).get("clear"):
-            hit = next((p for p in self.parts if p["type"] == "asset" and overlaps(p, box)), None)
+            hit = next((p for p in self.parts if p["type"] == "asset" and not self.over(p) and overlaps(p, box)), None)
             if hit:
                 raise Refused(f"x、y、w、h: 図（x {hit['x']}、y {hit['y']}、w {hit['w']}、h {hit['h']}）に重なっています。図の上には何も置けません。説明は、図の外に置いてください")
         return box
+
+    def over(self, part):
+        """図の上に重ねてよいもの。利用者が図形ペンで描いた矢印や囲み。"""
+        return part["type"] == "asset" and "form" in self.data["assets"][part["asset"] - 1]
+
+    def remove_asset(self, args):
+        if args["asset"] in self.placed:
+            raise Refused(f"asset: {args['asset']} はもう置いてあります")
+        if args["asset"] not in self.removed:
+            self.removed.append(args["asset"])
 
     def quoted(self, value, name):
         """単位や出典のように、作ってはいけない短い文が入力にあるか。"""
@@ -811,6 +838,8 @@ class Page:
         box, asset = self.box(args, free=self.data["tools"].get("put_asset", {}).get("bleed", False)), self.data["assets"][args["asset"] - 1]
         if args["asset"] in self.placed:
             raise Refused(f"asset: {args['asset']} はもう置いてあります")
+        if args["asset"] in self.removed:
+            self.removed.remove(args["asset"])
         part = {"type": "asset", "asset": args["asset"]}
         if asset["kind"] == "画像":
             chosen = next((f["raw"] for f in self.form.values() if f["layer"] == "group" and f["key"] == "fit"), None)
@@ -820,7 +849,7 @@ class Page:
             if fit == "contain":  # 縦横比を保ち、枠の中央に収める
                 w, h = min(box["w"], box["h"] * asset["ratio"]), min(box["h"], box["w"] / asset["ratio"])
                 box = {"x": round(box["x"] + (box["w"] - w) / 2), "y": round(box["y"] + (box["h"] - h) / 2), "w": max(8, round(w)), "h": max(8, round(h))}
-            if clear and any(p["type"] != "shape" and overlaps(p, box) for p in self.parts):
+            if clear and any(p["type"] != "shape" and not self.over(p) and overlaps(p, box) for p in self.parts):
                 raise Refused("x、y、w、h: 先に置いた文章やカードに重なっています。図に何も重ならない場所に置いてください")
         self.placed.add(args["asset"])
         self.parts.append({**part, **box, **self.styled(args)})

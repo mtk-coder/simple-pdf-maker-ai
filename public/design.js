@@ -96,6 +96,7 @@
   const blockColors={
     text:[{key:'color',tone:'colorTone',label:'文字色'},{key:'fill',tone:'fillTone',label:'背景色',clear:true}],
     shape:[{key:'fill',tone:'fillTone',label:'塗り',clear:true}],
+    ink:[{key:'color',tone:'colorTone',label:'線の色'}],
   };
   // 部品の色は、選んだものだけを colors に残す。from は、選んでいないときに使う配色の名前。
   const partColors=[{key:'text',label:'文字色',from:'text'},{key:'fill',label:'背景色',from:'bg',clear:true},{key:'surface',label:'面の色',from:'surface',clear:true,except:['chart']},{key:'accent',label:'主な色',from:'accent'}];
@@ -131,8 +132,9 @@
     const {[key]:gone,...rest}=b.own;if(Object.keys(rest).length)b.own=rest;else delete b.own;
   }
   // テーマに従っていない、取り込んだ色や以前に直した色か。
-  const isLoose=b=>!b.note&&!b.own&&(b.type==='text'?!b.colorTone:b.type==='shape'&&!b.fillTone);
+  const isLoose=b=>!b.note&&!b.own&&(['text','ink'].includes(b.type)?!b.colorTone:b.type==='shape'&&!b.fillTone);
   function followTheme(b,blocks){
+    if(b.type==='ink'){b.colorTone='accent';return}
     L.set(b,borderColor.look,undefined,fonts);
     if(b.fill!=='transparent')b.fillTone??='surface';
     if(b.type==='text')b.colorTone={accent:'onAccent',highlight:'onHighlight'}[b.fillTone??under(blocks,b)?.fillTone]??'text';

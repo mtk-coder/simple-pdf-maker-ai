@@ -52,7 +52,7 @@
 | 4 | ページの固定 | オン、オフ | `change_settings` | `locked` |
 | 5 | フォームの入力（全115種類の、画像のほかの全項目） | 項目ごと | `change_form` | `common.title` など |
 
-### ブロック（39項目）
+### ブロック（41項目）
 | 番号 | 設定 | 使えるブロック | 使える値 | ツール | key |
 |---|---|---|---|---|---|
 | 1 | 横の位置 | 文字、図形、画像、部品、ペン線 | -4800〜4800 | `change_settings` | `x` |
@@ -67,35 +67,37 @@
 | 10 | 背景か塗りの色 | 文字、図形、部品 | 色 | `change_settings` | `fill` |
 | 11 | 部品の面の色 | 部品 | 色 | `change_settings` | `surface` |
 | 12 | 部品の主な色 | 部品 | 色 | `change_settings` | `accent` |
-| 13 | 線の太さ | ペン線 | 1〜22 | `change_settings` | `stroke` |
-| 14 | 文字の揃え | 文字 | 左、中央、右、両端 | `change_settings` | `align` |
-| 15 | 文字の縦の位置 | 文字 | 上、中央、下 | `change_settings` | `valign` |
-| 16 | 箇条書き | 文字 | 点、番号 | `change_settings` | `list` |
-| 17 | 書体 | 文字 | 書体 | `change_settings` | `font` |
-| 18 | 斜体 | 文字 | オン、オフ | `change_settings` | `italic` |
-| 19 | 下線 | 文字 | オン、オフ | `change_settings` | `underline` |
-| 20 | 取り消し線 | 文字 | オン、オフ | `change_settings` | `strike` |
-| 21 | 行間（倍） | 文字 | 0.8〜3 | `change_settings` | `line` |
-| 22 | 字間（％） | 文字 | -10〜100 | `change_settings` | `spacing` |
-| 23 | 内側の余白 | 文字、部品 | 0〜200 | `change_settings` | `pad` |
-| 24 | 角の丸み | 文字、図形、画像、部品 | 0〜400 | `change_settings` | `corner` |
-| 25 | 影の濃さ（％） | 文字、図形、画像、部品 | 0〜100 | `change_settings` | `shadow` |
-| 26 | 影の横のずれ | 文字、図形、画像、部品 | -60〜60 | `change_settings` | `shadowX` |
-| 27 | 影の縦のずれ | 文字、図形、画像、部品 | -60〜60 | `change_settings` | `shadowY` |
-| 28 | 影のぼかし | 文字、図形、画像、部品 | 0〜80 | `change_settings` | `shadowBlur` |
-| 29 | 枠線の太さ | 文字、図形、画像、部品 | 0〜40 | `change_settings` | `border` |
-| 30 | 線の種類 | 文字、図形、画像、部品、ペン線 | 実線、破線、点線 | `change_settings` | `borderStyle` |
-| 31 | 枠線の色 | 文字、図形、画像、部品 | 色 | `change_settings` | `borderColor` |
-| 32 | 透明度（％） | 文字、図形、画像、部品、ペン線 | 0〜95 | `change_settings` | `clear` |
-| 33 | 画像の見せ方 | 画像 | 枠を埋める（はみ出しを切り抜く）、全体を見せる | `change_settings` | `fit` |
-| 34 | 切り抜く位置・横（％） | 画像 | 0〜100 | `change_settings` | `cropX` |
-| 35 | 切り抜く位置・縦（％） | 画像 | 0〜100 | `change_settings` | `cropY` |
-| 36 | 角度（°） | 文字、図形、画像、部品、ペン線 | -180〜180 | `change_settings` | `angle` |
-| 37 | 反転 | 画像、ペン線 | 左右、上下、左右と上下 | `change_settings` | `flip` |
-| 38 | 縦横の比を保つ | 文字、図形、画像、部品、ペン線 | オン、オフ | `change_settings` | `ratio` |
-| 39 | 位置を固定 | 文字、図形、画像、部品、ペン線 | オン、オフ | `change_settings` | `pin` |
+| 13 | 図形ペンの形 | ペン線 | 線、矢印、四角、角丸の四角、円・楕円、三角、ひし形 | `change_settings` | `form` |
+| 14 | 描いたままの線で見せる | ペン線 | オン、オフ | `change_settings` | `asDrawn` |
+| 15 | 文字の揃え | 文字 | 左、中央、右、両端 | `change_settings` | `align` |
+| 16 | 文字の縦の位置 | 文字 | 上、中央、下 | `change_settings` | `valign` |
+| 17 | 箇条書き | 文字 | 点、番号 | `change_settings` | `list` |
+| 18 | 書体 | 文字 | 書体 | `change_settings` | `font` |
+| 19 | 斜体 | 文字 | オン、オフ | `change_settings` | `italic` |
+| 20 | 下線 | 文字 | オン、オフ | `change_settings` | `underline` |
+| 21 | 取り消し線 | 文字 | オン、オフ | `change_settings` | `strike` |
+| 22 | 行間（倍） | 文字 | 0.8〜3 | `change_settings` | `line` |
+| 23 | 字間（％） | 文字 | -10〜100 | `change_settings` | `spacing` |
+| 24 | 内側の余白 | 文字、部品 | 0〜200 | `change_settings` | `pad` |
+| 25 | 角の丸み | 文字、図形、画像、部品、ペン線 | 0〜400 | `change_settings` | `corner` |
+| 26 | 影の濃さ（％） | 文字、図形、画像、部品、ペン線 | 0〜100 | `change_settings` | `shadow` |
+| 27 | 影の横のずれ | 文字、図形、画像、部品、ペン線 | -60〜60 | `change_settings` | `shadowX` |
+| 28 | 影の縦のずれ | 文字、図形、画像、部品、ペン線 | -60〜60 | `change_settings` | `shadowY` |
+| 29 | 影のぼかし | 文字、図形、画像、部品、ペン線 | 0〜80 | `change_settings` | `shadowBlur` |
+| 30 | 枠線の太さ | 文字、図形、画像、部品 | 0〜40 | `change_settings` | `border` |
+| 31 | 線の太さ | ペン線 | 1〜22 | `change_settings` | `stroke` |
+| 32 | 線の種類 | 文字、図形、画像、部品、ペン線 | 実線、破線、点線 | `change_settings` | `borderStyle` |
+| 33 | 枠線の色 | 文字、図形、画像、部品 | 色 | `change_settings` | `borderColor` |
+| 34 | 透明度（％） | 文字、図形、画像、部品、ペン線 | 0〜95 | `change_settings` | `clear` |
+| 35 | 画像の見せ方 | 画像 | 枠を埋める（はみ出しを切り抜く）、全体を見せる | `change_settings` | `fit` |
+| 36 | 切り抜く位置・横（％） | 画像 | 0〜100 | `change_settings` | `cropX` |
+| 37 | 切り抜く位置・縦（％） | 画像 | 0〜100 | `change_settings` | `cropY` |
+| 38 | 角度（°） | 文字、図形、画像、部品、ペン線 | -180〜180 | `change_settings` | `angle` |
+| 39 | 反転 | 画像、ペン線 | 左右、上下、左右と上下 | `change_settings` | `flip` |
+| 40 | 縦横の比を保つ | 文字、図形、画像、部品、ペン線 | オン、オフ | `change_settings` | `ratio` |
+| 41 | 位置を固定 | 文字、図形、画像、部品、ペン線 | オン、オフ | `change_settings` | `pin` |
 
-### ブロックの並べ方と操作（20個）
+### ブロックの並べ方と操作（21個）
 | 番号 | 操作 | ツール | op |
 |---|---|---|---|
 | 1 | 左にそろえる | `arrange_blocks` | `left` |
@@ -117,7 +119,8 @@
 | 17 | 見た目をテーマに戻す | `arrange_blocks` | `resetLook` |
 | 18 | 色をテーマに戻す | `arrange_blocks` | `resetColors` |
 | 19 | ブロックの複製 | `arrange_blocks` | `duplicate` |
-| 20 | ブロックの削除 | `arrange_blocks` | `delete` |
+| 20 | 図形ペンの線ごとに分ける | `arrange_blocks` | `split` |
+| 21 | ブロックの削除 | `arrange_blocks` | `delete` |
 
 ### ページの操作（4個）
 | 番号 | 操作 | 採用の前の確認 | ツール | op |
@@ -127,7 +130,7 @@
 | 3 | ページの並べ替え | なし | `edit_pages` | `move` |
 | 4 | ページの削除 | もう一度確かめる | `edit_pages` | `delete` |
 
-### 対象外（11種類）
+### 対象外（12種類）
 | 対象外の操作 | 理由 |
 |---|---|
 | AIの接続、ログイン、使うAIの選択 | 料金と、このPCのログインに関わるため。利用者が自分で選ぶ。 |
@@ -139,5 +142,6 @@
 | AIの実行と中止 | 指示を送る操作そのもののため。 |
 | 元に戻す、やり直す、生成前に戻す | 履歴を動かす操作のため。案が重なると、何に戻るか分からなくなる。 |
 | 指示を書く道具と、指示そのものの設定 | 指示は利用者が書くもので、PDFに出ないため。 |
+| 図形ペンと、これから描く線の色 | 紙面に線を描く道具のため。描いた図形の形、色、太さ、影などは、指示で変えられる。 |
 | 表、グラフ、図の中身の欄 | 設定ではなく資料の内容のため。中身を直す指示は、紙面を作る作業が、フォームの数値と元のデータを守って行う。 |
 | 画面の見え方 | 資料に残らない、編集画面だけの表示のため。 |

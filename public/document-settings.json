@@ -66,6 +66,7 @@
     {"label": "AIの実行と中止", "control": "#generate, #generateRange, #generateAll, .page-ai, #cancelAi", "reason": "指示を送る操作そのもののため。"},
     {"label": "元に戻す、やり直す、生成前に戻す", "control": "#undo, #redo, #revert, #revertAll", "reason": "履歴を動かす操作のため。案が重なると、何に戻るか分からなくなる。"},
     {"label": "指示を書く道具と、指示そのものの設定", "control": "#move, #draw, #inkColor, #addText, #addShape, #noteLayers, [data-note]", "reason": "指示は利用者が書くもので、PDFに出ないため。"},
+    {"label": "図形ペンと、これから描く線の色", "control": "#drawShape, #shapeColor", "reason": "紙面に線を描く道具のため。描いた図形の形、色、太さ、影などは、指示で変えられる。"},
     {"label": "表、グラフ、図の中身の欄", "control": "[data-field]", "reason": "設定ではなく資料の内容のため。中身を直す指示は、紙面を作る作業が、フォームの数値と元のデータを守って行う。"},
     {"label": "画面の見え方", "control": "#zoom, #showNotes, [role=tab], #layers, #outline button:first-child, #alignTo, summary, #plan button", "reason": "資料に残らない、編集画面だけの表示のため。"}
   ]

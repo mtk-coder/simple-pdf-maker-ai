@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const L=require('../public/look.js'),A=require('../public/arrange.js'),D=require('../public/design.js'),M=require('../public/model.js'),G=require('../public/generation.js');
 const published=require('./published-look.json'),{settings}=require('../public/block-settings.json');
 const PNG='data:image/png;base64,iVBORw0KGgo=';
-const box=(type,o={})=>({type,x:100,y:200,w:200,h:100,...({text:{text:'本文',font:20,color:'#1e2230',fill:'transparent',bold:false},shape:{shape:'rect',fill:'#dcecfb'},image:{src:PNG},ink:{points:[[0,0],[1,1]],color:'#ce2545',stroke:4},part:{part:'table',data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}}})[type],...o});
+const box=(type,o={})=>({type,x:100,y:200,w:200,h:100,...({text:{text:'本文',font:20,color:'#1e2230',fill:'transparent',bold:false},shape:{shape:'rect',fill:'#dcecfb'},image:{src:PNG},ink:{points:[[0,0],[1,1]],color:'#ce2545',stroke:4,form:'rect'},part:{part:'table',data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}}})[type],...o});
 const open=(...blocks)=>M.normalize({version:1,design:D.fresh(),pages:[{title:'一',background:'#ffffff',blocks}]});
 const one=b=>open(b).pages[0].blocks[0],near=(a,b)=>a.forEach((v,i)=>assert.ok(Math.abs(v-b[i])<1e-6,`${a} / ${b}`));
 // どの種類の項目にも使える値と、使えない値。
@@ -17,14 +17,14 @@ test('公開した項目と選択肢が残っている',()=>{
 test('どの項目も、使えるブロックだけで保存と読込を往復し、外すと元のデータに戻る',()=>{
   for(const f of settings)for(const type of TYPES){
     const v=good[f.kind](f),plain=one({...box(type),...(f.key.startsWith('crop')?{fit:'cover'}:{})}),b=one({...box(type),...put(f,v)});
-    assert.equal(L.get(b,f.key),f.types.includes(type)?v:undefined,`${f.key}/${type}`);
+    assert.equal(L.get(b,f.key),f.types.includes(type)?v:undefined,`${f.key}/${type}`); // 線の太さだけは、外すと既定の太さになる
     assert.deepEqual({...one(JSON.parse(JSON.stringify(b))),id:''},{...b,id:''});
     L.set(b,f.key,undefined,D.fonts);assert.deepEqual({...b,id:''},{...plain,id:''},`${f.key}/${type}`);
     L.set(b,f.key,v,D.fonts);assert.equal(L.get(b,f.key),f.types.includes(type)?v:undefined);
   }
 });
 test('壊れた値はその項目だけを外し、範囲外の数値は端に寄せる',()=>{
-  for(const f of settings)for(const bad of [null,{},[],'zz','<b>',NaN,Infinity,'5']){
+  for(const f of settings.filter(f=>f.key!=='stroke'))for(const bad of [null,{},[],'zz','<b>',NaN,Infinity,'5']){
     const b=one({...box(f.types[0]),...put(f,bad)});assert.equal(L.get(b,f.key),undefined,`${f.key} ${JSON.stringify(bad)}`);
     if(['number','angle'].includes(f.kind))continue;assert.equal(L.get(one({...box(f.types[0]),...put(f,7)}),f.key),undefined);
   }

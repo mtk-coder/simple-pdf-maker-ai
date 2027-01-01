@@ -183,7 +183,16 @@
   "fill": [],
   "surface": [],
   "accent": [],
-  "stroke": []
+  "form": [
+   "line",
+   "arrow",
+   "rect",
+   "round",
+   "ellipse",
+   "triangle",
+   "diamond"
+  ],
+  "asDrawn": []
  },
  "blocks": {
   "left": [],
@@ -205,6 +214,7 @@
   "resetLook": [],
   "resetColors": [],
   "duplicate": [],
+  "split": [],
   "delete": []
  }
 }

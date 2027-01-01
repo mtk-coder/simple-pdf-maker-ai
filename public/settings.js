@@ -3,14 +3,16 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts,H=node?require('./theme.js'):root.PdfTheme;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts,S=node?require('./shapes.js'):root.PdfShapes,H=node?require('./theme.js'):root.PdfTheme;
   const defs=node?require('./document-settings.json'):root.DocumentSettings,own=node?require('./block-settings.json'):root.BlockSettings;
   const index=list=>new Map(list.map((f,i)=>[f.key??f.op,{...f,order:i}]));
   const document=index(defs.document),pages=index(defs.page),pageOps=index(defs.operations),blocks=index([...own.basic,...own.settings]),blockOps=index(own.operations);
   const finished=p=>p.blocks.filter(b=>!b.note),pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // 言葉で書いた指示。囲みや矢印だけの指示には、設定の指示が入らない。
   const words=b=>b.type==='text'?b.text:b.description??'',spoken=b=>words(b).trim()!=='';
-  const nameOf=b=>b.type==='text'?`文字「${b.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:b.type==='part'?P.labels[b.part]+(b.data.title?`「${b.data.title.slice(0,20)}」`:''):({shape:'図形',image:'画像',ink:'ペン線'})[b.type];
+  const nameOf=b=>b.type==='text'?`文字「${b.text.trim().replace(/\s+/g,' ').slice(0,24)}」`:b.type==='part'?P.labels[b.part]+(b.data.title?`「${b.data.title.slice(0,20)}」`:''):b.type==='ink'&&!b.note?(tidy(b)?`図形（${S.forms[b.form]}）`:'描いた線'):({shape:'図形',image:'画像',ink:'ペン線'})[b.type];
+  // 図形ペンの線のうち、整えた形で見せているもの。
+  const tidy=b=>b.type==='ink'&&Boolean(b.form)&&!b.asDrawn;
 
   // ---- 画面と、AIの案の、両方で使う操作 ----
   // 用紙の大きさを変え、位置と大きさを同じ割合で直す。
@@ -26,12 +28,27 @@
     A.align(list,side,area,b=>to==='margin'&&['left','right'].includes(side)&&b.type==='text'&&b.fill==='transparent'&&!b.look?.border&&!b.angle?b.look?.pad??5:0);
   }
   // スタイルのコピー。位置、大きさ、角度、中身は写さない。文字の大きさや色は、同じ種類のブロックにだけ写す。
-  const styleKeys={text:['level','font','bold','color','colorTone','fill','fillTone','own'],shape:['shape','fill','fillTone','own'],ink:['color','stroke'],image:['fit','cropX','cropY'],part:['colors']};
+  const styleKeys={text:['level','font','bold','color','colorTone','fill','fillTone','own'],shape:['shape','fill','fillTone','own'],ink:['color','colorTone','own','stroke'],image:['fit','cropX','cropY'],part:['colors']};
   function copyStyle(from,list){
     for(const b of list){
       if(b.type===from.type)for(const k of styleKeys[b.type])if(from[k]===undefined)delete b[k];else b[k]=M.copy(from[k]);
       delete b.look;for(const [k,v] of Object.entries(from.look??{}))L.set(b,k,v,D.fonts);
+      // 描いた線と枠線の間では、太さと色を写し合う。
+      const line=L.lineOf(from);
+      if(line&&b.type!==from.type){
+        if(b.type==='ink'){L.set(b,'stroke',line.width,D.fonts);if(line.color[0]==='#')D.setColor(b,'color',line.color);else{delete b.own;b.colorTone=line.color}}
+        else if(from.type==='ink'){L.set(b,'border',line.width,D.fonts);L.set(b,'borderColor',line.color,D.fonts)}
+      }
     }
+  }
+  // 図形ペンの形を変える。形が変わって効かなくなった設定は外す。
+  const fitLook=b=>{if(b.look?.corner!==undefined&&!L.supports(b,'corner')){delete b.look.corner;if(!Object.keys(b.look).length)delete b.look}};
+  function reshape(b,form){const pair=f=>['line','arrow'].includes(f);if(form!==b.form&&!(pair(form)&&pair(b.form)))delete b.corners;b.form=form;delete b.asDrawn;fitLook(b)}
+  // 図形ペンの線を、線ごとに分ける。見えている位置のまま、見た目、グループ、固定を引き継ぐ。
+  function split(p,b){
+    const [first,...more]=M.strokesOf(b),made=more.map(s=>({...M.fromDrawing([s],b.color,b.stroke),...Object.fromEntries(['colorTone','own','look','group','pin','ratio'].filter(k=>b[k]!==undefined).map(k=>[k,M.copy(b[k])]))})),{id,...rest}=M.fromDrawing([first],b.color,b.stroke);
+    for(const k of ['starts','form','corners','asDrawn','angle','flip'])delete b[k];Object.assign(b,rest);for(const q of [b,...made])fitLook(q);
+    p.blocks.splice(p.blocks.indexOf(b)+1,0,...made);
   }
   // 複製できない理由。できるときは空の文字列。
   function cannotCopy(p,list){
@@ -144,6 +161,8 @@
       return;
     }
     if(v===null||!valid(f,v))throw new No('使えない値のため');
+    if(f.key==='form'){reshape(b,v);return}
+    if(f.key==='asDrawn'){if(!b.form)throw new No('形を見分けられなかった線のため。先に「図形ペンの形」を選びます');if(v)b.asDrawn=true;else delete b.asDrawn;return}
     const other=f.key==='w'?'h':f.key==='h'?'w':null;if(b.ratio&&other)b[other]=M.clamp(Math.round(b[other]*v/b[f.key]),8,4800);
     b[f.key]=v;
   }
@@ -159,6 +178,7 @@
     else if(s.op==='resetLook')for(const b of list)delete b.look;
     else if(s.op==='resetColors')for(const b of list)D.isLoose(b)?D.followTheme(b,P.visible(finished(p))):D.resetColors(b,D.of(doc,p));
     else if(s.op==='duplicate'){const no=cannotCopy(p,list);if(no)throw new No(no);duplicate(p,list)}
+    else if(s.op==='split'){const many=list.filter(b=>b.type==='ink'&&b.starts);if(!many.length)throw new No('何本かの線でできた図形ではないため');if(p.blocks.length+many.reduce((n,b)=>n+b.starts.length,0)>M.limits.blocks)throw new No(`1ページにつき${M.limits.blocks}ブロックまでのため`);for(const b of many)split(p,b)}
     else if(s.op==='delete')p.blocks=p.blocks.filter(b=>!list.includes(b));
   }
   // 大きさは5つの大小の決まりがあるので、まとめて確かめる。
@@ -232,6 +252,6 @@
   }
   // 採用の前に、もう一度確かめる変更。消すものと、守りを外すもの。
   const dangers=result=>result.lines.filter(l=>l.danger||l.label==='ページの固定'&&l.to==='オフ').map(l=>`・${l.page}ページ目: ${l.danger?l.to:'固定を外す'}`);
-  const exports={defs,document,pages,pageOps,blocks,blockOps,UNSET,spoken,nameOf,label,show,resize,align,copyStyle,cannotCopy,duplicate,copyPage,request,apply,dangers};
+  const exports={defs,document,pages,pageOps,blocks,blockOps,UNSET,spoken,nameOf,label,show,resize,align,copyStyle,cannotCopy,duplicate,copyPage,reshape,fitLook,split,request,apply,dangers};
   if(node)module.exports=exports;else root.PdfSettings=exports;
 })(globalThis);
