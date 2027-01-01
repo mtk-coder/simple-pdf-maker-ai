@@ -62,9 +62,9 @@
   for(const [k,v] of Object.entries({points:points.join(' '),stroke:b.color,'stroke-width':b.stroke,'stroke-linecap':'round','stroke-linejoin':'round',fill:'none'}))svgpath.setAttribute(k,v);
   svg.append(svgpath);return svg;
  }
- // design は、そのページに効く共通デザイン。表とグラフは、元データからここで描く。
- function blockEl(b,interactive,design){
-  const el=make('div','block'+(interactive?' preview-block':''));
+ // p は要素のあるページ。表とグラフ、見出しの飾りは、元データと共通デザインからここで描く。
+ function blockEl(b,interactive,p){
+  const design=p&&D.of(doc,p),el=make('div','block'+(interactive?' preview-block':''));
   geom(el,b);
   if(b.note){el.classList.add('note');if(b.done)el.classList.add('done')}
   if(interactive){
@@ -74,8 +74,11 @@
   if(b.type==='text'){
    el.style.background=b.fill;
    const t=make('div','textbody');t.textContent=b.text;t.style.fontSize=px(b.font);t.style.color=b.color;t.style.fontWeight=b.bold?'700':'400';el.append(t);
+   const heading=p&&D.headingOf(doc,p,b);
+   if(heading){const c=D.colorsOf(design);t.classList.add('heading-'+heading);t.style.setProperty('--accent',c.accent);if(heading==='band')t.style.color=c.onAccent}
+   if(p)Object.assign(el.style,D.shapeLook(doc,p,b));
   }else if(b.type==='shape'){
-   el.style.background=b.fill;el.classList.add(b.shape)
+   el.style.background=b.fill;el.classList.add(b.shape);if(p)Object.assign(el.style,D.shapeLook(doc,p,b))
   }else if(b.type==='image'){
    const img=make('img');img.src=b.src;img.alt='';img.draggable=false;if(b.fit)img.style.objectFit=b.fit;el.append(img)
   }else if(b.type==='ink')el.append(svgLine(b));
@@ -86,7 +89,7 @@
  function applyType(el,p){const design=D.of(doc,p);el.style.fontFamily=D.family(design);el.style.setProperty('--line',D.lineHeight(design))}
  function paperEl(p,blocks,background=p.background,cls='paper'){
   const paper=make('section',cls);Object.assign(paper.style,{width:px(doc.width),height:px(doc.height),background});
-  applyType(paper,p);paper.append(...blocks.map(b=>blockEl(b,false,D.of(doc,p))));return paper;
+  applyType(paper,p);paper.append(...blocks.map(b=>blockEl(b,false,p)));return paper;
  }
  // アプリが描くロゴ、ヘッダー、フッター。下にある面や背景の色に合わせて、読める文字色を選ぶ。
  function frameEls(p,blocks,background){
@@ -137,7 +140,7 @@
  function renderStage(){
   renderCompare();stageLayout();
   const shown=[...G.finished(page()),...($('showNotes').checked?page().blocks.filter(b=>b.note&&(!b.done||b.id===sel)):[])];
-  stage.replaceChildren(...shown.map(b=>blockEl(b,true,D.of(doc,page()))),...frameEls(page(),G.finished(page()),page().background));
+  stage.replaceChildren(...shown.map(b=>blockEl(b,true,page())),...frameEls(page(),G.finished(page()),page().background));
   // 範囲指定の対象になる要素を示す。
   const targets=$('showNotes').checked&&!page().locked?G.range(doc,page()).targets:[];
   for(const el of stage.children)if(targets.some(b=>b.id===el.dataset.id))el.classList.add('in-range');
@@ -313,7 +316,7 @@ stage.classList.toggle('drawing',drawing);
  on('fillType',async()=>{
   const p=page(),design=D.of(doc,p),images=p.blocks.filter(b=>b.type==='image');
   const theme=`${D.templates[design.template].label??design.template}、${D.fonts[design.font].label}、行間 ${D.lines[design.line].label??design.line}、${Object.entries(design.sizes).map(([k,n])=>`${k} ${n}px`).join('、')}`;
-  const given=Object.fromEntries(H.fields.filter(f=>design.theme?.[f.key]!==undefined&&f.ai==='writing').map(f=>[f.key,f.type==='choice'?f.options.find(o=>o.id===design.theme[f.key]).label:design.theme[f.key]]));
+  const given=Object.fromEntries(H.fields.filter(f=>design.theme?.[f.key]!==undefined&&['writing','notation'].includes(f.ai)).map(f=>[f.key,f.type==='choice'?f.options.find(o=>o.id===design.theme[f.key]).label:design.theme[f.key]]));
   const words=H.fields.filter(f=>given[f.key]).map(f=>`${f.label}: ${given[f.key]}`).join('、');
   const result=await PdfTypeDialogs.fill({page:p,theme:theme+(words?`\n${words}`:''),given,images,readImage,room:M.limits.blocks-p.blocks.length});
   if(result&&(result.added.length||JSON.stringify(result.input)!==JSON.stringify(p.input)))change(()=>{
@@ -421,13 +424,15 @@ stage.classList.toggle('drawing',drawing);
    }
    if(more.children.length>1)$(panel).append(more);
   }
-  for(const [k,text] of [['色','「背景」は、共通デザインの色を使うページに反映します。取り込んだPPTXや以前の資料の色は変わりません。'],['ヘッダー・フッター','表紙は、種類が「タイトル（表紙）」のページです。そのページがない資料では、種類を選んでいない1ページ目を表紙とみなします。固定したページは、ページ番号だけが今の番号に変わります。'],['ロゴ','ロゴ、ヘッダー、フッターはアプリが描きます。']]){
+  for(const [k,text] of [['色','「背景」は、共通デザインの色を使うページに反映します。取り込んだPPTXや以前の資料の色は変わりません。'],['ヘッダー・フッター','表紙は、種類が「タイトル（表紙）」のページです。そのページがない資料では、種類を選んでいない1ページ目を表紙とみなします。固定したページは、ページ番号だけが今の番号に変わります。'],['ロゴ','ロゴ、ヘッダー、フッターはアプリが描きます。'],
+   ['余白','ヘッダーとフッターの左右の位置は、すぐに変わります。'],['見出し','表題（h1）と見出し（h2）に、アプリが描きます。表紙、面に載せた文字、個別に色を変えた文字には付きません。AIが前に描いた線や帯は、次のAI生成で整います。'],['図形','共通デザインの色を使う面に反映します。紙面の端まで伸ばした帯は変わりません。'],['表とグラフ','「系列の色」は、系列が2つ以上のグラフに使います。選べる色は、色覚の違いがあっても見分けられる組み合わせです。'],
+   ['言語','AIが書く文章だけに効きます。アプリの画面、資料名、ヘッダーとフッターの文字は変わりません。'],['表記のルール','表、グラフ、ヘッダーの日付は、アプリがすぐにこの書き方で表示します。入力した値は変わりません。']]){
    const box=[...document.querySelectorAll('fieldset.theme')].find(b=>b.firstChild.textContent===k),hint=make('p','hint');hint.textContent=text;box.append(hint);
   }
  }
  function themeInput(f){
   const label=make('label'),id='theme-'+f.key;label.append(f.label);
-  const el=make(f.type==='choice'?'select':f.type==='textarea'?'textarea':'input');el.id=id;
+  const el=make(f.type==='choice'?'select':f.type==='textarea'?'textarea':'input');el.id=id;if(f.type==='textarea')el.rows=2;
   if(f.type==='choice')for(const o of [{id:'',label:f.auto??(f.now?'デザインに合わせる':'AIに任せる')},...f.options]){const x=make('option');x.value=o.id;x.textContent=o.label;el.append(x)}
   if(f.type==='boolean')el.type='checkbox';
   if(f.type==='color')el.type='color';

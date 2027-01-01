@@ -11,11 +11,22 @@
     {key:'mainColor',label:'メイン',type:'color',tab:'look',group:'色',now:true,tone:'accent',ai:'colors'},
     {key:'accentColor',label:'アクセント',type:'color',tab:'look',group:'色',now:true,tone:'highlight',ai:'colors'},
     {key:'bgColor',label:'背景',type:'color',tab:'look',group:'色',now:true,tone:'bg',ai:'colors'},
+    {key:'margin',label:'左右の余白',type:'choice',tab:'look',group:'余白',auto:'デザインに合わせる',options:[option('narrow','狭い'),option('normal','標準'),option('wide','広い')],ai:'look'},
+    {key:'headingStyle',label:'見出しの飾り',type:'choice',tab:'look',group:'見出し',now:true,options:[option('underline','下線'),option('band','帯'),option('left','左線'),option('none','なし')],ai:'look'},
+    {key:'corner',label:'図形の角',type:'choice',tab:'look',group:'図形',now:true,detail:true,options:[option('square','角ばった'),option('round','丸い')],ai:'look'},
+    {key:'shadow',label:'図形に影を付ける',type:'boolean',tab:'look',group:'図形',now:true,detail:true,ai:'look'},
+    {key:'rules',label:'罫線の量',type:'choice',tab:'look',group:'表とグラフ',now:true,detail:true,options:[option('less','少なめ'),option('normal','標準'),option('more','多め')],ai:'look'},
+    {key:'chartColors',label:'系列の色',type:'choice',tab:'look',group:'表とグラフ',now:true,detail:true,options:[option('distinct','見分けやすさ優先'),option('warm','暖色'),option('cool','寒色')],ai:'look'},
     {key:'audience',label:'読み手',type:'text',tab:'text',group:'読み手と目的',suggest:['社内','顧客','取引先','経営層','初心者','専門家','一般の方'],ai:'writing'},
     {key:'purpose',label:'目的',type:'text',tab:'text',group:'読み手と目的',suggest:['提案','報告','説明','案内','依頼','教育','紹介'],ai:'writing'},
     {key:'tone',label:'文体',type:'choice',tab:'text',group:'文章の調子',options:[option('polite','です・ます'),option('plain','である'),option('short','体言止め')],ai:'writing'},
     {key:'amount',label:'情報量',type:'choice',tab:'text',group:'文章の調子',options:[option('less','少なめ（発表用）'),option('normal','標準'),option('more','多め（配布用）')],ai:'writing'},
+    {key:'language',label:'AIが書く言語',type:'choice',tab:'text',group:'言語',options:[option('ja','日本語'),option('en','英語')],ai:'writing'},
     {key:'formality',label:'かたさ',type:'choice',tab:'text',group:'文章の調子',detail:true,options:[option('soft','やわらかい'),option('normal','標準'),option('formal','かたい')],ai:'writing'},
+    {key:'era',label:'年の書き方',type:'choice',tab:'text',group:'表記のルール',detail:true,options:[option('western','西暦'),option('japanese','和暦')],ai:'notation'},
+    {key:'digits',label:'数字の桁区切り',type:'choice',tab:'text',group:'表記のルール',detail:true,options:[option('comma','付ける（1,200）'),option('none','付けない（1200）')],ai:'notation'},
+    {key:'useWords',label:'使ってほしい言葉',type:'textarea',limit:200,tab:'text',group:'表記のルール',detail:true,ai:'notation'},
+    {key:'avoidWords',label:'避けたい言葉',type:'textarea',limit:200,tab:'text',group:'表記のルール',detail:true,ai:'notation'},
     {key:'logo',label:'ロゴ',type:'logo',tab:'frame',group:'ロゴ',now:true},
     {key:'logoPosition',label:'ロゴの位置',type:'choice',tab:'frame',group:'ロゴ',now:true,auto:'右上',options:corners},
     {key:'logoPages',label:'ロゴを出すページ',type:'choice',tab:'frame',group:'ロゴ',now:true,auto:'全ページ',options:[option('all','全ページ'),option('cover','表紙だけ')]},
@@ -85,6 +96,46 @@
     return [['メイン','accent'],['アクセント','highlight']].filter(([,k])=>c[k+'Text']&&c[k+'Text']!==c[k]&&c[k]!==c.bg&&(k==='accent'||c.highlight!==c.accent)).map(([name])=>name);
   }
 
+  // ---- 表記。描くときだけ書き換え、元の値は変えない ----
+  // 元号の始まり。年だけでは1つに決まらない改元の年は、月日まで分かるときだけ和暦にする。
+  const eras=[['令和',2019,5,1],['平成',1989,1,8],['昭和',1926,12,25],['大正',1912,7,30],['明治',1868,10,23]];
+  function toEra(y,m,d){
+    const begin=eras.find(e=>e[1]===y),from=n=>n===1?'元':String(n);
+    if(begin){
+      if(!m||(m===begin[2]&&!d&&begin[3]>1))return null;
+      if(m>begin[2]||(m===begin[2]&&(d??1)>=begin[3]))return begin[0]+'元';
+    }
+    const own=eras.find(e=>e[1]<y);return own?own[0]+from(y-own[1]+1):null;
+  }
+  const half=s=>s.normalize('NFKC');
+  // 文章の中の「2027年」「令和9年」を、選んだ書き方にする。
+  function years(text,era){
+    if(era==='japanese')return text.replace(/(?:西暦)?(?<![\d０-９.,])([12１２][\d０-９]{3})年(?!間)(?:(\s*)([\d０-９]{1,2})月(?:(\s*)([\d０-９]{1,2})日)?)?/g,(all,y,a,m,b,d)=>{
+      const name=toEra(Number(half(y)),m&&Number(half(m)),d&&Number(half(d)));
+      return name?name+'年'+(m?a+m+'月'+(d?b+d+'日':''):''):all;
+    });
+    if(era==='western')return text.replace(/(令和|平成|昭和|大正|明治)\s*(元|[\d０-９]{1,2})年/g,(_,name,n)=>eras.find(e=>e[0]===name)[1]+(n==='元'?1:Number(half(n)))-1+'年');
+    return text;
+  }
+  const amount=/^(\s*[¥￥$+＋\-−▲△]{0,2})([\d０-９]+|[\d０-９]{1,3}(?:[,，][\d０-９]{3})+)((?:[.．][\d０-９]+)?\s*(?:円|千円|万円|億円|ドル|人|名|件|個|台|本|枚|社|%|％)?\s*)$/;
+  const isYear=text=>/^\s*(19\d\d|20\d\d|2100)\s*$/.test(half(text));
+  // 数だけのセルの桁区切りをそろえる。0で始まる番号は変えない。
+  function digits(text,rule){
+    const m=rule&&amount.exec(text);if(!m||/^[0０]./.test(m[2]))return text;
+    const plain=m[2].replace(/[,，]/g,'');
+    return m[1]+(rule==='comma'?plain.replace(/[\d０-９](?=(?:[\d０-９]{3})+$)/g,'$&,'):plain)+m[3];
+  }
+  // 表の見せ方。年や番号の列には、桁区切りを付けない。
+  function tableText(data,{era,digits:rule}={}){
+    if(!era&&!rule)return data;
+    const asIs=data.columns.map((c,j)=>{
+      const filled=data.rows.map(r=>r[j]).filter(t=>amount.test(t));
+      return /番号|コード|型番|電話|郵便|^\s*(no\.?|id)\s*$/i.test(half(c.label))||(filled.length>0&&filled.every(isYear));
+    });
+    const show=(text,j,row)=>years(rule&&!asIs[j]&&!(isYear(text)&&/年度?\s*$/.test(row[0]))?digits(text,rule):text,era);
+    return {...data,columns:data.columns.map(c=>({...c,label:years(c.label,era)})),rows:data.rows.map(r=>r.map((t,j)=>show(t,j,r)))};
+  }
+
   // ---- ロゴとヘッダー・フッター ----
   const LOGO={w:140,h:36},GAP=12;
   const showDate=value=>value.split('-').map((p,i)=>Number(p)+'年月日'[i]).join('');
@@ -93,7 +144,7 @@
   function frame({theme,size,width,height,margin,number,title,cover}){
     if(!theme)return null;
     const value=key=>theme[key]??defaults[key],shown=!cover||theme.frameOnCover;
-    const words=!shown?[]:[['label',theme.labelText],['docTitle',title],['company',theme.companyText],['date',theme.dateText&&showDate(theme.dateText)],['pageNumber',String(number)]].filter(([k,t])=>value(k)&&t);
+    const words=!shown?[]:[['label',theme.labelText],['docTitle',title],['company',theme.companyText],['date',theme.dateText&&years(showDate(theme.dateText),theme.era)],['pageNumber',String(number)]].filter(([k,t])=>value(k)&&t);
     const logo=theme.logo&&(cover||value('logoPages')==='all')?value('logoPosition'):null;
     if(!words.length&&!logo)return null;
     const edge=Math.round(Math.max(10,Math.min(32,margin*.45))),line=Math.ceil(size*1.4),items=[];let fits=true;
@@ -127,6 +178,6 @@
     if(frame)out.drawnByApp=frame.items.map(i=>i.kind==='logo'?'ロゴ':i.text);
     return Object.keys(out).length?out:null;
   }
-  const exports={fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
+  const exports={fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfTheme=exports;
 })(globalThis);

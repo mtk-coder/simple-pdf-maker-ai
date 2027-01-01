@@ -1,9 +1,11 @@
 // 表とグラフの部品。元データを検証し、長さ、目盛り、合計を計算して描く。描いた結果は保存しない（docs/05-slide-types.md）。
 (function(root){
   "use strict";
-  const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign;
+  const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign,T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme;
   const limits=Object.freeze((typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes).partLimits);
   const labels={table:'表',chart:'グラフ'};
+  // アプリが添える言葉。英語で作った部品だけを英語にする。
+  const words=data=>data.lang==='en'?{unit:'Unit',source:'Source',total:'Total'}:{unit:'単位',source:'出典',total:'合計'};
   const lineOf=size=>Math.ceil(size*1.4);
 
   // ---- 検証 ----
@@ -73,7 +75,7 @@
   function normalize(source,where=''){
     if(typeof source.part!=='string'||!Object.hasOwn(kinds,source.part))throw new Error(where+'未対応の部品です。');
     if(!isObject(source.data))throw new Error(where+labels[source.part]+'の元データ（data）がありません。');
-    return {part:source.part,data:kinds[source.part](source.data,where)};
+    return {part:source.part,data:{...kinds[source.part](source.data,where),...(source.data.lang==='en'?{lang:'en'}:{})}};
   }
 
   // ---- 計算。画面に依存しない ----
@@ -88,9 +90,6 @@
     }
     return lines;
   }
-  const format=n=>n.toLocaleString('ja-JP',{maximumFractionDigits:12});
-  // 値がない棒は描かず、0と見分けられるよう「—」を出す。
-  const shown=v=>v===null?'—':format(v);
   // 0を必ず含む、きりのよい目盛り。
   function scale(values,count){
     const min=Math.min(0,...values),max=Math.max(0,...values),span=max-min||1,raw=span/count,power=10**Math.floor(Math.log10(raw));
@@ -111,8 +110,8 @@
   }
   const PAD=8;
   // 列の幅。入りきるときは中身の長さに応じて広げ、足りないときは長い文章の列から縮める。
-  function columnWidths(data,width,sizes){
-    const sum=totals(data),size=sizes.h4,extra=PAD*2+2;
+  function columnWidths(data,width,sizes,digits){
+    const sum=totals(data)?.map(t=>t&&T.digits(t,digits)),size=sizes.h4,extra=PAD*2+2;
     const numeric=data.columns.map((c,j)=>data.rows.some(r=>cellNumber(r[j])!==null)&&data.rows.every(r=>isBlank(r[j])||cellNumber(r[j])!==null));
     const widest=j=>Math.max(...[data.columns[j].label,sum?.[j]??'',...data.rows.map(r=>r[j])].flatMap(t=>t.split('\n')).map(t=>textWidth(t,size)));
     const want=data.columns.map((c,j)=>Math.max(size*2,Math.min(size*24,widest(j)))+extra);
@@ -122,20 +121,23 @@
     return {widths,numeric,sum,fits};
   }
   // 棒グラフの配置。棒の長さは、0の線からの距離を数値から計算する。needed は、収めるのに必要な高さ。
-  function barLayout(data,width,height,sizes){
+  function barLayout(data,width,height,sizes,digits){
     // 出典は、下端に置く。
     const notes=data.source?wrap(sourceText(data),sizes.h5,width):[],foot=notes.length?notes.length*lineOf(sizes.h5)+6:0;
-    const out=bars(data,width,height-foot,sizes),from=out.needed+6;
+    const out=bars(data,width,height-foot,sizes,digits),from=out.needed+6;
     notes.forEach((text,i)=>out.texts.push({x:0,y:from+lineOf(sizes.h5)*(i+.5),text,size:sizes.h5,tone:'muted',anchor:'start'}));
     return {...out,needed:out.needed+foot};
   }
-  const sourceText=data=>'出典: '+data.source;
-  function bars(data,width,height,sizes){
+  const sourceText=data=>words(data).source+': '+data.source;
+  function bars(data,width,height,sizes,digits){
+    const format=n=>n.toLocaleString('ja-JP',{maximumFractionDigits:12,useGrouping:digits!=='none'});
+    // 値がない棒は描かず、0と見分けられるよう「—」を出す。
+    const shown=v=>v===null?'—':format(v);
     const small=sizes.h5,line=lineOf(small),many=data.series.length>1,values=data.series.flatMap(s=>s.values).filter(v=>v!==null),horizontal=data.direction==='horizontal';
     const n=data.categories.length,m=data.series.length,texts=[],valueWidth=Math.max(...values.map(v=>textWidth(format(v),small)));
     let top=0,fits=true;
     if(data.title){const h=lineOf(sizes.h4);for(const t of wrap(data.title,sizes.h4,width)){texts.push({x:0,y:top+h/2,text:t,size:sizes.h4,bold:true,anchor:'start'});top+=h}top+=4}
-    if(data.unit){texts.push({x:0,y:top+line/2,text:`単位: ${data.unit}`,size:small,tone:'muted',anchor:'start'});top+=line+4}
+    if(data.unit){texts.push({x:0,y:top+line/2,text:`${words(data).unit}: ${data.unit}`,size:small,tone:'muted',anchor:'start'});top+=line+4}
     const legend=[];
     if(many){
       let x=0;
@@ -186,23 +188,25 @@
   const html=(tag,style={},text)=>{const e=document.createElement(tag);Object.assign(e.style,style);if(text!==undefined)e.textContent=text;return e};
   const svg=(tag,attributes,text)=>{const e=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attributes))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;return e};
   const px=n=>n+'px';
-  function tableEl(data,width,design,colors){
-    const {widths,numeric,sum,fits}=columnWidths(data,width,design.sizes),out=html('table',{width:px(width),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
+  function tableEl(source,width,design,colors){
+    // 右端の罫線が枠で切れないよう、格子のときは線の分だけ狭くする。
+    const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(source,design.theme),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
     for(const w of widths)group.append(html('col',{width:px(w)}));
     const row=(cells,tag,style)=>{
       const tr=html('tr',style);
       cells.forEach((text,j)=>{
         const strong=data.emphasis.includes(j),cell=html(tag,{textAlign:data.columns[j].align??(numeric[j]?'right':'left'),padding:`6px ${PAD}px`,fontWeight:tag==='th'||strong||style.total?'700':'400',
-          borderBottom:`1px solid ${colors.muted}55`,...(tag==='th'?{background:strong?colors.highlight??colors.accent:colors.surface,color:strong?colors.onHighlight??colors.onAccent:colors.text}:strong?{background:colors.surface}:{})},text);
+          ...(rules==='less'&&tag==='td'?{}:{borderBottom:`1px solid ${colors.muted}${rules==='less'?'':'55'}`}),...(rules==='more'?{border:`1px solid ${colors.muted}88`}:{}),...(tag==='th'?{background:strong?colors.highlight??colors.accent:colors.surface,color:strong?colors.onHighlight??colors.onAccent:colors.text}:strong?{background:colors.surface}:{})},text);
         if(tag==='th')cell.scope='col';
         tr.append(cell);
       });
       return tr;
     };
+    if(rules==='less')out.style.borderBottom=`1px solid ${colors.muted}`;
     const head=html('thead'),body=html('tbody');head.append(row(data.columns.map(c=>c.label),'th',{}));
     body.append(...data.rows.map(r=>row(r,'td',{})));
     if(sum){
-      const first=sum.indexOf(null),tr=row(sum.map((s,j)=>s??(j===first?'合計':'')),'td',{total:true});
+      const first=sum.indexOf(null),tr=row(sum.map((s,j)=>s??(j===first?words(data).total:'')),'td',{total:true});
       for(const cell of tr.children)cell.style.borderTop=`2px solid ${colors.accent}`;
       tr.className='total';body.append(tr);
     }
@@ -219,18 +223,22 @@
     const [a,b,c,d]=horizontal?(value<0?[r,0,0,r]:[0,r,r,0]):(value<0?[0,0,r,r]:[r,r,0,0]);
     return `M${z(x+a)} ${z(y)}H${z(x+w-b)}${b?`a${b} ${b} 0 0 1 ${b} ${b}`:''}V${z(y+h-c)}${c?`a${c} ${c} 0 0 1 ${-c} ${c}`:''}H${z(x+d)}${d?`a${d} ${d} 0 0 1 ${-d} ${-d}`:''}V${z(y+a)}${a?`a${a} ${a} 0 0 1 ${a} ${-a}`:''}Z`;
   }
-  function chartEl(data,width,height,design,colors){
-    const l=barLayout(data,width,height,design.sizes),out=svg('svg',{viewBox:`0 0 ${width} ${l.needed}`,role:'img','aria-label':data.title||labels.chart});
+  function chartEl(source,width,height,design,colors){
+    const {digits,rules,era}=design.theme??{},data=era?{...source,categories:source.categories.map(c=>T.years(c,era)),series:source.series.map(s=>({...s,name:T.years(s.name,era)}))}:source;
+    const l=barLayout(data,width,height,design.sizes,digits),series=D.seriesOf(design),out=svg('svg',{viewBox:`0 0 ${width} ${l.needed}`,role:'img','aria-label':data.title||labels.chart});
     out.style.height=px(l.needed);
     const many=data.series.length>1,horizontal=data.direction==='horizontal';
-    for(const t of l.ticks)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,stroke:colors.muted,'stroke-opacity':t.value===0?1:.25,'stroke-width':1}));
+    // 選んだ背景の上で見えにくい色の棒には、輪郭を付ける。
+    const edge=fill=>T.contrast(fill,colors.bg)<3?{stroke:colors.text,'stroke-width':1}:{};
+    for(const t of l.ticks)if(rules!=='less'||t.value===0)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,stroke:colors.muted,'stroke-opacity':t.value===0?1:rules==='more'?.6:.25,'stroke-width':1}));
     // 1系列で強調があるときは、ほかの棒を控えめな色にする。
     for(const b of l.bars){
       if(b.value===null)continue;
       const rest=!many&&data.emphasis.length>0&&!data.emphasis.includes(b.category);
-      out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill:many?D.series[b.series]:rest?D.restColor(colors):colors.highlight??colors.accent}));
+      const fill=many?series[b.series]:rest?D.restColor(colors):colors.highlight??colors.accent;
+      out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill,...(rest?{}:edge(fill))}));
     }
-    for(const k of l.legend)out.append(svg('rect',{x:k.x,y:k.y,width:11,height:11,rx:2,fill:D.series[k.series]}));
+    for(const k of l.legend)out.append(svg('rect',{x:k.x,y:k.y,width:11,height:11,rx:2,fill:series[k.series],...edge(series[k.series])}));
     for(const t of l.texts)out.append(svg('text',{x:t.x,y:t.y,'font-size':t.size,'font-weight':t.bold?700:400,'text-anchor':t.anchor,'dominant-baseline':'central',fill:t.tone==='muted'?colors.muted:colors.text},t.text));
     return {el:out,fits:l.fits};
   }

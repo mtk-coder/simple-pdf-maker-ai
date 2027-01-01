@@ -16,6 +16,17 @@
   };
   // グラフの系列の色。この順に使う。隣り合う色を色覚の違いでも見分けられ、全テンプレートの背景と面に対して3以上の差がある。
   const series=['#1f5f99','#c2571a','#1a8a72','#a87900','#6f4bb0','#c23f6e'];
+  // テーマで選べる系列の色。1型、2型、3型の色覚でも、どの2色も見分けられる組だけを置く（tests/theme.test.cjs で計算）。dark は濃い背景で使う。
+  const chartSets={
+    distinct:{light:['#b94884','#540f22','#b07e40','#2d1d83','#5988d7','#1c5d07'],dark:['#e98092','#93fef7','#8169aa','#e3cc36','#308319','#55b8f8']},
+    warm:{light:['#6b5e00','#b2719c','#712c23','#d36614','#530042','#a53473'],dark:['#b94884','#cbb94c','#7c6f1e','#fa8cd7','#f7ea9b','#e07a6a']},
+    cool:{light:['#65389f','#0d9298','#3d1b52','#2f6e1f','#8a74e2','#083900'],dark:['#9457bd','#308319','#86da73','#cd8ff9','#93fef7','#33a6a0']},
+  };
+  function seriesOf(design){
+    const set=chartSets[design.theme?.chartColors];if(!set)return series;
+    const {bg,surface}=colorsOf(design),least=list=>Math.min(...list.flatMap(c=>[T.contrast(c,bg),T.contrast(c,surface)]));
+    return least(set.light)>=least(set.dark)?set.light:set.dark;
+  }
   // 強調しない棒の色。muted を背景色に混ぜて淡くする。透かすと、後ろの目盛り線が見えてしまう。
   const restColor=colors=>'#'+[1,3,5].map(i=>Math.round(parseInt(colors.muted.slice(i,i+2),16)*.62+parseInt(colors.bg.slice(i,i+2),16)*.38).toString(16).padStart(2,'0')).join('');
   const fonts={
@@ -66,7 +77,22 @@
   // 段階を持つ前の形式か。
   const isLegacy=design=>!design?.sizes;
   // 左右の余白。全ページで同じ値を使う。
-  const margin=width=>Math.round(width*.08);
+  const margins={narrow:.05,normal:.08,wide:.12};
+  const margin=(width,design)=>Math.round(width*margins[design?.theme?.margin??'normal']);
+  // 見出しの飾り。共通デザインの色を使う h1 と h2 に、アプリが描くときだけ付ける。表紙、面の上の文字、個別に色を変えた文字には付けない。
+  const headingInset={band:20,left:16};
+  function headingOf(doc,p,b){
+    const style=of(doc,p).theme?.headingStyle;
+    return style&&style!=='none'&&b.type==='text'&&!b.note&&['h1','h2'].includes(b.level)&&['text','muted','accent','highlight'].includes(b.colorTone)&&!b.fillTone&&b.fill==='transparent'&&!isCover(doc,doc.pages.indexOf(p))?style:null;
+  }
+  // 図形の角と影。共通デザインの色を使う面だけに効く。紙面の端に付く帯や背景は、角ばったまま影を付けない。
+  function shapeLook(doc,p,b){
+    const t=of(doc,p).theme,out={};
+    if(!b.fillTone||b.note||!(t?.corner||t?.shadow)||b.x<=4||b.y<=4||b.x+b.w>=doc.width-4||b.y+b.h>=doc.height-4)return out;
+    if(t.corner&&b.shape!=='ellipse')out.borderRadius=t.corner==='round'?Math.min(15,b.w/2,b.h/2)+'px':'0';
+    if(t.shadow&&Math.min(b.w,b.h)>=12)out.boxShadow='0 2px 8px rgba(0, 0, 0, .2)';
+    return out;
+  }
   // 固定したページは、固定した時点の設定を使い続ける。
   const of=(doc,p)=>p.locked&&p.design?p.design:doc.design;
   // テーマの色を重ねた配色。デザインの指定も色の設定もない資料では null。
@@ -106,7 +132,7 @@
   // そのページに、アプリが描くロゴとヘッダー・フッター。なければ null。
   function frame(doc,p){
     const design=of(doc,p),index=doc.pages.indexOf(p);
-    return T.frame({theme:design.theme,size:design.sizes.h5,width:doc.width,height:doc.height,margin:margin(doc.width),number:index+1,title:p.locked&&p.frame?p.frame.title:doc.title,cover:isCover(doc,index)});
+    return T.frame({theme:design.theme,size:design.sizes.h5,width:doc.width,height:doc.height,margin:margin(doc.width,design),number:index+1,title:p.locked&&p.frame?p.frame.title:doc.title,cover:isCover(doc,index)});
   }
   // アプリが描くものと重なる要素。端まで覆う面や帯は、背景なので数えない。
   function frameHits(doc,p,blocks=p.blocks){
@@ -129,6 +155,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
+  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

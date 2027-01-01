@@ -4,6 +4,7 @@ ai.py imports `context` to prepare the data. Codex starts this file as an MCP se
 one temporary folder; it only reads context.json and writes parts.json there. No network, no commands.
 """
 import json, math, os, re, sys, unicodedata
+from decimal import Decimal
 from pathlib import Path
 
 CALLS = 40
@@ -12,6 +13,12 @@ LEVELS = ["h1", "h2", "h3", "h4", "h5"]
 READ, FINISH = "get_page_input", "finish_page"
 DONE = "done"  # 作業が終わったことを ai.py に知らせる、空のファイル
 SCALES = {"千": 1e3, "百万": 1e6, "万": 1e4, "億": 1e8, "兆": 1e12}
+# 元号の始まり。public/theme.js の eras と同じ。
+ERAS = [("令和", 2019, 5, 1), ("平成", 1989, 1, 8), ("昭和", 1926, 12, 25), ("大正", 1912, 7, 30), ("明治", 1868, 10, 23)]
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {
+    "once": 1, "twice": 2, "first": 1, "second": 2, "third": 3, "fourth": 4}
+LARGE = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9, "trillion": 10 ** 12}
 
 
 class Refused(Exception):
@@ -69,7 +76,12 @@ def unit_scale(unit):
 
 def label_unit(label):
     m = re.search(r"(百万|[千万億兆])[円人件個台株ドル]", plain(label))
-    return m[0] if m else ""
+    if m:
+        return m[0]
+    scale = next((n for n in spelled(english(label)) if n >= 1000), None) if re.search(r"(yen|dollars?|people)\b", plain(label), re.I) else None
+    number = re.search(r"(1000+)\s*(?:yen|dollars?|people)\b", english(label), re.I)
+    scale = scale or (int(number[1]) if number else None)
+    return next((w + "円" for w, n in SCALES.items() if n == scale), "")
 
 
 def near(a, b):
@@ -98,20 +110,88 @@ def blank(text):
     return re.fullmatch(r"[\s\-–—ー―]*", text) is not None
 
 
-def date_text(value):
-    parts = value.split("-")
-    return "".join(str(int(p)) + unit for p, unit in zip(parts, "年月日"))
+def to_era(y, m=None, d=None):
+    """和暦の年。改元の年で、どちらの元号か決まらないときは None。"""
+    begin = next((e for e in ERAS if e[1] == y), None)
+    if begin:
+        if not m or (m == begin[2] and not d and begin[3] > 1):
+            return None
+        if (m, d or 1) >= begin[2:]:
+            return begin[0] + "元"
+    own = next((e for e in ERAS if e[1] < y), None)
+    return f"{own[0]}{'元' if y == own[1] else y - own[1] + 1}" if own else None
 
 
-def unverified(text, sources):
-    """入力に見当たらない数値。「3つのポイント」や項目の番号は数えない。"""
+def date_text(value, era=None):
+    parts = [int(p) for p in value.split("-")]
+    year = to_era(*parts) if era == "和暦" else None
+    return "".join(str(p) + unit for p, unit in zip([year or parts[0], *parts[1:]], "年月日"))
+
+
+def western(text):
+    """令和9年 を 2027年 に直す。"""
+    return re.sub(r"(令和|平成|昭和|大正|明治)\s*(元|\d{1,2})年", lambda m: str(next(e[1] for e in ERAS if e[0] == m[1]) + (
+        1 if m[2] == "元" else int(m[2])) - 1) + "年", plain(text))
+
+
+def era_years(found):
+    """西暦の年を、和暦で書いたときの数。"""
+    return [(y - e[1] + 1, 1) for y, scale in found if scale == 1 and 1868 <= y <= 2100 for e in ERAS if 0 <= y - e[1] < 64]
+
+
+def english(text):
+    """英語の 1.2 million や 10:00 を、比べられる数字に直す。"""
     text = re.sub(r"(?<=\d),(?=\d{3})", "", plain(text))
+
+    def value(m):
+        number = Decimal(m[1])
+        for word in m[2].lower().split():
+            number *= LARGE[word]
+        number = format(number, "f")
+        return number.rstrip("0").rstrip(".") if "." in number else number
+    text = re.sub(r"(?<![\d.])(\d+(?:\.\d+)?)((?:\s+(?:hundred|thousand|million|billion|trillion)\b)+)", value, text, flags=re.I)
+    text = re.sub(r"\b(Q|FY|No\.?)(?=\d)", r"\1 ", text)
+    return re.sub(r"(?<!\d)(\d{1,2}):00\b", r"\1", text)
+
+
+def spelled(text):
+    """英語のつづりで書いた数と月。ten thousand は 10000、April は 4。"""
+    out, run = [], None
+    for word in re.findall(r"[a-z]+|[^a-z\s]+", plain(text).lower()):
+        number = WORDS.get(word) or LARGE.get(word)
+        if number:
+            run = (run or 1) * number
+            continue
+        if run:
+            out.append(run)
+        run = None
+        if word[:3] in MONTHS and re.fullmatch(r"(jan|febr)(uary)?|feb|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|(nov|dec)(ember)?", word):
+            out.append(MONTHS.index(word[:3]) + 1)
+    return out + ([run] if run else [])
+
+
+def same_numbers(before, after):
+    """日本語の短い文と英訳で、数と桁の単位が同じか。"""
+    source = western(before)
+    need = [raw * scale for raw, scale in number_cells(source)]
+    need += [SCALES[w] for w in re.findall(r"(?<!\d)(百万|[千万億兆])(?=[円人件個台株ドル])", source)]
+    extra = [raw * scale for raw, scale in numbers(source)]
+    digits = [raw * scale for raw, scale in number_cells(english(after))]
+    words = spelled(after)
+    found = lambda value, group: any(near(value, v) for v in group)
+    return all(found(v, need + extra) for v in digits) and all(v == 1 or found(v, digits + words) for v in need)
+
+
+def unverified(text, sources, in_english=False):
+    """入力に見当たらない数値。「3つのポイント」や項目の番号は数えない。"""
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", english(text) if in_english else plain(text))
     out = []
     for m in re.finditer(r"(?<![\d.A-Za-z])-?\d+(?:\.\d+)?(百万|[千万億兆])?", text):
         raw, scale = float(re.match(r"-?[\d.]+", m[0])[0]), SCALES.get(m[1], 1)
         before, after = text[:m.start()], text[m.end():]
         counting = raw <= 20 and raw.is_integer() and scale == 1 and (
-            re.match(r"つ|点|章|番|項目|[.)]\s", after) or (not before.split("\n")[-1].strip() and re.match(r"[.)]?(\s|$)", after)))
+            re.match(r"つ|点|章|番|項目|[.)]\s", after) or (not before.split("\n")[-1].strip() and re.match(r"[.)]?(\s|$)", after))
+            or (in_english and (re.match(r"\s+(\w+\s+)?(points?|steps?|reasons?|items?|ways?|things|topics)\b", after, re.I) or re.search(r"\b(step|phase|chapter|part|point)\s*$", before, re.I))))
         # 表の 1,500 と単位の 万円 のように分かれて入力されたものは、数値だけで比べる。
         known = any(near(v * scale, r * s) or (s == 1 and near(v, r)) for r, s in sources for v in (raw, abs(raw)))
         if not counting and not known:
@@ -131,7 +211,7 @@ def fields_of(definitions, kind):
             if f["type"] == "rows" and "options" in f else f for f in out]
 
 
-def _shown(field, value, assets):
+def _shown(field, value, assets, era=None):
     """フォームの値を、AIに見せる形にする。空欄や形の合わない値は None。"""
     kind = field["type"]
     if kind == "image":
@@ -150,7 +230,7 @@ def _shown(field, value, assets):
     if kind == "rows":
         out = []
         for row in value if isinstance(value, list) else []:
-            shown = {c["label"]: _shown(c, row.get(c["key"]), assets) for c in field["columns"]} if isinstance(row, dict) else {}
+            shown = {c["label"]: _shown(c, row.get(c["key"]), assets, era) for c in field["columns"]} if isinstance(row, dict) else {}
             shown = {k: v for k, v in shown.items() if v is not None}
             if shown:
                 out.append(shown)
@@ -160,7 +240,7 @@ def _shown(field, value, assets):
     if kind == "choice":
         return next((o["label"] for o in field["options"] if o["id"] == value), None)
     if kind == "date" and re.fullmatch(r"\d{4}(-\d\d){0,2}", value):
-        return date_text(value)
+        return date_text(value, era)
     return value.strip()
 
 
@@ -182,12 +262,15 @@ def context(request, definitions):
     given = request.get("input") if isinstance(request.get("input"), dict) else {}
     assets = [b for b in request["blocks"] if b.get("type") == "asset"]
     layers, form, empty = {}, {}, []
+    theme = dict(request["design"].get("theme") or {})
+    in_english = theme.get("writing", {}).get("language") == "英語"
+    era = None if in_english else theme.get("notation", {}).get("era")
     for layer, label, fields in (("common", "共通", definitions["common"]), ("group", group["label"] + "の設定", group["fields"]),
                                  ("content", "内容", fields_of(definitions, kind))):
         values = given.get(layer) if isinstance(given.get(layer), dict) else {}
         layers[layer] = {}
         for field in fields:
-            shown = _shown(field, values.get(field["key"]), len(assets))
+            shown = _shown(field, values.get(field["key"]), len(assets), era)
             if shown is None:
                 empty.append(f"{label}: {field['label']}")
                 continue
@@ -201,7 +284,6 @@ def context(request, definitions):
              **{f"b{i}": b.get("text") or json.dumps(b["data"], ensure_ascii=False)
                 for i, b in enumerate(request["blocks"], 1) if b.get("text") or b.get("data")}}
     design = request["design"]
-    theme = dict(design.get("theme") or {})
     # ページごとの設定に値がある項目は、テーマより優先する。
     overridden = [f["theme"] for layer, fields in (("group", group["fields"]), ("content", fields_of(definitions, kind)))
                   for f in fields if "theme" in f and f["key"] in layers[layer] and f["theme"] in theme.get("writing", {})]
@@ -210,7 +292,7 @@ def context(request, definitions):
     return {
         "type": kind["id"], "tools": kind.get("tools", {}), "width": request["width"], "height": request["height"],
         "sizes": {k: v["size"] for k, v in design["levels"].items()}, "lineHeight": design["lineHeight"],
-        "form": form, "texts": texts, "theme": theme, "contentArea": design.get("contentArea"),
+        "form": form, "texts": texts, "theme": theme, "english": in_english, "era": era, "contentArea": design.get("contentArea"), "headingInset": design.get("headingInset", 0),
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
         "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind")} for b in assets],
         "limits": definitions["partLimits"],
@@ -271,9 +353,19 @@ class Page:
         self.read = not self.reads
         self.calls = self.failures = 0
         self.finished = self.stopped = self.warned = False
-        self.used, self.tight, self.placed = set(), set(), set()
+        self.used, self.tight, self.placed, self.used_avoided = set(), set(), set(), set()
         self.sources = {ref: numbers(text) for ref, text in data["texts"].items()}
         self.all_numbers = [n for group in self.sources.values() for n in group] + [n for t in data["common"] for n in numbers(t)]
+        self.avoid = [w.strip() for w in re.split(r"[、,，\n／/]", data["theme"].get("notation", {}).get("avoidWords", "")) if w.strip()]
+        if data["era"] or data["english"]:
+            self.all_numbers += [n for t in data["texts"].values() for n in numbers(western(t))]
+        if data["era"]:
+            self.all_numbers += era_years(self.all_numbers)
+        if data["english"]:
+            # 「1,500」と「万円」に分かれた入力を、15 million yen のように書ける。14時 は 2 p.m. と書ける。
+            units = {SCALES[w] for t in data["texts"].values() for w in re.findall(r"(?<!\d)(百万|[千万億兆])(?=[円人件個台株ドル])", plain(t))}
+            hours = {int(h) for t in data["texts"].values() for h in re.findall(r"(?<!\d)(1[3-9]|2[0-3])(?=[:時])", plain(t))}
+            self.all_numbers += [(raw * u, 1) for u in units for raw, scale in self.all_numbers if scale == 1] + [(h - 12, 1) for h in hours]
         self.all_text = squeeze(" ".join([*data["texts"].values(), *data["common"]]))
         self.chart_refs = [r for r, f in self.form.items() if f["type"] == "numberTable"] if "put_chart" in data["tools"] else []
         self.table_refs = [r for r, f in self.form.items() if f["type"] == "table"] if "put_table" in data["tools"] else []
@@ -295,6 +387,8 @@ class Page:
             tools.append(("put_asset", "今のページにある画像、手描き、表、グラフを番号で置く。fit は画像だけに使い、contain は全体を見せ、cover は枠いっぱいに切り抜く。",
                           obj({**BOX, "asset": {"type": "integer", "enum": list(range(1, len(self.data["assets"]) + 1))},
                                "fit": {"type": "string", "enum": ["contain", "cover"]}}, ("fit",))))
+        english_labels = {"labels": {"type": "array", "maxItems": 200, "description": "英語の表記。from は data_ref の見出し、項目、セル、単位、出典の元の言葉、to はその英語。数値だけのセルは書かない。単位の桁も同じにする（万円は 10,000 yen）",
+                                     "items": obj({"from": text_arg(lim["cell"]), "to": text_arg(lim["cell"])})}} if self.data["english"] else {}
         sourced = {"sources": {"type": "array", "items": {"type": "string", "enum": refs or ["なし"]}, "minItems": 1, "maxItems": 20,
                                "description": "数値の出どころの番号"}}
         if "put_table" in self.data["tools"]:
@@ -305,7 +399,7 @@ class Page:
                 "rows": {"type": "array", "items": {"type": "array", "items": text_arg(lim["cell"]), "maxItems": lim["columns"]}, "minItems": 1, "maxItems": lim["rows"]},
                 "total": {"type": "array", "items": {"type": "string"}, "maxItems": lim["columns"], "description": "合計の行を出す列の見出し。合計はアプリが計算する"}, **sourced}
             tools.append(("put_table", "表を1つ置く。" + ("中身は data_ref の入力から、アプリがそのまま写す。" if self.table_refs else number_note),
-                          obj({**style, **own}, ("emphasis", "source", "total"))))
+                          obj({**style, **own, **english_labels}, ("emphasis", "source", "total", "labels"))))
         if "put_chart" in self.data["tools"]:
             style = {**BOX, "kind": {"type": "string", "enum": self.data["tools"]["put_chart"]["kind"]}, "title": text_arg(lim["title"]),
                      "direction": {"type": "string", "enum": ["vertical", "horizontal"]},
@@ -316,7 +410,7 @@ class Page:
                 "series": {"type": "array", "minItems": 1, "maxItems": lim["series"], "items": obj({"name": text_arg(lim["label"]), "values": {
                     "type": "array", "items": {"type": ["number", "null"]}, "maxItems": lim["categories"]}})}, **sourced}
             tools.append(("put_chart", "グラフを1つ置く。" + ("数値は data_ref の入力から、アプリがそのまま写す。" if self.chart_refs else number_note + "値がないところは null。"),
-                          obj({**style, **own}, ("direction", "emphasis", "unit", "source"))))
+                          obj({**style, **own, **english_labels}, ("direction", "emphasis", "unit", "source", "labels"))))
         tools.append(("report_missing", "紙面に必要なのに入力にない情報を、利用者に知らせる。", obj({
             "what": text_arg(200, "足りないもの"), "reason": text_arg(300, "なぜ必要か"), "handling": text_arg(300, "紙面でどう扱ったか")})))
         notes = [r for r in refs if r.startswith("n")]
@@ -376,10 +470,16 @@ class Page:
             elif field["type"] in ("table", "numberTable"):
                 lost = ref not in self.used
             else:
-                lost = any(squeeze(w) not in page for w in field["words"])
+                lost = any(not self.on_page(field, w, page) for w in field["words"])
             if lost:
                 out.append(field["label"])
         return out
+
+    def on_page(self, field, word, page):
+        if not self.data["english"] or not re.search(r"[ぁ-んァ-ヶ一-龠]", word):
+            return squeeze(word) in page
+        # 英語にした言葉は照らし合わせられない。日付は年だけを見る。
+        return field["type"] != "date" or field["raw"][:4] in page
 
     def finish_page(self, _):
         if not any(p["type"] != "shape" for p in self.parts):
@@ -410,13 +510,19 @@ class Page:
 
     def watch(self, *texts):
         for text in texts:
-            self.unverified += [n for n in unverified(text, self.all_numbers) if n not in self.unverified]
+            used = next((w for w in self.avoid if w in text), None)
+            if used and text not in self.used_avoided:
+                self.used_avoided.add(text)
+                raise Refused(f"「{used}」は、利用者が避けたい言葉です。別の言い方にしてください。固有名詞や引用の一部なら、そのままもう一度置いてください")
+        for text in texts:
+            self.unverified += [n for n in unverified(text, self.all_numbers, self.data["english"]) if n not in self.unverified]
 
     def put_text(self, args):
         if not args["text"].strip():
             raise Refused("text: 文章がありません")
         box, size = self.box(args), self.data["sizes"][args["level"]]
-        room = max(size, box["w"] - 10)
+        inset = self.data["headingInset"] if args["level"] in ("h1", "h2") and args.get("fill", "none") == "none" and not args.get("color", "text").startswith("on") else 0
+        room = max(size, box["w"] - 10 - inset)
         width = lambda line: sum(.62 if ord(c) < 256 or 0xff61 <= ord(c) <= 0xff9f else 1 for c in line) * size
         lines = sum(max(1, math.ceil(width(line) / room)) for line in args["text"].split("\n"))
         need = math.ceil(lines * size * self.data["lineHeight"] + 8)
@@ -462,6 +568,8 @@ class Page:
         if sum(p["type"] == "part" for p in self.parts) >= self.limits["perPage"]:
             raise Refused(f"表とグラフは、1ページに{self.limits['perPage']}個までです")
         box = self.box(args)
+        if self.data["english"]:
+            data = {**self.translate(kind, data, args.get("labels", [])), "lang": "en"}
         if kind == "table":
             size = self.data["sizes"]["h4"]
             rows = len(data["rows"]) + 1 + any(c.get("total") for c in data["columns"])
@@ -476,6 +584,29 @@ class Page:
         self.parts.append({"type": "part", "part": kind, **box, "data": data})
         if "data_ref" in args:
             self.used.add(args["data_ref"])
+
+    def translate(self, kind, data, labels):
+        """表とグラフの言葉だけを英語にする。数値は、アプリが写したまま変えない。"""
+        table = kind == "table"
+        heads = [c["label"] for c in data["columns"]] if table else [*data["categories"], *(s["name"] for s in data["series"]), data["unit"]]
+        cells = [c for row in data["rows"] for c in row] if table else []
+        words = {}
+        for i, pair in enumerate(labels):
+            before, after = pair["from"], pair["to"].strip()
+            if before not in [*heads, *cells, data["source"]] or not before.strip():
+                raise Refused(f"labels[{i}].from: 「{before}」がありません。元の言葉をそのまま書いてください")
+            limit = self.limits["unit"] if not table and before == data["unit"] else self.limits["label"] if before in heads else self.limits["cell"]
+            if not after or len(after) > limit:
+                raise Refused(f"labels[{i}].to: 1文字から{limit}文字までにしてください")
+            if cell_number(before) is not None or not same_numbers(before, after):
+                raise Refused(f"labels[{i}]: 「{before}」と「{after}」で、数値か桁の単位が違います。同じ数値にしてください")
+            words[before] = after
+        to = lambda text: words.get(text, text)
+        if table:
+            return {**data, "source": to(data["source"]), "columns": [{**c, "label": to(c["label"])} for c in data["columns"]],
+                    "rows": [[to(c) for c in row] for row in data["rows"]]}
+        return {**data, "unit": to(data["unit"]), "source": to(data["source"]), "categories": [to(c) for c in data["categories"]],
+                "series": [{**s, "name": to(s["name"])} for s in data["series"]]}
 
     def check_numbers(self, values, args, unit="", other=""):
         allowed = [n for ref in args["sources"] for n in self.sources.get(ref, [])]
@@ -496,7 +627,7 @@ class Page:
             # 単位は、セルのほか「売上（万円）」のように列か行の見出しに書ける。
             for row in rows:
                 for label, c in zip(columns, row):
-                    self.check_numbers([raw * scale for raw, scale in number_cells(c)], args, label_unit(label), label_unit(row[0]))
+                    self.check_numbers([raw * scale for raw, scale in number_cells(english(c) if self.data["english"] else c)], args, label_unit(label), label_unit(row[0]))
         marked = [c for c in self.content_value("emphasisColumns") or [] if c in columns]
         emphasis = self.named(marked or args.get("emphasis", []), columns, "emphasis")
         totals = self.named(total, columns, "total")

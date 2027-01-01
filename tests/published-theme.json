@@ -18,5 +18,16 @@
   "date": ["headerLeft","headerCenter","headerRight","footerLeft","footerCenter","footerRight"],
   "labelText": [],
   "label": ["headerLeft","headerCenter","headerRight","footerLeft","footerCenter","footerRight"],
-  "frameOnCover": []
+  "frameOnCover": [],
+  "margin": ["narrow","normal","wide"],
+  "headingStyle": ["underline","band","left","none"],
+  "corner": ["square","round"],
+  "shadow": [],
+  "rules": ["less","normal","more"],
+  "chartColors": ["distinct","warm","cool"],
+  "language": ["ja","en"],
+  "era": ["western","japanese"],
+  "digits": ["comma","none"],
+  "useWords": [],
+  "avoidWords": []
 }
