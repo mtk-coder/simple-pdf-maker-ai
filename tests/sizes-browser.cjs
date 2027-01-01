@@ -1,4 +1,4 @@
-// 左側のタブと、h1〜h5 の大きさの設定を、実際の画面で確かめる。Codexだけを模擬する。
+// 設定の開け閉めと分類、h1〜h5 の大きさの設定を、実際の画面で確かめる。Codexだけを模擬する。
 const assert=require('node:assert/strict');
 const run=require('./browser-helper.cjs');
 const D=require('../public/design.js');
@@ -9,20 +9,23 @@ const sizes={h1:40,h2:30,h3:22,h4:18,h5:14};
 const page=(n,extra={})=>({title:`章${n}`,background:'#ffffff',tone:'bg',blocks:[...Object.keys(sizes).map((k,i)=>text(60+i*80,k)),text(700)],...extra});
 const doc=(...pages)=>({version:1,title:'架空の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes},pages});
 
-run('tabs by mouse and keyboard; h1-h5 sizes apply everywhere, validate, reset, persist; generated pages and PDF use only five sizes; legacy and PPTX keep their look',async({tab,requests,saved,notice,note,openPage,load,pdf,setSize,raw,put})=>{
+run('settings open, close and switch by keyboard; h1-h5 sizes apply everywhere, validate, reset, persist; generated pages and PDF use only five sizes; legacy and PPTX keep their look',async({tab,requests,saved,notice,note,openPage,load,pdf,setSize,raw,put})=>{
  const shown=root=>tab.evaluate(r=>[...new Set([...document.querySelectorAll(r+' .block:not(.note) > .textbody')].map(e=>parseFloat(getComputedStyle(e).fontSize)))].sort((a,b)=>b-a),root);
  const fonts=p=>p.blocks.filter(b=>b.type==='text'&&!b.note).map(b=>b.font);
 
- // タブ: 片方だけが見え、キーボードでも切り替わる。
- const state=async()=>[await tab.getAttribute('#tabPage','aria-selected'),await tab.locator('#panelPage').isVisible(),await tab.locator('#panelSettings').isVisible()];
- assert.deepEqual(await state(),['true',true,false]);
- await tab.focus('#tabPage');
- for(const [key,id] of [['ArrowRight','tabSettings'],['ArrowRight','tabPage'],['End','tabSettings'],['Home','tabPage'],['ArrowLeft','tabSettings']]){
-  await tab.keyboard.press(key);assert.equal(await tab.evaluate(()=>document.activeElement.id),id);
-  assert.deepEqual(await state(),id==='tabPage'?['true',true,false]:['false',false,true]);
+ // 「設定」は、ページの一覧と入れ替わって開く。キーボードで開き、分類を切り替え、Escキーか「設定を閉じる」で戻る。
+ const state=async()=>[await tab.getAttribute('#tabSettings','aria-expanded'),await tab.locator('#panelPage').isVisible(),await tab.locator('#panelSettings').isVisible()],at=()=>tab.evaluate(()=>document.activeElement.id);
+ assert.deepEqual(await state(),['false',true,false]);
+ for(const close of [()=>tab.keyboard.press('Escape'),()=>tab.keyboard.press('Enter')]){
+  await tab.focus('#tabSettings');await tab.keyboard.press('Enter');assert.deepEqual(await state(),['true',false,true]);assert.equal(await at(),'tabPage');
+  await close();assert.deepEqual(await state(),['false',true,false]);assert.equal(await at(),'tabSettings');
  }
- await tab.keyboard.press('Tab');assert.equal(await tab.evaluate(()=>document.activeElement.id),'setLook');
- await tab.keyboard.press('Tab');assert.equal(await tab.evaluate(()=>document.activeElement.id),'designTemplate');
+ await tab.keyboard.press('Enter');await tab.keyboard.press('Tab');assert.equal(await at(),'setLook');
+ for(const [key,id,panel] of [['ArrowRight','setText','panelText'],['End','setAi','panelAi'],['ArrowRight','setLook','panelLook'],['ArrowLeft','setAi','panelAi'],['Home','setLook','panelLook']]){
+  await tab.keyboard.press(key);assert.equal(await at(),id);assert.equal(await tab.getAttribute('#'+id,'aria-selected'),'true');
+  assert.deepEqual(await tab.locator('#panelSettings > [role=tabpanel]').evaluateAll(a=>a.filter(e=>!e.hidden).map(e=>e.id)),[panel]);
+ }
+ await tab.keyboard.press('Tab');assert.equal(await at(),'designTemplate');
  assert.ok(await tab.locator('#resetSizes').isDisabled());
  for(const [k,n] of Object.entries(D.defaultSizes()))assert.equal(await tab.inputValue('#size-'+k),String(n));
 

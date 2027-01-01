@@ -225,7 +225,7 @@ class Connection:
     def generate(self, *args):
         with self.lock:
             if self.changing:
-                raise ai.AIError("login", "AIのログインを変更している途中です。左側の「設定」タブの「AIの接続」で終わらせてから、もう一度試してください。")
+                raise ai.AIError("login", "AIのログインを変更している途中です。「設定」の「AIの接続」で終わらせてから、もう一度試してください。")
             self.generating += 1
         try:
             return self.provider.generate(*args)
@@ -287,7 +287,7 @@ def generate(request, cancelled, expected=DEFAULT):
     """expected は、画面が見せていたAI。別の画面で選び直されていたら、知らないうちに別のAIや課金先を使わないよう止める。"""
     now = choice()
     if expected != now:
-        raise ai.AIError("changed", f"生成に使うAIが、別の画面で{CONNECTIONS[now].provider.label}に変わっていました。生成はしていません。左側の「設定」タブの「AIの接続」で確かめてから、もう一度試してください。")
+        raise ai.AIError("changed", f"生成に使うAIが、別の画面で{CONNECTIONS[now].provider.label}に変わっていました。生成はしていません。「設定」の「AIの接続」で確かめてから、もう一度試してください。")
     return CONNECTIONS[now].generate(request, cancelled)
 
 

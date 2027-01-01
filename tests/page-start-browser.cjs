@@ -12,9 +12,10 @@ run('choosing a type when a page is made: add, new document, decline, undo, firs
  const shot=async(t,name)=>{if(process.env.SHOTS)await t.screenshot({path:path.join(process.env.SHOTS,name+'.png')})};
  const picker=tab.locator('#typePicker'),form=tab.locator('#typeForm'),open=l=>l.evaluate(e=>e.open),count=()=>tab.locator('#outline li').count(),kind=()=>tab.textContent('#typeName');
  await tab.setViewportSize({width:1280,height:900});
- // 使ったことのあるブラウザーでは、開いても聞かない。種類は、ページのすぐ上に出る。
+ // 使ったことのあるブラウザーでは、開いても聞かない。種類は、右側のいちばん上に出る。
  assert.equal(await open(picker),false);assert.equal(await kind(),'AIに任せる');
- const at=await tab.evaluate(()=>['typeBox','work'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.top,r.bottom]}));assert.ok(at[0][0]<300&&Math.abs(at[0][1]-at[1][0])<2,JSON.stringify(at));
+ // 右側の「AIに頼む」のいちばん上で、内容、指示、生成より先に並ぶ。
+ const at=await tab.evaluate(()=>['askHead','typeBox','fillBox','noteBox','generate','blockBox'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.top,r.bottom,r.left]}));assert.ok(at[1][0]<300&&at.every((r,i)=>r[2]>900&&(!i||r[0]>=at[i-1][1]-1)),JSON.stringify(at));
  await shot(tab,'page-start-bar');
  await note('一枚目');const one=await saved();
 

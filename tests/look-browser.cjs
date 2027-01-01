@@ -93,7 +93,7 @@ const scenes={
   await click(700,900);assert.equal(await chosen(),0);await drag([80,80],[700,350]);assert.equal(await chosen(),3);assert.equal(await tab.locator('.area').count(),0);
   await tab.keyboard.press('Delete');assert.equal((await blocks()).length,1);await tab.keyboard.press('Control+z');assert.equal((await blocks()).length,4);assert.equal(await chosen(),3);
   // 互いにそろえる、等間隔、紙面の中央。
-  await tab.locator('#arrangeMore summary').click();assert.equal(await tab.inputValue('#alignTo'),'each');
+  assert.ok(await tab.locator('#arrangeMore').evaluate(e=>e.open),'複数を選ぶと、そろえる欄が開いて出る');assert.equal(await tab.inputValue('#alignTo'),'each');
   await tab.click('[data-align=top]');assert.deepEqual(await xs('y'),[100,100,100,600]);await tab.click('#spaceX');assert.deepEqual(await xs('x'),[100,330,560,100]);
   await tab.selectOption('#alignTo','page');await tab.click('[data-align=center]');assert.deepEqual(await xs('x'),[337,337,337,100]);
   for(let i=0;i<3;i++)await tab.click('#undo');assert.deepEqual(await xs('x'),[100,300,560,100]);

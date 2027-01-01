@@ -40,7 +40,7 @@ const scenes={
   await tab.locator('#inspector label',{hasText:/^形/}).locator('select').selectOption('ellipse');assert.ok(!('corner' in (await now()).look));assert.equal(await el('corner').count(),0);await tab.click('#undo');assert.deepEqual(await now(),b);
   await tab.getByRole('button',{name:'描いたまま'}).click();assert.equal(await tab.locator('#stage .selected polyline').count(),seen.all);await tab.click('#undo');
   // スタイルのコピー。図形ペンどうしは全部、図形の枠線とは、太さ、色、種類を写し合う。
-  await tab.locator('#arrangeMore summary').click();await tab.getByLabel('線の色').fill('#aa3300');await tab.getByLabel('線の色').blur();await tab.click('#copyStyle');await pick(2);await tab.click('#pasteStyle');
+  await tab.getByLabel('線の色').fill('#aa3300');await tab.getByLabel('線の色').blur();await tab.click('#copyStyle');await pick(2);await tab.click('#pasteStyle');
   b=await now(2);assert.deepEqual([b.stroke,b.color,b.look],[9,'#aa3300',{shadow:35,borderStyle:'dashed',clear:30,shadowX:5}]);assert.equal(b.form,'arrow');
   // 破線の矢印でも、矢じりは切れ目なく描く。
   assert.deepEqual(await tab.evaluate(()=>[...document.querySelectorAll('#stage .selected path:not(.touch)')].slice(-2).map(p=>p.hasAttribute('stroke-dasharray'))),[true,false]);
@@ -74,7 +74,7 @@ const scenes={
   // 複数を選んだまま指示ペンで書いても、どれかの絵に混ざらない。
   await tab.click('#draw');await stroke([[505,620],[590,622]]);b=await blocks();assert.equal(b.length,7);assert.deepEqual(b.slice(0,6),start);await tab.keyboard.press('Control+z');await tab.click('#move');
   // 図形ペンの図形と文字をグループにして、線の上を押すと両方が動く。図形の中を押しても、下のものを選べる。
-  await click([700,1000]);await click([200,130]);await click([200,500],'Shift');await tab.locator('#arrangeMore summary').click();await tab.click('#group');await click([700,1000]);await click([100,550]);assert.equal(await chosen(),2);
+  await click([700,1000]);await click([200,130]);await click([200,500],'Shift');await tab.click('#group');await click([700,1000]);await click([100,550]);assert.equal(await chosen(),2);
   await tab.keyboard.press('ArrowRight');b=await blocks();assert.deepEqual([b[0].x,b[2].x],[start[0].x+1,start[2].x+1]);await tab.keyboard.press('Control+z');await tab.click('#ungroup');
   // 紙面の中央と、ほかのブロックの端にそろう。目安線は動かす間だけ出る。
   await click([700,1000]);await click([100,550]);assert.equal(await chosen(),1);await tab.click('[data-align=center]');b=(await blocks())[2];assert.ok(Math.abs(b.x+b.w/2-397)<=1);await tab.keyboard.press('Control+z');

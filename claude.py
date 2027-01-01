@@ -57,7 +57,7 @@ def command():
         # npm版の入口はバッチで、引用符を含む引数を正しく渡せない。中にある本体を直接使う。
         path = next((str(p) for p in [Path(path).parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"] if p.is_file()), None)
     if not path:
-        raise ai.AIError("unavailable", "Claude Codeが見つかりません。左側の「設定」タブの「AIの接続」で、次にすることを確かめてください。")
+        raise ai.AIError("unavailable", "Claude Codeが見つかりません。「設定」の「AIの接続」で、次にすることを確かめてください。")
     return [path]
 
 
@@ -101,7 +101,7 @@ def require_console():
         now = "unknown"
     if now == "console":
         return
-    place = "左側の「設定」タブの「AIの接続」で"
+    place = "「設定」の「AIの接続」で"
     raise ai.AIError("login", {
         "none": f"ClaudeのConsoleにログインしていません。{place}ログインしてから、もう一度試してください。",
         "subscription": f"Claudeの契約（Pro、Maxなど）のログインでは生成しません。{place}ログアウトし、Consoleでログインし直してください。",
@@ -199,7 +199,7 @@ def explain(output, result):
     if "credit balance" in text:
         return ai.AIError("limit", "Claude Consoleの残高が足りません。公式のConsoleの画面で残高を確かめてから、もう一度試してください。")
     if any(word in text for word in ("not logged in", "invalid api key", "please run /login", "authentication", "expired", "revoked", "401")):
-        return ai.AIError("login", "ClaudeのConsoleのログインが使えません（期限が切れたときも含みます）。左側の「設定」タブの「AIの接続」でログインし直してから、もう一度試してください。")
+        return ai.AIError("login", "ClaudeのConsoleのログインが使えません（期限が切れたときも含みます）。「設定」の「AIの接続」でログインし直してから、もう一度試してください。")
     if "usage limit" in text or "spend limit" in text or "rate limit" in text or "429" in text:
         return ai.AIError("limit", "Claude Consoleの利用の上限に達しました。時間をおくか、公式のConsoleの画面で上限を確かめてください。")
     if "overloaded" in text or "529" in text:

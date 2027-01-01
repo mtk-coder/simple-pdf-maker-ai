@@ -65,7 +65,7 @@ run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told 
  assert.deepEqual(now.own,{color:'accent'});await tab.click('#themeColors');assert.deepEqual([(await drawn())[0].color,(await drawn())[0].colorTone],[was.color,'accent']);
  await tab.click('#tabSettings');await tab.locator('#designTemplate').selectOption('pop');assert.notEqual((await drawn())[0].color,was.color);assert.equal(await tab.inputValue('#shapeColor'),(await drawn())[0].color);await tab.click('#undo');await tab.click('#undo');assert.deepEqual(await drawn(),[now]);await tab.click('#tabPage');
  // 図形ペンの色を選ぶと、その色で描く。
- await tab.fill('#shapeColor','#008844');await tab.click('#drawShape');await stroke([[450,700],[600,800]]);const green=(await drawn())[1];assert.deepEqual([green.color,green.own],['#008844',{color:'accent'}]);await undo();await tab.click('#move');
+ await tab.click('#drawShape');await tab.fill('#shapeColor','#008844');await stroke([[450,700],[600,800]]);const green=(await drawn())[1];assert.deepEqual([green.color,green.own],['#008844',{color:'accent'}]);await undo();await tab.click('#move');
 
  // PDFに、線の図形として出る。再読込、JSON、複製でも残る。
  const printed=await pdf('shapes.pdf');assert.match(printed.text,/一の本文/);assert.equal(await tab.locator('#printer .drawn path').count(),1);assert.equal(await tab.locator('#printer .touch').count(),0);assert.doesNotMatch(printed.raw,/\/Subtype ?\/Image/);
