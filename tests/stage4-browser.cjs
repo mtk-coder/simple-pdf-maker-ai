@@ -1,4 +1,4 @@
-// 分析用のグラフ、ダッシュボード、枠の図を、生成、採用、手直し、比較、固定、PDFまで確かめる。Codexだけを模擬する。
+// 分析用のグラフ、ダッシュボード、枠の図、関係図を、生成、採用、手直し、比較、固定、PDFまで確かめる。Codexだけを模擬する。
 // 環境変数 SHOTS にフォルダーを指定すると、PDFを残す。
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
@@ -16,7 +16,9 @@ const page=id=>{
  return {title:type.label,background:'#ffffff',tone:'bg',slideType:id,blocks:[],input:{common:s.common,...(Object.keys(s.group).length?{group:{[type.group]:s.group}}:{}),content:{[id]:s.content}}};
 };
 
-run('stage 4: analysis charts, dashboards and frames are generated, adopted, edited by hand, locked and printed',async({tab,temp,requests,saved,notice,openPage,load,pdf})=>{
+const relations=T.available.filter(t=>t.tools?.put_relation).map(t=>t.id);
+
+run('stage 4: analysis charts, dashboards, frames and relations are generated, adopted, edited by hand, locked and printed',async({tab,temp,requests,saved,notice,openPage,load,pdf})=>{
  assert.equal(kinds.length,10);
  const design=theme=>({template:'business',font:'gothic',line:'normal',sizes:{h1:28,h2:24,h3:20,h4:16,h5:13},...(theme?{theme}:{})});
  const doc=(ids,theme,size=[1056,594])=>({version:1,title:'段階4（架空）',width:size[0],height:size[1],design:design(theme),pages:ids.map(page)});
@@ -54,6 +56,26 @@ run('stage 4: analysis charts, dashboards and frames are generated, adopted, edi
  const show=async id=>{await openPage(frames.indexOf(id)+1);await tab.click('#stage .block:has(.part)')};
  await show('analysis.swot');assert.equal(await tab.locator('#inspector button',{hasText:'を追加'}).count(),0);await put(await field(1,'body'),'新しい強み\n2つ目');await put(await field(1,'name'),'得意なこと');assert.match(await part().textContent(),/得意なこと・新しい強み・2つ目/);
  await show('analysis.positioning');const dots=()=>tab.locator('#stage circle.dot').evaluateAll(a=>a.map(e=>e.getAttribute('cx')));const were=await dots();await put(await field(1,'x'),'右の方');await notice('数値ではありません');assert.deepEqual(await dots(),were);await put(await field(1,'x'),'2000');assert.notDeepEqual(await dots(),were);
+
+ // 関係図。写真、つながり、親を直せる。名前を直しても線は離れない。
+ assert.equal(relations.length,14);
+ for(const [size,theme] of [[[794,1123],{corner:'round'}],[[1056,594],null]]){
+  const source=doc(relations,theme,size),photo=await tab.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=40;c.getContext('2d').fillRect(0,0,40,40);return c.toDataURL('image/png')});
+  const team=source.pages[relations.indexOf('relation.team')];team.blocks=[{type:'image',x:80,y:90,w:100,h:100,src:photo,ref:'img-1'}];const own=team.input.content;own['relation.team']={...own['relation.team'],people:own['relation.team'].people.map(r=>r.photo?{...r,photo:'img-'+r.photo}:r)};
+  await load(source);await generate(relations.length);
+  (await saved()).pages.forEach((p,i)=>{for(const key of ['missing','unverified','unused','conflicts'])assert.ok(!p.candidate[key],`${relations[i]} ${key} ${JSON.stringify(p.candidate[key])}`)});
+  await tab.click('#adoptAll');await notice('採用しました');const out=await pdf('relations.pdf');assert.equal(out.pages,relations.length);assert.equal(await cut(),0);assert.doesNotMatch(await tab.locator('#notice').textContent(),/収まらない|重なって/);
+  for(const w of ['店長','日程の調整','理念','1日2便','いいえ','会計の分散','焼き菓子'])assert.ok(out.text.includes(w.normalize('NFKC')),w);
+  if(shots)await fs.copyFile(path.join(temp,'relations.pdf'),path.join(shots,`stage4-relations-${size[0]}.pdf`));
+ }
+ const graph=async id=>{await openPage(relations.indexOf(id)+1);await tab.click('#stage .block:has(.part)')},held2=async id=>(await saved()).pages[relations.indexOf(id)].blocks.find(b=>b.part).data;
+ await graph('relation.org-chart');const org=await held2('relation.org-chart'),names=org.nodes.map(n=>n.head);await put(await field(1,'name'),'新しい店長');assert.match(await part().textContent(),/新しい店長/);
+ await put(await field(2,'parent'),'いない人');await notice('元の値に戻しました');assert.deepEqual((await held2('relation.org-chart')).nodes[1],org.nodes[1]);
+ await put(await field(3,'parent'),names[1]);assert.equal((await held2('relation.org-chart')).nodes[2].parent,1);
+ await put(await field(2,'parent'),names[2]);await notice('輪');assert.deepEqual((await held2('relation.org-chart')).nodes[1],org.nodes[1]);
+ await graph('relation.correlation');const links=(await held2('relation.correlation')).links.length;
+ await tab.locator('#inspector button',{hasText:'線を追加'}).click();assert.equal((await held2('relation.correlation')).links.length,links+1);await tab.click('#undo');assert.equal((await held2('relation.correlation')).links.length,links);
+ {const d=await held2('relation.team');assert.ok(d.nodes.some(n=>n.image||n.src),JSON.stringify(d).slice(0,600))}
 
  // 固定したページは、もう一度作っても変わらない。
  const data=doc(['chart.pareto','chart.heatmap']);data.pages[0].locked=true;data.pages[0].blocks=[(await saved()).pages[kinds.indexOf('chart.pareto')].blocks.find(b=>b.part)];

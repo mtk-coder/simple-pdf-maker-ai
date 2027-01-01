@@ -110,7 +110,7 @@
     // 開始と終了のように、片方だけでは決まりに合わないものがあるので、残りをもう一度試す。
     let left=edits.filter(e=>e.op==='set');for(let pass=0;left.length&&pass<3;pass++){const failed=[];for(const e of left)try{set(e)}catch(error){failed.push([e,error.message])}if(pass===2)rejected.push(...failed);left=failed.map(([e])=>e)}
     // 足した行で中身が決まらなかったものは、仮の名前や前の行の日付が紙面に出ないように外す。
-    const needs={chart:['name'],frame:['name','x','y'],flow:['head'],timeline:['date','head',...(data.items?.some(s=>s.end)?['end']:[]),...(data.form==='lanes'?['lane']:[])]}[b.part]??[];
+    const needs={chart:['name'],frame:['name','x','y'],relation:['name'],flow:['head'],timeline:['date','head',...(data.items?.some(s=>s.end)?['end']:[]),...(data.form==='lanes'?['lane']:[])]}[b.part]??[];
     fresh.forEach((at,i)=>{
       if(given[i].size&&needs.every(k=>given[i].has(k))){const drop=b.part==='cards'?'head':b.part==='timeline'?'lane':null;if(drop&&!given[i].has(drop))attempt(d=>{delete (d.cards??d.items)[at][drop]});return}
       const lacks=P.editable({part:b.part,data}).sections.find(s=>s.key==='r'+at).fields.filter(f=>needs.includes(f.key)&&!given[i].has(f.key)).map(f=>f.label).join('、');
@@ -180,7 +180,7 @@
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
     const add=(b,s)=>{blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
     // カードの画像を、ページの画像の番号から、変わらない番号（ref）に直す。画像のブロックは、カードと同じ場所に小さく残す。
-    const withImages=(s,at)=>({...s,data:{...s.data,cards:(s.data?.cards??[]).map(({image,...card},i)=>{
+    const withImages=(s,at)=>({...s,data:{...s.data,[s.part==='cards'?'cards':'nodes']:(s.data?.[s.part==='cards'?'cards':'nodes']??[]).map(({image,...card},i)=>{
       const original=kept[image-1];if(original?.type!=='image'||used.has(original))return card;
       used.add(original);const b={...M.copy(original),id:M.id()},h=Math.max(8,Math.min(at.h,120));b.ref??='img-'+M.id().slice(0,13);delete b.fit;
       Object.assign(b,{w:M.clamp(Math.round(h*original.w/original.h),8,at.w),h,x:at.x,y:at.y});blocks.push(b);return {...card,image:b.ref};
@@ -197,7 +197,7 @@
         if(b.type==='image'&&s.fit==='cover')b.fit='cover';else if(s.fit==='contain')delete b.fit;
         add(b,s);
       }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
-        add({id:M.id(),type:'part',...at,...P.normalize(s.part==='cards'?withImages(s,at):s,'AIの返答の')},s);
+        add({id:M.id(),type:'part',...at,...P.normalize(['cards','relation'].includes(s.part)?withImages(s,at):s,'AIの返答の')},s);
       }else if(s.type==='shape'&&fillTone){
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){

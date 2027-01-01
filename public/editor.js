@@ -219,6 +219,7 @@ stage.classList.toggle('drawing',drawing);
    box.append(row);
   });
   if(names.add)button(names.add.label,()=>{openRows.add(b.id+':'+names.add.key(b.data));save(names.add.run,true)},box);
+  for(const a of names.more??[])button(a.label,()=>{openRows.add(b.id+':'+a.key(b.data));save(a.run,true)},box);
   if(page().slideType&&page().input)say('「内容を入力」に同じ項目があるときは、次のAI生成でフォームの値に戻ります。フォームも直してください。');
  }
  function render(){
