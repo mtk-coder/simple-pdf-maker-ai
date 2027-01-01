@@ -9,45 +9,60 @@
   const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',tone:'bg',blocks:[]});
   const fresh=()=>({version:1,title:'無題の資料',width:794,height:1123,design:D.fresh(),pages:[freshPage(1)]});
   const copy=v=>JSON.parse(JSON.stringify(v));
-  // 背景色の名前、固定、生成前の内容、採用前の修正案。控えの中にさらに控えは持たせない。
-  function pageExtras(p,design){
-    const out=D.tones.includes(p.tone)?{tone:p.tone}:{};
-    if(p.locked===true)Object.assign(out,{locked:true,design:D.normalize(p.design??design)});
-    for(const k of ['before','candidate'])if(p[k])try{
-      const {title,background,tone,blocks}=p[k];
-      out[k]=normalize({version:1,pages:[{title,background,tone,blocks}]}).pages[0];
-      if(k==='candidate')out[k].mode=['page','all','range'].includes(p[k].mode)?p[k].mode:'page';
-    }catch{}
+  const limits=Object.freeze({pages:100,blocks:400,text:16000,points:2500,title:140});
+  function checkedString(value,fallback,max,label){
+    if(value===undefined)return fallback;
+    if(typeof value!=='string')throw new Error(label+'は文字列で指定してください。');
+    if(value.length>max)throw new Error(label+'は'+max+'文字までです。');
+    return value;
+  }
+  // ページと修正案に共通の中身。不正な要素は読み飛ばさず、場所を付けて知らせる。
+  function pageBody(p,page,title){
+    if(!Array.isArray(p?.blocks))throw new Error(page+'の blocks がありません。');
+    if(p.blocks.length>limits.blocks)throw new Error(`${page}のブロックは${limits.blocks}個までです（現在${p.blocks.length}個）。`);
+    return {title:checkedString(p.title,title,limits.title,page+'の見出し'),background:hex(p.background,'#ffffff'),...(D.tones.includes(p.tone)?{tone:p.tone}:{}),blocks:p.blocks.map((s,j)=>{
+      const where=`${page}の${j+1}番目のブロック：`;
+      if(!['text','shape','image','ink'].includes(s?.type))throw new Error(where+'未対応の種類です。');
+      const b={id:id(),type:s.type,x:clamp(num(s.x,20),-4800,4800),y:clamp(num(s.y,20),-4800,4800),w:clamp(num(s.w,200),8,4800),h:clamp(num(s.h,70),8,4800)};
+      if(s.type==='text') Object.assign(b,{text:checkedString(s.text,'',limits.text,where+'本文'),font:clamp(num(s.font,24),8,180),color:hex(s.color,'#1e2230'),fill:hex(s.fill,'transparent'),bold:s.bold===true});
+      if(s.type==='shape') Object.assign(b,{shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:hex(s.fill,'#dcecfb')});
+      if(s.type==='image'){
+        if(typeof s.src!=='string' || s.src.length>6000000 || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(s.src))throw new Error(where+'埋め込み画像の形式または容量を確認してください。');
+        b.src=s.src;
+      }
+      if(s.type==='ink'){
+        if(!Array.isArray(s.points)||!s.points.length)throw new Error(where+'手描きの座標がありません。');
+        if(s.points.length>limits.points)throw new Error(where+'手描きの線は'+limits.points+'点までです。');
+        b.points=s.points.map((point,k)=>{
+          if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))
+            throw new Error(where+(k+1)+'点目の座標が不正です。');
+          return point.map(v=>clamp(v,0,1));
+        });
+        b.color=hex(s.color,'#ce2545'); b.stroke=clamp(num(s.stroke,4),1,22);
+      }
+      D.extras(s,b);
+      return b;
+    })};
+  }
+  // 固定、生成前の内容、採用前の修正案。生成前の内容は控えなので、壊れていれば省く。修正案は失わないよう、壊れていれば知らせる。
+  function pageExtras(p,page,title,design){
+    const out=p.locked===true?{locked:true,design:D.normalize(p.design??design)}:{};
+    if(p.before)try{out.before=pageBody(p.before,page,title)}catch{}
+    if(p.candidate)out.candidate={...pageBody(p.candidate,page+'の修正案',title),mode:['page','all','range'].includes(p.candidate.mode)?p.candidate.mode:'page'};
     return out;
   }
   function normalize(m){
     if(m?.version!==1 || !Array.isArray(m.pages)||!m.pages.length) throw new Error('対応するレイアウトJSONではありません');
-    return {version:1,design:D.normalize(m.design),title:str(m.title,'無題の資料'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.slice(0,100).map((p,i)=>{
-      if(!p || !Array.isArray(p.blocks)) throw new Error('ページの blocks がありません');
-      return {title:str(p.title,`ページ ${i+1}`),background:hex(p.background,'#ffffff'),...pageExtras(p,m.design),blocks:p.blocks.slice(0,400).map(s=>{
-        if(!s || !['text','shape','image','ink'].includes(s.type)) return null;
-        const b={id:id(),type:s.type,x:clamp(num(s.x,20),-4800,4800),y:clamp(num(s.y,20),-4800,4800),w:clamp(num(s.w,200),8,4800),h:clamp(num(s.h,70),8,4800)};
-        if(s.type==='text') Object.assign(b,{text:str(s.text,'',16000),font:clamp(num(s.font,24),8,180),color:hex(s.color,'#1e2230'),fill:hex(s.fill,'transparent'),bold:s.bold===true});
-        if(s.type==='shape') Object.assign(b,{shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:hex(s.fill,'#dcecfb')});
-        if(s.type==='image'){
-          if(typeof s.src!=='string' || s.src.length>6000000 || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(s.src))return null;
-          b.src=s.src;
-        }
-        if(s.type==='ink'){
-          if(!Array.isArray(s.points)) return null;
-          b.points=s.points.slice(0,2500).filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(p=>p.map(v=>clamp(v,0,1)));
-          if(!b.points.length) return null;
-          b.color=hex(s.color,'#ce2545'); b.stroke=clamp(num(s.stroke,4),1,22);
-        }
-        D.extras(s,b);
-        return b;
-      }).filter(Boolean)};
+    if(m.pages.length>limits.pages)throw new Error(`資料は${limits.pages}ページまでです（現在${m.pages.length}ページ）。`);
+    return {version:1,design:D.normalize(m.design),title:checkedString(m.title,'無題の資料',limits.title,'資料名'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.map((p,i)=>{
+      const page=`${i+1}ページ目`,title=`ページ ${i+1}`;
+      return {...pageBody(p,page,title),...pageExtras(p,page,title,m.design)};
     })};
   }
   function fromStroke(points,color){
     const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);const x=Math.min(...xs)-4,y=Math.min(...ys)-4,w=Math.max(8,Math.max(...xs)-x+4),h=Math.max(8,Math.max(...ys)-y+4);
     return {id:id(),type:'ink',x,y,w,h,color,stroke:4,points:points.map(p=>[(p[0]-x)/w,(p[1]-y)/h])};
   }
-  const exports={clamp,num,str,id,freshPage,fresh,copy,normalize,fromStroke,hex};
+  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,fromStroke,hex};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfModel=exports;
 })(globalThis);

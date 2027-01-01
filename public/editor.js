@@ -2,16 +2,46 @@
  "use strict";
  const M=PdfModel,D=PdfDesign,G=PdfGeneration,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
  const SVG="http://www.w3.org/2000/svg",stage=$('stage'), key='simple-pdf-maker-project.v1';let doc=M.fresh(),pi=0,sel=null,drawing=false,scale=1,drag=null,undo=[],redo=[];
- try{const saved=localStorage.getItem(key);if(saved)doc=M.normalize(JSON.parse(saved))}catch{}
- const page=()=>doc.pages[pi], selected=()=>page().blocks.find(b=>b.id===sel);
+ let restoreFailed=false;
  const notify=(text='',error=false)=>{$('notice').textContent=text;$('notice').dataset.error=String(error)};
  // 保存するJSONには、生成前の内容と採用前の修正案を含めない。
  const without=(...keys)=>(k,v)=>keys.includes(k)?undefined:v;
+ try{
+  const saved=localStorage.getItem(key);
+  if(saved!==null){
+   try{doc=M.normalize(JSON.parse(saved))}
+   catch{
+    restoreFailed=true;
+    const link=make('a');
+    link.href=URL.createObjectURL(new Blob([saved],{type:'application/json'}));
+    link.download='recovery.json';
+    link.textContent='復元できなかった資料を退避';
+    const resume=make('button');
+    resume.textContent='自動保存を再開';
+    resume.onclick=()=>{
+     if(!confirm('元のJSONを退避しましたか？現在の資料で自動保存を上書きします。'))return;
+     if(!store()){notify('自動保存を再開できません。「JSONを保存」を使ってください。',true);return}
+     restoreFailed=false;
+     URL.revokeObjectURL(link.href);link.remove();resume.remove();
+     notify('自動保存を再開しました。');
+    };
+    $('save').after(link,resume);
+    notify('復元に失敗したため自動保存を停止しました。元のJSONを退避してから再開してください。',true);
+   }
+  }
+ }catch{
+  restoreFailed=true;
+  notify('自動保存を利用できません。閉じる前に「JSONを保存」を使ってください。',true);
+ }
+ const page=()=>doc.pages[pi], selected=()=>page().blocks.find(b=>b.id===sel);
+ // 容量を超えるときは、生成前の内容、修正案の順に省き、資料本体を優先する。
+ function store(){
+  for(const omitted of [[],['before'],['before','candidate']])try{localStorage.setItem(key,JSON.stringify(doc,without(...omitted)));return true}catch{}
+  return false;
+ }
  function autosave(){
-  try{localStorage.setItem(key,JSON.stringify(doc));return}catch{}
-  // 容量を超えるときは、生成前の内容、修正案の順に省き、資料本体を優先する。
-  try{localStorage.setItem(key,JSON.stringify(doc,without('before')));return}catch{}
-  try{localStorage.setItem(key,JSON.stringify(doc,without('before','candidate')))}catch{notify('ブラウザーの保存容量を超えました。閉じる前に「JSONを保存」を使ってください。',true)}
+  if(restoreFailed){notify('自動保存を停止中です。閉じる前に「JSONを保存」を使ってください。',true);return}
+  if(!store())notify('ブラウザーの保存容量を超えました。閉じる前に「JSONを保存」を使ってください。',true);
  }
  function remember(){
   undo.push({doc:M.copy(doc),pi,sel});if(undo.length>20)undo.shift();redo=[];
@@ -108,7 +138,7 @@ stage.classList.toggle('drawing',drawing);
    input(title,Math.round(b[k]),'number',v=>set(k,M.clamp(M.num(v,b[k]),min,max)),g,{min,max,step:1});
   }
   if(b.type==='text'){
-   input('テキスト',b.text,'textarea',v=>set('text',v),box,{maxLength:16000});
+   input('テキスト',b.text,'textarea',v=>set('text',v),box,{maxLength:M.limits.text});
    input('文字サイズ',b.font,'number',v=>set('font',M.clamp(M.num(v,b.font),8,180)),box,{min:8,max:180});
    input('文字色',b.color,'color',v=>set('color',v),box);input('太字',b.bold,'checkbox',v=>set('bold',v),box);
   }
@@ -137,17 +167,17 @@ stage.classList.toggle('drawing',drawing);
   const outline=$('outline');outline.replaceChildren();
   doc.pages.forEach((p,i)=>{const li=make('li'),b=make('button',i===pi?'active':'');b.textContent=`${i+1}. ${p.locked?'［固定］':''}${p.candidate?'［未採用］':''}${p.title}`;b.title=p.title;b.addEventListener('click',()=>{pi=i;sel=null;render()}); const ai=make('button','page-ai');ai.textContent='AI生成';ai.disabled=Boolean(p.locked||p.candidate);ai.setAttribute('aria-label',`${i+1}ページ目をAIで生成`);ai.addEventListener('click',()=>{pi=i;sel=null;render();generate([i],'page')});li.append(b,ai);outline.append(li)});
   $('pageUp').disabled=pi===0;$('pageDown').disabled=pi===doc.pages.length-1;$('delPage').disabled=doc.pages.length===1;
-  $('addPage').disabled=$('dupPage').disabled=doc.pages.length>=100;
+  $('addPage').disabled=$('dupPage').disabled=doc.pages.length>=M.limits.pages;
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('draw').setAttribute('aria-pressed',String(drawing));renderStage();renderInspector();
  }
- function put(b){if(page().blocks.length>=400){notify('1ページにつき400ブロックまでです。',true);return}change(()=>{page().blocks.push(b);sel=b.id})}
+ function put(b){if(page().blocks.length>=M.limits.blocks){notify('1ページにつき'+M.limits.blocks+'ブロックまでです。',true);return}change(()=>{page().blocks.push(b);sel=b.id})}
  const note=b=>({...b,note:true});
  function base(type){return {id:M.id(),type,x:30,y:30,w:Math.min(doc.width-40,300),h:70}}
  function pos(e){const r=stage.getBoundingClientRect();return [M.clamp((e.clientX-r.left)/scale,0,doc.width),M.clamp((e.clientY-r.top)/scale,0,doc.height)]}
  stage.addEventListener('pointerdown',e=>{
   if(e.button!==0||drag)return;
   if(drawing){
-   if(page().blocks.length>=400)return;
+   if(page().blocks.length>=M.limits.blocks)return;
    const points=[pos(e)], temp=blockEl(M.fromStroke(points,$('inkColor').value),false);
    stage.append(temp);drag={mode:'ink',pointer:e.pointerId,points,temp};
   }else{
@@ -163,7 +193,7 @@ stage.classList.toggle('drawing',drawing);
   if(!drag||drag.pointer!==e.pointerId)return;
   const p=pos(e);
   if(drag.mode==='ink'){
-   if(drag.points.length>=2500)return;
+   if(drag.points.length>=M.limits.points)return;
    const last=drag.points.at(-1);if(Math.hypot(p[0]-last[0],p[1]-last[1])<1)return;
    drag.points.push(p);const b=M.fromStroke(drag.points,$('inkColor').value);geom(drag.temp,b);drag.temp.replaceChildren(svgLine(b));return;
   }
@@ -190,7 +220,7 @@ stage.classList.toggle('drawing',drawing);
  field('size',v=>{if(v==='custom')return; const [w,h]=v.split(',').map(Number);change(()=>{const sx=w/doc.width,sy=h/doc.height;for(const p of doc.pages)for(const b of p.blocks){b.x=Math.round(b.x*sx);b.y=Math.round(b.y*sy);b.w=Math.max(8,Math.round(b.w*sx));b.h=Math.max(8,Math.round(b.h*sy));if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}doc.width=w;doc.height=h})});
  field('layers',v=>{sel=v;render()});
  on('addPage',()=>change(()=>{doc.pages.splice(pi+1,0,M.freshPage(doc.pages.length+1));pi++;sel=null}));
- on('dupPage',()=>change(()=>{const p=M.copy(page());delete p.candidate;p.title+='（複製）';for(const b of p.blocks)b.id=M.id();doc.pages.splice(pi+1,0,p);pi++;sel=null}));
+ on('dupPage',()=>change(()=>{const p=M.copy(page());delete p.candidate;if(p.title.length+'（複製）'.length<=M.limits.title)p.title+='（複製）';for(const b of p.blocks)b.id=M.id();doc.pages.splice(pi+1,0,p);pi++;sel=null}));
  on('delPage',()=>{if(doc.pages.length>1)change(()=>{doc.pages.splice(pi,1);pi=Math.min(pi,doc.pages.length-1);sel=null})});
  function shiftPage(dir){const to=pi+dir;if(to<0||to>=doc.pages.length)return;change(()=>{const [p]=doc.pages.splice(pi,1);doc.pages.splice(to,0,p);pi=to})}
  on('pageUp',()=>shiftPage(-1));on('pageDown',()=>shiftPage(1));
@@ -215,7 +245,13 @@ stage.classList.toggle('drawing',drawing);
  }
  readFile('open',async f=>{
   if(f.size>28*1024*1024)throw Error('JSONは28 MiBまでです');
-  const model=M.normalize(JSON.parse(await f.text()));change(()=>{doc=model;pi=0;sel=null;notify('JSONを読み込みました')});
+  let model;
+  try{model=M.normalize(JSON.parse(await f.text()))}
+  catch(error){
+   const reason=error instanceof SyntaxError?'JSONの書式を確認してください。':error.message;
+   throw new Error('JSONを読み込めません。'+reason+' 現在の資料は変更していません。');
+  }
+  change(()=>{doc=model;pi=0;sel=null;notify('JSONを読み込みました')});
  });
  readFile('pptx',async f=>{
   if(f.size>24*1024*1024)throw Error('PPTXは24 MiBまでです');

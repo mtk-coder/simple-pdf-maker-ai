@@ -11,6 +11,8 @@
 | デザイン設定、データの検証、返答の反映 | `node --test tests/generation.test.cjs` | 実装済み |
 | 指示からAI生成、PDF出力までの画面操作 | `node tests/ai-browser.cjs`（Codexは模擬） | 実装済み |
 | 範囲指定、前後比較、ページ固定の画面操作 | `node tests/review-browser.cjs`（Codexは模擬） | 実装済み |
+| JSONの上限と不正な要素、以前の形式 | `node --test tests/model.test.cjs tests/recovery.test.cjs` | 実装済み |
+| JSONの読込と自動保存の復旧の画面操作 | `node tests/json-import.cjs`、`node tests/recovery-browser.cjs`（Codexは模擬） | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 
 画面のテストには、Node.js、Playwright、Chromium、`pdftotext` が必要です。ブラウザーとPythonの場所は、環境変数 `CHROMIUM` と `PYTHON` で指定できます。
@@ -66,6 +68,15 @@
 - 解除すると、再び対象になる。
 - 全ページを固定しているときは、AIを呼ばずに知らせる。
 - 保存と読込の後も、固定の状態が残る。
+
+### 2.7 JSONの読込と自動保存の復旧
+
+- 各上限のちょうどは開け、1つ超えると場所を付けて断る。
+- 壊れたJSONを開いても、今の資料、履歴、修正案が変わらない。
+- 本体か修正案が壊れた自動保存では、自動保存が止まる。その間に編集・生成・採用・固定・デザインの変更をしても、元のデータが上書きされない。
+- 退避したJSONが元のデータと完全に一致する。
+- 直したJSONを開いて再開すると、共通デザイン・指示・修正案・固定がすべて残り、続きから使える。
+- 以前の形式のJSONと自動保存を開ける。
 
 ## 3. 異常系
 
