@@ -69,7 +69,7 @@ class Planner:
             return self.finish()
         self.text(common.get("title", {}).get("value", "指示の表題"), "h1", bold=True)
         self.text(common.get("message", {}).get("value", ""), "h3")
-        parts = {ref: name for name in ("put_chart", "put_table", "put_cards", "put_flow", "put_timeline") for ref in self.refs(name)}
+        parts = {ref: name for name in ("put_chart", "put_table", "put_cards", "put_flow", "put_timeline", "put_frame") for ref in self.refs(name)}
         for key, field in content.items():
             if "asset" in field and self.kind != "proposal.before-after":
                 self.asset(field["asset"], 300)
@@ -78,7 +78,7 @@ class Planner:
                 self.part(parts[field["ref"]], field["ref"], "")
                 shown = json.dumps(content if self.kind == "proposal.before-after" else field)  # 部品に載った画像は、別に置かない
                 self.left = [n for n in self.left if f'"asset": {n}' + "}" not in shown]
-            elif "value" in field and isinstance(field["value"], str) and field["value"] not in ("はい", "いいえ") and key not in ("recommended", "columns", "side", "mode", "top", "lineUnit", "current", "start", "goal", "xAxis", "yAxis", "sizeLabel", "maxValue", "binWidth", "totals", "threshold", "value", "min", "max", "target") and not (key == "center" and self.kind in ("chart.donut", "flow.cycle")) and not self.bundled(key):
+            elif "value" in field and isinstance(field["value"], str) and field["value"] not in ("はい", "いいえ") and key not in ("recommended", "columns", "side", "mode", "top", "lineUnit", "current", "start", "goal", "xAxis", "yAxis", "sizeLabel", "maxValue", "binWidth", "totals", "threshold", "own", "value", "min", "max", "target") and not (key == "center" and self.kind in ("chart.donut", "flow.cycle")) and not self.bundled(key):
                 self.text(field["value"] if len(field["value"]) > 12 else f"{field['label']}: {field['value']}", "h3" if len(field["value"]) < 40 else "h4")
             elif key == "milestones":
                 continue
@@ -101,8 +101,9 @@ class Planner:
         return "cards" in self.refs("put_cards") and key in ("pros", "cons", "issue", "action", "result", "goals", "troubles")
 
     def part(self, name, ref, title):
-        more = {"columns": 4} if name == "put_cards" and self.kind == "company.dashboard" else {}
-        reply = self.put(name, 300 if name == "put_chart" and self.page[1] > 800 else (200 if {"put_cards", "put_table"} & self.tools.keys() else 330) if name == "put_chart" else 20, title=title, data_ref=ref, **(self.chart() if name == "put_chart" else more))
+        axes = {k: n for k, n in (("x_axis", "横の軸"), ("y_axis", "縦の軸")) if k in self.tools.get("put_frame", {}).get("properties", {})} if name == "put_frame" else {}
+        more = axes or {"columns": 4} if name == "put_cards" and self.kind == "company.dashboard" else {}
+        reply = self.put(name, 300 if name == "put_chart" and self.page[1] > 800 else (200 if {"put_cards", "put_table"} & self.tools.keys() else 330) if name == "put_chart" else 340 if name == "put_frame" and "x_order" in self.tools[name]["properties"] else 20, title=title, data_ref=ref, **(self.chart() if name == "put_chart" else more))
         if not reply["ok"] and name == "put_cards" and "columns" in self.tools[name]["properties"]:  # 高さが足りないときは、列を増やす
             reply = self.put(name, 20, title=title, data_ref=ref, columns=4)
         assert reply["ok"], reply
@@ -136,6 +137,10 @@ class Planner:
             self.put("put_table", 120, title="売上", columns=["分類", "4月（万円）", "5月（万円）"], rows=[["売上", "1200", "1600"]], sources=["n1"], **more)
         if "put_flow" in self.tools and not self.refs("put_flow"):
             self.put("put_flow", 40, title="", steps=[{"head": "4月の売上", "body": "1200万円"}, {"head": "5月の売上", "body": "1600万円"}, {"head": "見直し"}])
+        if "put_frame" in self.tools and not self.refs("put_frame"):
+            given = self.tools["put_frame"]["properties"]
+            own = {"points": [{"name": "4月", "x": 1200, "y": 4}, {"name": "5月", "x": 1600, "y": 5}]} if "points" in given else {"cells": [{"cell": c, "body": f"{i % 2 + 4}月の売上"} for i, c in enumerate(given["cells"]["items"]["properties"]["cell"]["enum"])]}
+            self.put("put_frame", 340 if "points" in given else 20, title="", **({"x_axis": "売上（万円）", "y_axis": "月"} if "x_axis" in given else {}), **own)
         if "put_timeline" in self.tools and not self.refs("put_timeline"):
             self.put("put_timeline", 40, title="", sources=["n1"], items=[{"date": "--05", "head": "売上1600万円"}, {"date": "--04", "head": "売上1200万円"}])
         if "put_cards" in self.tools and not self.refs("put_cards"):

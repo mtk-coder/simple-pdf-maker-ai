@@ -28,8 +28,8 @@ test('不正な種類と入力は、場所を付けて断る',()=>{
     [{input:{content:{'future.type':{a:'あ'.repeat(200001)}}}},/20万文字まで/],[JSON.parse('{"input":{"common":{"__proto__":"x"}}}'),/形式/]])
     assert.throws(()=>M.normalize({version:1,pages:[{blocks:[],...page}]}),pattern);
 });
-test('115種類すべての項目を読み取れ、選べるのは85種類',()=>{
-  assert.equal(T.defs.types.length,115);assert.equal(T.available.length,85);
+test('115種類すべての項目を読み取れ、選べるのは93種類',()=>{
+  assert.equal(T.defs.types.length,115);assert.equal(T.available.length,93);
   for(const t of T.defs.types)for(const l of T.layers(t))for(const f of l.fields){assert.ok(f.key&&f.label&&f.type);if(f.type==='rows')for(const c of f.columns)assert.ok(c.type!=='choice'||c.options.length)}
 });
 test('公開したID、項目のキー、選択肢は、消えたり変わったりしない',()=>{
@@ -46,7 +46,7 @@ test('公開したID、項目のキー、選択肢は、消えたり変わった
 test('名前、読み、別名で探せる',()=>{
   assert.equal(T.search('ボウ')[0].id,'chart.bar');
   for(const [word,id] of [['比べる','compare.comparison'],['くらべる','compare.comparison'],['もくじ','structure.agenda'],['写真','visual.photo-text'],['箇条','message.bullets']])assert.ok(T.search(word).some(t=>t.id===id),word);
-  assert.equal(T.search('').length,85);assert.deepEqual(T.search('存在しない言葉'),[]);assert.ok(T.search('円グラフ').some(t=>t.id==='chart.pie'));assert.ok(!T.search('ベン図').some(t=>t.id==='relation.venn'));
+  assert.equal(T.search('').length,93);assert.deepEqual(T.search('存在しない言葉'),[]);assert.ok(T.search('円グラフ').some(t=>t.id==='chart.pie'));assert.ok(!T.search('ベン図').some(t=>t.id==='relation.venn'));
 });
 test('日付と貼り付けの読み取り',()=>{
   for(const [text,value] of [['2027','2027'],['2027年4月','2027-04'],['２０２７/4/1','2027-04-01'],['2027-04-31',null],['2027年13月',null],['来月',null]])assert.equal(T.parseDate(text),value);
@@ -75,6 +75,7 @@ test('利用枠を使う前に、明らかな不足を見つける',()=>{
   assert.match(G.shortage(doc({slideType:'chart.bar',blocks:[text('売上をグラフに')]}).pages[0]),/数値が必要/);
   for(const blocks of [[text('4月は千二百')],[{type:'text',text:'売上12'}]])assert.equal(G.shortage(doc({slideType:'chart.bar',blocks}).pages[0]),null);
   assert.equal(G.shortage(doc(chart()).pages[0]),null);
+  assert.match(G.shortage(doc({slideType:'analysis.positioning',blocks:[text('当店とA店を比べる')]}).pages[0]),/数値か順番/);assert.equal(G.shortage(doc({slideType:'analysis.positioning',blocks:[text('安い順に当店、A店')]}).pages[0]),null);
   assert.match(G.shortage(doc({slideType:'visual.photo-text',blocks:[text('写真')]}).pages[0]),/画像が必要/);
   assert.ok(G.hasWork(doc(chart()).pages[0]));assert.ok(!G.hasWork(doc({slideType:'chart.bar'}).pages[0]));assert.ok(G.hasWork(doc({slideType:'structure.agenda'}).pages[0]));
 });

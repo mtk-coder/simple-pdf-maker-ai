@@ -249,7 +249,7 @@
       return {...out,needed:y,fits:w>=120&&r.ok,items,marks,plot:{x:x0,w,y:body},range:{from:r.from,to:r.to},unit:r.unit,cells:r.cells};
     }
     const timeline=(data,width,height,sizes)=>framed(data,width,height,sizes,h=>(data.form==='list'?events:spans)(data,width,h,sizes));
-    return {flow,timeline,fold,ordered};
+    return {flow,timeline,fold,framed,ordered};
   };
   const exports={make,validDate,readDate,dateText,calendar,pieces,UNITS};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfFlows=exports;

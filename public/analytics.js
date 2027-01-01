@@ -61,7 +61,7 @@
         if(found.far){
           // 線は、点の縁から、名前の箱の近い所まで。
           const x=Math.max(found.box.x0,Math.min(found.box.x1,l.x)),y=Math.max(found.box.y0,Math.min(found.box.y1,l.y)),far=Math.hypot(x-l.x,y-l.y)||1;
-          leaders.push({kind:'leader',d:`M${n2(l.x+(x-l.x)/far*l.r)} ${n2(l.y+(y-l.y)/far*l.r)}L${n2(x)} ${n2(y)}`});
+          leaders.push({kind:'leader',points:[[n2(l.x+(x-l.x)/far*l.r),n2(l.y+(y-l.y)/far*l.r)],[n2(x),n2(y)]],d:`M${n2(l.x+(x-l.x)/far*l.r)} ${n2(l.y+(y-l.y)/far*l.r)}L${n2(x)} ${n2(y)}`});
         }
       }
       return {texts:out,leaders,lost};

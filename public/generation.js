@@ -17,8 +17,9 @@
     if(!p.slideType)return null;
     const type=T.ready(p.slideType);
     if(!type)return 'この版では使えない種類です。「種類を選ぶ」で選び直してください。';
-    if(type.numbers==='required'&&!/[0-9０-９〇一二三四五六七八九十百千]/.test(JSON.stringify([T.current(p),pending(p).map(b=>b.text??''),finished(p).map(b=>b.text??b.data??'')])))
-      return `「${type.label}」には数値が必要です。「内容を入力」か、ページ上の指示に数値を書いてください。`;
+    const ranked=type.tools?.put_frame?.form==='map'; // 順番が書いてあれば、数値がなくても位置が決まる
+    if(type.numbers==='required'&&!(ranked?/[0-9０-９〇一二三四五六七八九十百千順<>＜＞→]/:/[0-9０-９〇一二三四五六七八九十百千]/).test(JSON.stringify([T.current(p),pending(p).map(b=>b.text??''),finished(p).map(b=>b.text??b.data??'')])))
+      return `「${type.label}」には数値${ranked?'か順番（「価格の安い順に…」など）':''}が必要です。「内容を入力」か、ページ上の指示に${ranked?'':'数値を'}書いてください。`;
     if(type.assets==='required'&&!finished(p).some(b=>['image','ink'].includes(b.type)))return `「${type.label}」には画像が必要です。「＋ 画像」で追加してください。`;
     return null;
   }
@@ -109,7 +110,7 @@
     // 開始と終了のように、片方だけでは決まりに合わないものがあるので、残りをもう一度試す。
     let left=edits.filter(e=>e.op==='set');for(let pass=0;left.length&&pass<3;pass++){const failed=[];for(const e of left)try{set(e)}catch(error){failed.push([e,error.message])}if(pass===2)rejected.push(...failed);left=failed.map(([e])=>e)}
     // 足した行で中身が決まらなかったものは、仮の名前や前の行の日付が紙面に出ないように外す。
-    const needs={chart:['name'],flow:['head'],timeline:['date','head',...(data.items?.some(s=>s.end)?['end']:[]),...(data.form==='lanes'?['lane']:[])]}[b.part]??[];
+    const needs={chart:['name'],frame:['name','x','y'],flow:['head'],timeline:['date','head',...(data.items?.some(s=>s.end)?['end']:[]),...(data.form==='lanes'?['lane']:[])]}[b.part]??[];
     fresh.forEach((at,i)=>{
       if(given[i].size&&needs.every(k=>given[i].has(k))){const drop=b.part==='cards'?'head':b.part==='timeline'?'lane':null;if(drop&&!given[i].has(drop))attempt(d=>{delete (d.cards??d.items)[at][drop]});return}
       const lacks=P.editable({part:b.part,data}).sections.find(s=>s.key==='r'+at).fields.filter(f=>needs.includes(f.key)&&!given[i].has(f.key)).map(f=>f.label).join('、');
