@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/design.js"></script><script defer src="/parts.js"></script><script defer src="/model.js"></script><script defer src="/generation.js"></script><script defer src="/editor.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Simple PDF Maker</title><link rel="stylesheet" href="/style.css"><script defer src="/design.js"></script><script defer src="/slide-types.js"></script><script defer src="/parts.js"></script><script defer src="/types.js"></script><script defer src="/model.js"></script><script defer src="/generation.js"></script><script defer src="/type-dialogs.js"></script><script defer src="/editor.js"></script></head>
 <body>
 <header>
   <div><strong>Simple PDF Maker</strong><small>指示を書いて、AIが仕上げる。</small></div>
@@ -16,6 +16,11 @@
  <label>ページサイズ<select id="size"><option value="794,1123">A4 縦</option><option value="1123,794">A4 横</option><option value="1056,594">16:9 横</option><option value="custom">読み込みサイズ</option></select></label>
  <ol id="outline"></ol><button id="addPage" class="full">＋ ページ</button>
  <div class="line"><button id="pageUp" aria-label="ページを前に">↑</button><button id="pageDown" aria-label="ページを後に">↓</button><button id="dupPage">複製</button><button id="delPage">削除</button></div>
+ <fieldset id="typeBox"><legend>このページの種類</legend>
+ <p id="typeName"></p>
+ <button id="chooseType" class="full">種類を選ぶ</button><button id="fillType" class="full">内容を入力</button>
+ <p class="hint">選んだり入力したりしても、紙面は変わりません。次の生成で使います。</p>
+ </fieldset>
  <button id="lock" class="full" aria-pressed="false">このページを固定</button>
  <label>ページ見出し<input id="pageTitle" maxlength="140"></label><label>背景色 <input id="background" type="color"></label>
  </div>
@@ -39,7 +44,7 @@
   <button id="generate" class="primary">AIによる生成</button><button id="generateRange">囲んだ範囲をAIで修正</button><button id="revert">生成前に戻す</button><button id="revertAll">全ページを戻す</button>
   <label id="zoomLabel">倍率 <select id="zoom"><option value="fit">フィット</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.5">150%</option></select></label>
  </div>
- <div id="work"><div id="compare" hidden><div class="line"><strong id="compareTitle"></strong><button id="adopt" class="primary">採用</button><button id="redoAi">やり直し</button><button id="discard">元のままにする</button><button id="adoptAll">すべて採用</button></div><div id="panes"></div></div><div id="stageBox"><div id="stage"></div></div></div>
+ <div id="work"><div id="compare" hidden><div class="line"><strong id="compareTitle"></strong><button id="adopt" class="primary">採用</button><button id="redoAi">やり直し</button><button id="discard">元のままにする</button><button id="adoptAll">すべて採用</button></div><div id="findings" hidden></div><div id="panes"></div></div><div id="stageBox"><div id="stage"></div></div></div>
  <footer>テキスト・図形・ペンはAIへの指示です。PDFには残りません。生成すると、ページの内容がOpenAIのCodexへ送られます。</footer>
 </article>
 <aside class="panel">
@@ -48,5 +53,7 @@
  <div class="line"><button id="back">背面へ</button><button id="front">前面へ</button><button id="delete">削除</button></div>
 </aside>
 </main>
+<dialog id="typePicker" aria-labelledby="pickerTitle"></dialog>
+<dialog id="typeForm" aria-labelledby="formTitle"></dialog>
 <div id="printer"></div>
 </body></html>

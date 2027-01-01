@@ -2,12 +2,23 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,T=node?require('./types.js'):root.PdfTypes,P=node?require('./parts.js'):root.PdfParts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
   const assets=p=>p.blocks.filter(b=>!b.note&&['image','ink','part'].includes(b.type));
-  const partLabel=node?require('./parts.js').labels:root.PdfParts.labels;
-  const hasWork=p=>finished(p).length>0||pending(p).length>0;
+  const partLabel=P.labels;
+  // 種類を選んだページは、フォームの入力だけでも生成できる。目次は、ほかのページの見出しから作れる。
+  const hasWork=p=>finished(p).length>0||pending(p).length>0||Boolean(T.ready(p.slideType)&&(T.hasInput(p)||T.find(p.slideType).fromOutline));
+  // 利用枠を使う前に分かる不足。生成できるときは null。
+  function shortage(p){
+    if(!p.slideType)return null;
+    const type=T.ready(p.slideType);
+    if(!type)return 'この版では使えない種類です。「種類を選ぶ」で選び直してください。';
+    if(type.numbers==='required'&&!/[0-9０-９〇一二三四五六七八九十百千]/.test(JSON.stringify([T.current(p),pending(p).map(b=>b.text??''),finished(p).map(b=>b.text??b.data??'')])))
+      return `「${type.label}」には数値が必要です。「内容を入力」か、ページ上の指示に数値を書いてください。`;
+    if(type.assets==='required'&&!finished(p).some(b=>['image','ink'].includes(b.type)))return `「${type.label}」には画像が必要です。「＋ 画像」で追加してください。`;
+    return null;
+  }
   const box=b=>({x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w),h:Math.round(b.h)});
 
   function describeDesign(design,width){
@@ -59,15 +70,17 @@
     return {outlines:outlines.length,targets,area:{x,y,w,h},limit:Math.min(doc.height,...below)};
   }
 
-  function request(doc,index,mode){
-    const p=doc.pages[index],kept=assets(p),part=mode==='range'?range(doc,p):null;
+  // ratioOf は、画像の元の縦横比を返す。
+  function request(doc,index,mode,ratioOf=b=>b.w/b.h){
+    const p=doc.pages[index],typed=mode!=='range'&&p.slideType,kept=assets(p),part=mode==='range'?range(doc,p):null;
     const mark=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
-    return {mode,documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
+    const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
+    return {mode,...(typed?{slideType:p.slideType,input:T.current(p,number)}:{}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
       design:describeDesign(doc.design,doc.width),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),
       blocks:finished(p).map(b=>{
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
-        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き'};
+        return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(typed&&b.type==='part'?{data:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{})};
       })};
   }
 
@@ -93,7 +106,11 @@
       if(s.type==='asset'){
         const original=kept[s.asset-1];
         if(!original||used.has(original)||(part&&!part.targets.includes(original)))continue;
-        used.add(original);add({...M.copy(original),...at,id:M.id()},s);
+        used.add(original);const b={...M.copy(original),...at,id:M.id()};
+        if(b.type==='image'&&s.fit==='cover')b.fit='cover';else if(s.fit==='contain')delete b.fit;
+        add(b,s);
+      }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
+        add({id:M.id(),type:'part',...at,...P.normalize(s,'AIの返答の')},s);
       }else if(s.type==='shape'&&fillTone){
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
@@ -110,7 +127,9 @@
       const onAccent=readable(all,b);
       if(onAccent)b.colorTone='onAccent';else if(b.colorTone==='onAccent')b.colorTone='text';
     }
-    return {blocks,merge,dropped:(part?kept.filter(b=>part.targets.includes(b)):kept).length-used.size};
+    // 新しい表やグラフに置き換わった古い部品は、外れた素材に数えない。
+    const replaced=b=>b.type==='part'&&blocks.some(n=>n.type==='part'&&n.part===b.part);
+    return {blocks,merge,dropped:(part?kept.filter(b=>part.targets.includes(b)):kept).filter(b=>!used.has(b)&&!replaced(b)).length};
   }
   // 直した要素を、置き換える要素があった重なり順に入れる。新しい面は対象の背面、新しい文字は前面に置く。
   function place(p,part,fresh,slots){
@@ -144,13 +163,15 @@
 
   // 返答から、ページの修正案を作る。measure は、各文章に必要な高さを返す。
   function propose(result,doc,index,mode,measure){
-    const p=doc.pages[index],part=mode==='range'?range(doc,p):null;
+    const p=doc.pages[index],part=mode==='range'?range(doc,p):null,findings=M.findings(result);
+    // 作れる部分がなく、足りない情報だけが返った。修正案は作らない。
+    if(findings.missing&&!result.blocks?.length)return {candidate:null,dropped:0,missing:findings.missing};
     const {blocks,merge,dropped}=convert(result,doc,index,part);
     D.apply({design:doc.design,pages:[{blocks}]});
     const aligned=part?blocks:align(blocks,doc.width);
     const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height);
     const look=part?{background:p.background,...(p.tone?{tone:p.tone}:{})}:{background:p.background,tone:'bg'};
-    return {candidate:{title:p.title,...look,blocks:M.copy(merge(fitted)),mode},dropped};
+    return {candidate:{title:p.title,...look,blocks:M.copy(merge(fitted)),mode,...findings},dropped};
   }
 
   // 枠からあふれる文字や表の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。
@@ -190,6 +211,6 @@
     if(tone)p.tone=tone;else delete p.tone;
     delete p.before;
   }
-  const exports={finished,pending,hasWork,range,request,convert,align,reflow,propose,adopt,revert};
+  const exports={finished,pending,hasWork,shortage,range,request,convert,align,reflow,propose,adopt,revert};
   if(node)module.exports=exports;else root.PdfGeneration=exports;
 })(globalThis);

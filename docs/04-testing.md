@@ -2,7 +2,7 @@
 
 [基本仕様](01-basic-spec.md) を満たしているかを、何で確かめるかを定めます。
 
-【未実装】ページの種類を選ぶ機能のテスト観点は、[スライドの種類](05-slide-types.md) の9章にあります。
+ページの種類を選ぶ機能のテスト観点は、[スライドの種類](05-slide-types.md) の9章にあります。
 
 ## 1. テストの種類
 
@@ -16,6 +16,9 @@
 | 左側のタブ、h1〜h5の大きさ、以前の資料とPPTXの大きさ | `node tests/sizes-browser.cjs`（Codexは模擬） | 実装済み |
 | 部品の検証、計算、AIの返答との関係 | `node --test tests/parts.test.cjs` | 実装済み |
 | 部品の画面操作、前後比較、固定、PDF出力 | `node tests/parts-browser.cjs`（Codexは模擬）。`SHOTS` にフォルダーを指定すると、画像とPDFを残す | 実装済み |
+| 種類の定義、ツール、数値の確認、MCPサーバー | `py -3 -m unittest discover -s tests -p test_slide_tools.py`（Codexは模擬） | 実装済み |
+| 種類と入力の保存、検証、検索、貼り付けの読み取り | `node --test tests/types.test.cjs` | 実装済み |
+| 種類の選択、フォーム、生成、比較、PDF出力 | `node tests/types-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | JSONの上限と不正な要素、以前の形式 | `node --test tests/model.test.cjs tests/recovery.test.cjs` | 実装済み |
 | JSONの読込と自動保存の復旧の画面操作 | `node tests/json-import.cjs`、`node tests/recovery-browser.cjs`（Codexは模擬） | 実装済み |
 | CIでの自動実行 | なし | 未実装 |

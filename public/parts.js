@@ -2,7 +2,7 @@
 (function(root){
   "use strict";
   const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign;
-  const limits=Object.freeze({perPage:12,title:140,source:200,unit:20,label:60,cell:500,columns:12,rows:60,categories:24,series:6,value:1e12});
+  const limits=Object.freeze((typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes).partLimits);
   const labels={table:'表',chart:'グラフ'};
   const lineOf=size=>Math.ceil(size*1.4);
 
