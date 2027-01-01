@@ -35,7 +35,7 @@ const scenarios={
   assert.equal(JSON.parse(await raw(tab)).pages[0].blocks[0].text,'確定前の文字');assert.equal(await tab.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('exit')).length),0);
   await tab.click('#addText');await tab.close();tab=await open(context,url);assert.equal(JSON.parse(await raw(tab)).pages[0].blocks.length,2);
   // 生成中に再読込しても、元のページは無事。
-  await tab.fill('#inspector textarea','').catch(()=>{});await tab.locator('#layers').selectOption({index:0});await tab.fill('#inspector textarea','遅い処理');await tab.press('#inspector textarea','Tab');
+  await tab.fill('#inspector textarea','').catch(()=>{});await tab.locator('#noteLayers').selectOption({index:0});await tab.fill('#inspector textarea','遅い処理');await tab.press('#inspector textarea','Tab');
   const before=JSON.parse(await raw(tab)).pages[0];await tab.click('#generate');await tab.locator('#busy').waitFor();await tab.reload();
   assert.deepEqual(JSON.parse(await raw(tab)).pages[0],before);assert.ok(await tab.locator('#busy').isHidden());assert.ok(await tab.locator('#generate').isEnabled());
  },
@@ -80,7 +80,7 @@ const scenarios={
   await tab.locator('#saveAlert').filter({hasText:'保存容量を超えた'}).waitFor();assert.equal(await state(tab),'保存できません');assert.equal(await raw(tab),slim);
   const download=tab.waitForEvent('download');await tab.locator('#saveAlert button',{hasText:'JSONを保存'}).click();assert.equal(JSON.parse(await fs.readFile(await (await download).path(),'utf8')).title,'入らない');
   // 保存できないまま再読込を繰り返しても、控えから続けられ、控えは増えない。
-  await tab.reload();await tab.click('#addText');await tab.reload();assert.equal(await tab.locator('#layers option').count(),JSON.parse(slim).pages[0].blocks.length+1);assert.ok(await tab.locator('#saveOthers').isHidden());assert.equal(await tab.inputValue('#docTitle'),'入らない');await tab.locator('#saveAlert').filter({hasText:'保存容量を超えた'}).waitFor();
+  await tab.reload();await tab.click('#addText');await tab.reload();assert.equal(await tab.locator('#layers option,#noteLayers option').count(),JSON.parse(slim).pages[0].blocks.length+1);assert.ok(await tab.locator('#saveOthers').isHidden());assert.equal(await tab.inputValue('#docTitle'),'入らない');await tab.locator('#saveAlert').filter({hasText:'保存容量を超えた'}).waitFor();
   await quota();await title('入った');await tab.locator('#saveBox[data-state=saved]').waitFor();assert.ok(await tab.locator('#saveAlert').isHidden());
   const last=JSON.parse(await raw(tab));assert.deepEqual([last.title,Boolean(last.pages[0].before)],['入った',true]);
  },

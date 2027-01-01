@@ -57,9 +57,10 @@
  <footer>テキスト・図形・ペンはAIへの指示です。PDFには残りません。生成すると、ページの内容が<span id="sentTo">OpenAIのCodexへ送られます。</span></footer>
 </article>
 <aside class="panel">
-<h2>ブロック</h2><select id="layers" size="5" aria-label="ブロック一覧"></select>
+ <section id="noteBox" class="list-box" aria-labelledby="noteHead"><h2 id="noteHead">AIへの指示</h2><p class="hint">AIに伝える内容です。PDFには出ません。</p><select id="noteLayers" size="4" aria-label="指示の一覧"></select><p id="noNotes">このページに指示はありません。</p></section>
+ <section id="blockBox" class="list-box" aria-labelledby="blockHead"><h2 id="blockHead">ブロック</h2><p class="hint">PDFに出る、ページの中身です。</p><select id="layers" size="5" aria-label="ブロック一覧"></select></section>
+ <div id="arrange" class="line"><button id="back">背面へ</button><button id="front">前面へ</button><button id="delete" title="Deleteキーでも削除できます">削除</button></div>
  <div id="inspector"></div>
- <div class="line"><button id="back">背面へ</button><button id="front">前面へ</button><button id="delete">削除</button></div>
 </aside>
 </main>
 <dialog id="typePicker" aria-labelledby="pickerTitle"></dialog>
