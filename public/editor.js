@@ -1,6 +1,6 @@
 (() => {
  "use strict";
- const M=PdfModel,D=PdfDesign,G=PdfGeneration,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+ const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
  const SVG="http://www.w3.org/2000/svg",stage=$('stage'), key='simple-pdf-maker-project.v1';let doc=M.fresh(),pi=0,sel=null,drawing=false,scale=1,drag=null,undo=[],redo=[];
  let restoreFailed=false;
  const notify=(text='',error=false)=>{$('notice').textContent=text;$('notice').dataset.error=String(error)};
@@ -62,7 +62,8 @@
   for(const [k,v] of Object.entries({points:points.join(' '),stroke:b.color,'stroke-width':b.stroke,'stroke-linecap':'round','stroke-linejoin':'round',fill:'none'}))svgpath.setAttribute(k,v);
   svg.append(svgpath);return svg;
  }
- function blockEl(b,interactive){
+ // design は、そのページに効く共通デザイン。表とグラフは、元データからここで描く。
+ function blockEl(b,interactive,design){
   const el=make('div','block'+(interactive?' preview-block':''));
   geom(el,b);
   if(b.note){el.classList.add('note');if(b.done)el.classList.add('done')}
@@ -78,13 +79,14 @@
   }else if(b.type==='image'){
    const img=make('img');img.src=b.src;img.alt='';img.draggable=false;el.append(img)
   }else if(b.type==='ink')el.append(svgLine(b));
+  else if(b.type==='part')el.append(P.element(b,design));
   return el;
  }
  // プレビュー、印刷、AIへ渡す画像で、同じ書体と行間を使う。
  function applyType(el,p){const design=D.of(doc,p);el.style.fontFamily=D.family(design);el.style.setProperty('--line',D.lineHeight(design))}
  function paperEl(p,blocks,background=p.background,cls='paper'){
   const paper=make('section',cls);Object.assign(paper.style,{width:px(doc.width),height:px(doc.height),background});
-  applyType(paper,p);paper.append(...blocks.map(b=>blockEl(b,false)));return paper;
+  applyType(paper,p);paper.append(...blocks.map(b=>blockEl(b,false,D.of(doc,p))));return paper;
  }
  function stageLayout(){
   scale=$('zoom').value==='fit'?Math.min(1,Math.max(.1,($('work').clientWidth-40)/doc.width)):Number($('zoom').value);
@@ -109,7 +111,7 @@
  function renderStage(){
   renderCompare();stageLayout();
   const shown=[...G.finished(page()),...($('showNotes').checked?page().blocks.filter(b=>b.note&&(!b.done||b.id===sel)):[])];
-  stage.replaceChildren(...shown.map(b=>blockEl(b,true)));
+  stage.replaceChildren(...shown.map(b=>blockEl(b,true,D.of(doc,page()))));
   // 範囲指定の対象になる要素を示す。
   const targets=$('showNotes').checked&&!page().locked?G.range(doc,page()).targets:[];
   for(const el of stage.children)if(targets.some(b=>b.id===el.dataset.id))el.classList.add('in-range');
@@ -128,7 +130,7 @@ stage.classList.toggle('drawing',drawing);
   const b=selected(),box=$('inspector');box.replaceChildren();
   $('layers').replaceChildren();
   for(const q of [...page().blocks].reverse()){
-   const o=make('option');o.value=q.id;o.textContent=(q.note?(q.done?'［反映済み］':'［指示］'):'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);$('layers').append(o);
+   const o=make('option');o.value=q.id;o.textContent=(q.note?(q.done?'［反映済み］':'［指示］'):'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);$('layers').append(o);
   }
   $('layers').value=sel??'';
   for(const key of ['back','front','delete'])$(key).disabled=!b;
@@ -144,6 +146,7 @@ stage.classList.toggle('drawing',drawing);
    else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>b.level=v)},box,{options:[...(b.level?[]:[['',`元の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
    input('文字色',b.color,'color',v=>set('color',v),box);input('太字',b.bold,'checkbox',v=>set('bold',v),box);
   }
+  if(b.type==='part'){const hint=make('p');hint.textContent=P.labels[b.part]+'は、位置と大きさを変えられます。棒の長さや合計は、元の数値から計算しています。';box.append(hint)}
   if(b.type==='shape')input('形',b.shape,'select',v=>set('shape',v),box,{options:[['rect','長方形'],['round','角丸'],['ellipse','楕円']]});
   if(['shape','text'].includes(b.type)){
    input('塗り',M.hex(b.fill,'#ffffff'),'color',v=>set('fill',v),box);
@@ -205,7 +208,7 @@ stage.classList.toggle('drawing',drawing);
   const b=drag.b,a=drag.before;
   if(drag.mode==='resize'){b.w=M.clamp(a.w+dx,8,4800);b.h=M.clamp(a.h+dy,8,4800)}
   else{b.x=Math.round(M.clamp(a.x+dx,-b.w+8,doc.width-8));b.y=Math.round(M.clamp(a.y+dy,-b.h+8,doc.height-8))}
-  const el=stage.querySelector('.selected');if(el){geom(el,b);if(b.type==='ink')el.querySelector('svg')?.replaceWith(svgLine(b))}
+  const el=stage.querySelector('.selected');if(el){geom(el,b);if(b.type==='ink')el.querySelector('svg')?.replaceWith(svgLine(b));if(b.type==='part')el.querySelector('.part').replaceWith(P.element(b,D.of(doc,page())))}
  });
  function end(e,cancel=false){
   if(!drag||drag.pointer!==e.pointerId)return;
@@ -220,7 +223,7 @@ stage.classList.toggle('drawing',drawing);
  field('docTitle',v=>change(()=>doc.title=v.trim()||'無題の資料'));
  field('pageTitle',v=>change(()=>page().title=v.trim()||'無題のページ'));
  field('background',v=>change(()=>{page().background=v;delete page().tone}));field('zoom',renderStage);
- field('size',v=>{if(v==='custom')return; const [w,h]=v.split(',').map(Number);change(()=>{const sx=w/doc.width,sy=h/doc.height;for(const p of doc.pages)for(const b of p.blocks){b.x=Math.round(b.x*sx);b.y=Math.round(b.y*sy);b.w=Math.max(8,Math.round(b.w*sx));b.h=Math.max(8,Math.round(b.h*sy));if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}doc.width=w;doc.height=h})});
+ field('size',v=>{if(v==='custom')return; const [w,h]=v.split(',').map(Number);change(()=>{const sx=w/doc.width,sy=h/doc.height;for(const p of doc.pages)for(const b of p.blocks){b.x=Math.round(b.x*sx);b.y=Math.round(b.y*sy);b.w=Math.max(8,Math.round(b.w*sx));b.h=Math.max(8,Math.round(b.h*sy));if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}doc.width=w;doc.height=h});notifyCut()});
  field('layers',v=>{sel=v;render()});
  on('addPage',()=>change(()=>{doc.pages.splice(pi+1,0,M.freshPage(doc.pages.length+1));pi++;sel=null}));
  on('dupPage',()=>change(()=>{const p=M.copy(page());delete p.candidate;if(p.title.length+'（複製）'.length<=M.limits.title)p.title+='（複製）';for(const b of p.blocks)b.id=M.id();doc.pages.splice(pi+1,0,p);pi++;sel=null}));
@@ -254,7 +257,7 @@ stage.classList.toggle('drawing',drawing);
    const reason=error instanceof SyntaxError?'JSONの書式を確認してください。':error.message;
    throw new Error('JSONを読み込めません。'+reason+' 現在の資料は変更していません。');
   }
-  change(()=>{doc=model;pi=0;sel=null;notify('JSONを読み込みました')});
+  change(()=>{doc=model;pi=0;sel=null;notify('JSONを読み込みました')});notifyCut('JSONを読み込みました。');
  });
  readFile('pptx',async f=>{
   if(f.size>24*1024*1024)throw Error('PPTXは24 MiBまでです');
@@ -298,20 +301,27 @@ stage.classList.toggle('drawing',drawing);
    e.preventDefault();const next=tabs[(to+tabs.length)%tabs.length][0];showTab(next);$(next).focus();
   });
  });
- // 画面外に実寸で並べ、各文章に必要な高さを測る。
+ // 画面外に実寸で並べ、各文章と部品に必要な高さを測る。横に収まらない部品は、どの高さでも足りないとみなす。
  function textHeights(blocks,p){
-  const texts=blocks.filter(b=>b.type==='text'&&!b.note),paper=paperEl(p,texts,'','paper measure');document.body.append(paper);
-  const heights=new Map(texts.map((b,i)=>[b.id,paper.children[i].firstChild.offsetHeight]));paper.remove();return heights;
+  const texts=blocks.filter(b=>['text','part'].includes(b.type)&&!b.note),paper=paperEl(p,texts,'','paper measure');document.body.append(paper);
+  const heights=new Map(texts.map((b,i)=>[b.id,paper.children[i].firstChild.offsetHeight])),narrow=new Set(texts.filter((b,i)=>paper.children[i].firstChild.dataset.fits==='false').map(b=>b.id));paper.remove();return Object.assign(heights,{narrow});
  }
- const overflowIds=()=>doc.pages.map(p=>{if(p.locked)return [];const blocks=(p.candidate??p).blocks,need=textHeights(blocks,p);return blocks.filter(b=>need.get(b.id)>b.h+2)});
+ const tooBig=(p,blocks)=>{const need=textHeights(blocks,p);return blocks.filter(b=>need.get(b.id)>b.h+2||need.narrow.has(b.id))};
+ const overflowIds=()=>doc.pages.map(p=>p.locked?[]:tooBig(p,(p.candidate??p).blocks));
+ // 表やグラフが切れるページを知らせる。切れたままPDFに出ると、行や数値が抜けるため。
+ function notifyCut(before=''){
+  const pages=doc.pages.flatMap((p,i)=>tooBig(p,G.finished(p)).some(b=>b.type==='part')?[i+1]:[]);
+  if(pages.length)notify(`${before}${pages.join('、')}ページ目に、枠に収まらない表かグラフがあります。枠を大きくするか、文字サイズを小さくしてください。`,true);
+  return pages.length>0;
+ }
  // 枠に収まらない文字のあるページ。段階のない文字は、known にない（新しくあふれた）ときだけ数える。
- const overflowing=known=>overflowIds().flatMap((over,i)=>over.some(b=>b.level||(known&&!known.has(b.id)))?[i+1]:[]);
+ const overflowing=known=>overflowIds().flatMap((over,i)=>over.some(b=>b.level||b.type==='part'||(known&&!known.has(b.id)))?[i+1]:[]);
  // 見た目の設定を変え、あふれる文字があれば知らせる。枠は動かさない。
  function restyle(f){
   const known=new Set(overflowIds().flat().map(b=>b.id));change(f);
   const pages=overflowing(known);notify(pages.length?overflowMessage(pages):'',pages.length>0);
  }
- const overflowMessage=pages=>`${pages.join('、')}ページ目に、枠に収まらない文字があります。「AIによる生成」で整えるか、文字サイズや行間を小さくしてください。`;
+ const overflowMessage=pages=>`${pages.join('、')}ページ目に、枠に収まらない文字があります（表とグラフの中を含む）。「AIによる生成」で整えるか、文字サイズや行間を小さくしてください。`;
 
  // AIによる生成
  let busy=null;
@@ -381,7 +391,7 @@ stage.classList.toggle('drawing',drawing);
   if(results.size)messages.push((mode==='all'&&work.length>1?`${results.size}ページの修正案ができました。`:`${work[0]+1}ページ目の修正案ができました。`)+'見比べて選んでください。採用するまで、元の内容は変わりません。');
   if(failed.length)messages.push(`${failed.join('、')}ページ目は${mode==='all'?'修正':'生成'}できませんでした。元の内容は変わっていません。${stopped??[...new Set(errors.values())].join(' ')}`);
   const dropped=[...results].filter(([,r])=>r.dropped).map(([i])=>i+1);
-  if(dropped.length)messages.push(`${dropped.join('、')}ページ目で、画像や手描きが外されました。意図と違うときは「やり直し」を使ってください。`);
+  if(dropped.length)messages.push(`${dropped.join('、')}ページ目で、画像、手描き、表、グラフのどれかが外されました。意図と違うときは「やり直し」を使ってください。`);
   const over=overflowing().filter(n=>results.has(n-1));if(over.length)messages.push(overflowMessage(over));
   notify(messages.join('\n'),failed.length>0);
  }
@@ -407,7 +417,7 @@ stage.classList.toggle('drawing',drawing);
    return paperEl(p,G.finished(p));
   }));
  }
- on('print',()=>{if(doc.pages.some(p=>p.candidate))notify('まだ採用していない修正案があります。そのページは、修正前の内容がPDFに出ます。',true);buildPrinter();window.print()});window.addEventListener('beforeprint',buildPrinter);
+ on('print',()=>{if(doc.pages.some(p=>p.candidate))notify('まだ採用していない修正案があります。そのページは、修正前の内容がPDFに出ます。',true);else notifyCut();buildPrinter();window.print()});window.addEventListener('beforeprint',buildPrinter);
  window.addEventListener('resize',()=>{if(!drag)renderStage()});window.addEventListener('keydown',e=>{
   if(e.target.matches('input,select,textarea,button')||drag||busy)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?history(undo,redo):history(redo,undo)}

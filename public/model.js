@@ -1,6 +1,7 @@
 (function(root){
   "use strict";
   const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign;
+  const P=typeof module!=="undefined"?require('./parts.js'):root.PdfParts;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const num=(x,d)=>Number.isFinite(Number(x))?Number(x):d;
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
@@ -20,9 +21,11 @@
   function pageBody(p,page,title,design){
     if(!Array.isArray(p?.blocks))throw new Error(page+'の blocks がありません。');
     if(p.blocks.length>limits.blocks)throw new Error(`${page}のブロックは${limits.blocks}個までです（現在${p.blocks.length}個）。`);
+    const parts=p.blocks.filter(s=>s?.type==='part').length;
+    if(parts>P.limits.perPage)throw new Error(`${page}の表とグラフは、合わせて${P.limits.perPage}個までです（現在${parts}個）。`);
     return {title:checkedString(p.title,title,limits.title,page+'の見出し'),background:hex(p.background,'#ffffff'),...(D.tones.includes(p.tone)?{tone:p.tone}:{}),blocks:p.blocks.map((s,j)=>{
       const where=`${page}の${j+1}番目のブロック：`;
-      if(!['text','shape','image','ink'].includes(s?.type))throw new Error(where+'未対応の種類です。');
+      if(!['text','shape','image','ink','part'].includes(s?.type))throw new Error(where+'未対応の種類です。');
       const b={id:id(),type:s.type,x:clamp(num(s.x,20),-4800,4800),y:clamp(num(s.y,20),-4800,4800),w:clamp(num(s.w,200),8,4800),h:clamp(num(s.h,70),8,4800)};
       if(s.type==='text') Object.assign(b,{text:checkedString(s.text,'',limits.text,where+'本文'),font:clamp(num(s.font,24),8,180),color:hex(s.color,'#1e2230'),fill:hex(s.fill,'transparent'),bold:s.bold===true});
       if(s.type==='shape') Object.assign(b,{shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:hex(s.fill,'#dcecfb')});
@@ -40,6 +43,7 @@
         });
         b.color=hex(s.color,'#ce2545'); b.stroke=clamp(num(s.stroke,4),1,22);
       }
+      if(s.type==='part')Object.assign(b,P.normalize(s,where));
       D.extras(s,b,design);
       return b;
     })};
