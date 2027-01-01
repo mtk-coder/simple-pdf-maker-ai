@@ -97,6 +97,10 @@ def assemble(settings, data, notes, label):
         tools("finish_page")
 
 
+def drawn(b):
+    return b.get("kind") == "手描き"
+
+
 def untyped(tools, data, notes):
     """種類を選ばない、新しいページ。今の方法の模擬と同じ紙面を、ツールで組み立てる。「4月=1200」があればグラフと表も置く。"""
     def place(name, **args):
@@ -119,8 +123,13 @@ def untyped(tools, data, notes):
             place("put_chart", **box, y=270, h=300, title="指示のグラフ", kind="bar", categories=[k for k, _ in pairs], series=[{"name": "", "values": [float(v) for _, v in pairs]}], sources=["n1"])
             place("put_table", **box, y=590, h=200, title="指示の表", columns=["項目", "値"], rows=[list(p) for p in pairs], sources=["n1"])
         for n, b in enumerate(b for b in data["blocks"] if b["type"] == "asset"):
-            place("put_asset", asset=n + 1, x=48, y=800 if pairs else 500, w=200, h=100)
-    tools("finish_page")
+            if drawn(b) and "図形を消して" in notes:
+                tools("remove_asset", asset=n + 1, note_ref="n1")
+            elif not (drawn(b) and "図形を忘れて" in notes):
+                place("put_asset", asset=n + 1, x=48, y=800 if pairs else 500, w=200, h=100)
+    # 描いた図形を忘れると1度断られる。それでも置かないときは、アプリが元の場所に残す。
+    if not tools("finish_page")["ok"]:
+        tools("finish_page")
 
 
 def home(name):
@@ -162,9 +171,11 @@ def account(args):
 
 
 def reply(data, notes):
-    """ツールを使わない方法の返答。"""
+    """ツールを使わない方法の返答。描いた図形は「図形を消して」で消し、「図形を忘れて」では何も知らせずに落とす。"""
+    lines = [b["asset"] for b in data["blocks"] if drawn(b)]
+    gone = {"removed": lines if "図形を消して" in notes else []} if lines else {}
     if data.get("area"):
-        targets = [b for b in data["blocks"] if b["target"]]
+        targets = [b for b in data["blocks"] if b["target"] and not drawn(b)]
         # 範囲外への書き込みも混ぜ、アプリ側で防げることを確かめる。
         blocks = [block(**{k: b[k] for k in "xywh"}, text=f"直した文章{b['number']}", replaces=b["number"]) for b in targets]
         blocks.insert(0, block(type="shape", x=0, y=0, w=2000, h=2000, fill="surface", replaces=99))
@@ -178,7 +189,7 @@ def reply(data, notes):
             edits += [dict(target=part["number"], op="remove", key=k, value="") for k in re.findall(r"-(r\d+)", notes)]
             blocks = [b for b in blocks if b["replaces"] != part["number"]] + [block(type="asset", asset=part["asset"], replaces=part["number"], **{k: part[k] for k in "xywh"})]
             more = {"edits": edits, "unable": ["折れ線に変える"] if "折れ線" in notes else []}
-        return {"blocks": [] if "消して" in notes and not part else blocks, **more}
+        return {"blocks": [] if "消して" in notes and not part else blocks, **more, **gone}
     blocks = [
         block(type="shape", x=0, y=0, w=data["width"], h=140, fill="accent"),
         block(y=40, h=70, text=f"生成した表題{data['page']}", level="h1"),
@@ -186,10 +197,10 @@ def reply(data, notes):
         block(y=200, h=20, text="5種類以外の大きさ", level="huge", fontSize=55),
         block(y=220, h=40, text="次の見出し", level="h2", color="accent"),
     ]
-    blocks += [block(type="asset", asset=n + 1, y=500, w=200, h=100) for n in range(data["assetCount"])]
+    blocks += [block(type="asset", asset=n + 1, y=500, w=200, h=100) for n in range(data["assetCount"]) if n + 1 not in lines or not re.search("図形を(消して|忘れて)", notes)]
     if "空" in notes:
         blocks = []
-    return {"blocks": blocks}
+    return {"blocks": blocks, **gone}
 
 
 def main():
@@ -207,7 +218,7 @@ def main():
     prompt = sys.stdin.buffer.read().decode("utf-8")
     args = sys.argv[1:]
     data = json.loads(re.search(r"<page_data>\n(.*)\n</page_data>", prompt, re.S).group(1))
-    notes = " ".join(n.get("text", "") for n in data["notes"])
+    notes = " ".join(n.get("text") or n.get("description", "") for n in data["notes"])
     if "未ログイン" in notes or (home("auth") and not home("auth").exists()):
         sys.exit("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.")
     if "上限" in notes:
