@@ -15,6 +15,7 @@
 | 範囲指定、前後比較、ページ固定の画面操作 | `node tests/review-browser.cjs`（Codexは模擬） | 実装済み |
 | 左側のタブ、h1〜h5の大きさ、以前の資料とPPTXの大きさ | `node tests/sizes-browser.cjs`（Codexは模擬） | 実装済み |
 | 部品の検証、計算、AIの返答との関係 | `node --test tests/parts.test.cjs` | 実装済み |
+| グラフの角度、線、積み上げ、2つの軸、順位の計算と、桁区切りの既定 | `node --test tests/charts.test.cjs` | 実装済み |
 | 部品の画面操作、前後比較、固定、PDF出力 | `node tests/parts-browser.cjs`（Codexは模擬）。`SHOTS` にフォルダーを指定すると、画像とPDFを残す | 実装済み |
 | 種類の定義、ツール、数値の確認、MCPサーバー | `py -3 -m unittest discover -s tests -p test_slide_tools.py`（上の `discover` にも含まれる。Codexは模擬） | 実装済み |
 | 種類と入力の保存、検証、検索、貼り付けの読み取り | `node --test tests/types.test.cjs` | 実装済み |
@@ -25,6 +26,7 @@
 | JSONの上限と不正な要素、以前の形式 | `node --test tests/model.test.cjs tests/recovery.test.cjs` | 実装済み |
 | JSONの読込と自動保存の復旧の画面操作 | `node tests/json-import.cjs`、`node tests/recovery-browser.cjs`（Codexは模擬） | 実装済み |
 | 残りの文章、表、カード、素材の46種類の生成、採用、PDF、テーマ | `node tests/stage2-browser.cjs`（Codexは模擬。見本の入力は `tests/type-samples.json`） | 実装済み |
+| 段階3の種類の生成、採用、PDF、手直し | `node tests/stage3-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | カード、計算する列、右パネルでの手直し | `node tests/cards-browser.cjs`（Codexは模擬）。`SHOTS` にフォルダーを指定すると、画像とPDFを残す | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 
@@ -100,6 +102,8 @@
 - 棒の長さが数値に比例し、0の線から始まる。0、負の値、小数、値なし、大きな数値でも同じ。
 - 棒どうし、文字どうしが重ならない。長い名前を省かない。
 - 合計と計算する列が、桁区切り、全角、小数、負の値でも正しく、元の欄と桁区切りの書き方がそろう。
+- 円の角度の合計が360度で、割合どおりになる。折れ線は値のない所で切れる。積み上げの長さは数値に比例し、合計に一致する。複合の左右の目盛りは、線と0の高さがそろう。
+- 新しい表とカードの金額と数量に桁区切りが付き、年、番号、電話番号、型番、郵便番号には付かない。以前の資料と「付けない」の資料は変わらない。
 - カードに載せた画像は1回だけ描かれ、生成、採用、範囲指定、全ページ修正、複製の後もカードに残る。
 - 右パネルで直すと、画面、合計、棒の長さが変わる。使えない値は元に戻り、資料は変わらない。行を足しても消しても、強調は同じ行に付いたまま。
 - 不正な元データと上限超えを、場所を付けて断り、今の資料を変えない。

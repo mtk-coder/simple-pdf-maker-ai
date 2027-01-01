@@ -24,10 +24,13 @@
   }
 
   // ---- 選択画面 ----
-  // 見本図。80×44の枠に、定義の四角を並べる。1と3と4は強調、2は控えめな面。
+  // 見本図。80×44の枠に、定義の四角を並べる。文字列で始まるものは線で、3つ目が true なら塗る。
   function sketch(type){
     const svg=document.createElementNS(SVG,'svg');svg.setAttribute('viewBox','0 0 80 44');svg.setAttribute('aria-hidden','true');
     for(const [x,y,width,height,tone] of type.sketch??[]){
+      if(typeof x==='string'){
+        const line=document.createElementNS(SVG,'path');line.setAttribute('d',x);line.setAttribute('class',(width?'tone':'stroke')+y);if(height)line.setAttribute('stroke-width',height);svg.append(line);continue;
+      }
       const r=document.createElementNS(SVG,'rect');
       for(const [k,v] of Object.entries({x,y,width,height,rx:Math.min(1.5,width/2,height/2),class:'tone'+tone}))r.setAttribute(k,v);
       svg.append(r);
