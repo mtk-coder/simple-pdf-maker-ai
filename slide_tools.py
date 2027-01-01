@@ -18,6 +18,13 @@ ERAS = [("令和", 2019, 5, 1), ("平成", 1989, 1, 8), ("昭和", 1926, 12, 25)
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {
     "once": 1, "twice": 2, "first": 1, "second": 2, "third": 3, "fourth": 4}
+# はい・いいえと、対応の有無の書き方。キーは compare グループの「印の書き方」の表示名。
+DONE_MARKS = {"○×": ("○", "×"), "✓": ("✓", "—"), "言葉": ("済み", "未"), None: ("☑", "☐")}
+HAS_MARKS = {"○×": ("○", "×"), "✓": ("✓", "—"), "言葉": ("対応", "非対応")}
+YES, NO = {"○", "〇", "◯", "✓", "✔", "☑", "はい", "あり", "有", "対応"}, {"×", "✕", "✗", "いいえ", "なし", "無", "非対応", "未対応"}
+# カードの配置。public/parts.js の CARD と同じ。
+CARD = {"gap": 16, "arrow": 34, "pad": 14, "least": 150}
+BUNDLE = "cards"  # 1つずつの入力項目（メリットとデメリットなど）を、まとめてカードにするときの data_ref
 LARGE = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9, "trillion": 10 ** 12}
 
 
@@ -182,6 +189,29 @@ def same_numbers(before, after):
     return all(found(v, need + extra) for v in digits) and all(v == 1 or found(v, digits + words) for v in need)
 
 
+def keeps_numbers(before, after):
+    """日本語の言い換えで、数と桁の単位が同じか。"""
+    pairs = ((western(before), western(after)), (western(after), western(before)))
+    return all(any(near(raw * scale, r * s) for r, s in numbers(b)) for a, b in pairs for raw, scale in number_cells(a))
+
+
+def char_width(text, size):
+    return sum(.62 if ord(c) < 256 or 0xff61 <= ord(c) <= 0xff9f else 1 for c in text) * size
+
+
+def line_count(text, size, width):
+    """折り返した後の行数。"""
+    count = 0
+    for part in text.split("\n"):
+        used, count = 0, count + 1
+        for c in part:
+            step = char_width(c, size)
+            if used and used + step > width:
+                used, count = 0, count + 1
+            used += step
+    return count
+
+
 def unverified(text, sources, in_english=False):
     """入力に見当たらない数値。「3つのポイント」や項目の番号は数えない。"""
     text = re.sub(r"(?<=\d),(?=\d{3})", "", english(text) if in_english else plain(text))
@@ -244,6 +274,12 @@ def _shown(field, value, assets, era=None):
     return value.strip()
 
 
+def _rows(field, value, assets, era):
+    """行の入力を、列のキーで引ける形にする。空の行は除く。"""
+    rows = [{c["key"]: _shown(c, row.get(c["key"]), assets, era) for c in field["columns"]} for row in value if isinstance(row, dict)]
+    return [row for row in rows if any(v is not None for v in row.values())]
+
+
 def _words(field, shown):
     """紙面にそのまま載るはずの、短い文、日付、数値。行では、1列目の短い文だけを見る。"""
     if field["type"] in ("text", "date", "number") and field.get("shown") is not False:
@@ -278,6 +314,7 @@ def context(request, definitions):
             layers[layer][field["key"]] = {"ref": ref, "label": field["label"],
                                            **(shown if isinstance(shown, dict) else {"value": shown})}
             form[ref] = {"layer": layer, "key": field["key"], "label": field["label"], "type": field["type"], "shown": shown,
+                         **({"columns": field["columns"], "rows": _rows(field, values[field["key"]], len(assets), era)} if field["type"] == "rows" else {}),
                          "raw": values[field["key"]], "words": _words(field, shown), "from": field.get("from", {}).get("field")}
     texts = {**{r: json.dumps(f["shown"], ensure_ascii=False) for r, f in form.items()},
              **{f"n{i}": n["text"] for i, n in enumerate(request["notes"], 1) if isinstance(n.get("text"), str)},
@@ -368,7 +405,22 @@ class Page:
             self.all_numbers += [(raw * u, 1) for u in units for raw, scale in self.all_numbers if scale == 1] + [(h - 12, 1) for h in hours]
         self.all_text = squeeze(" ".join([*data["texts"].values(), *data["common"]]))
         self.chart_refs = [r for r, f in self.form.items() if f["type"] == "numberTable"] if "put_chart" in data["tools"] else []
-        self.table_refs = [r for r, f in self.form.items() if f["type"] == "table"] if "put_table" in data["tools"] else []
+        self.table_refs = [r for r, f in self.form.items() if f["type"] == "table" or self.mapped("put_table", f) is not None] if "put_table" in data["tools"] else []
+        self.table_refs = [r for r in self.table_refs if self.form[r]["type"] != "rows" or all(len(c) <= self.limits["cell"] for row in self.table_of(r)["rows"] for c in row)]
+        self.card_refs = [r for r, f in self.form.items() if self.mapped("put_cards", f) is not None]
+        if any(f["key"] in data["tools"].get("put_cards", {}).get("fields", []) for f in self.content()):
+            self.card_refs.append(BUNDLE)
+        self.card_refs = [r for r in self.card_refs if all(len(c.get("body", "")) <= self.limits["body"] for c in self.cards_of(r))]
+        writing = {**data["theme"].get("writing", {}), **{f["key"]: 1 for f in self.form.values() if f["layer"] == "group" and f["key"] in ("tone", "amount")}}
+        # 文体、情報量、言葉の決まりがあるときだけ、入力の文章をAIが言い換えられる。数値は変えられない。
+        self.rewrites = data["english"] or bool({"tone", "amount", "formality"} & set(writing)) or bool({"useWords", "avoidWords"} & set(data["theme"].get("notation", {})))
+
+    def content(self):
+        return [f for f in self.form.values() if f["layer"] == "content"]
+
+    def mapped(self, tool, field):
+        """入力項目から部品への写し方。なければ None。"""
+        return self.data["tools"].get(tool, {}).get("from", {}).get(field["key"]) if field["layer"] == "content" else None
 
     def definitions(self):
         lim, refs = self.limits, sorted(self.data["texts"])
@@ -387,7 +439,8 @@ class Page:
             tools.append(("put_asset", "今のページにある画像、手描き、表、グラフを番号で置く。fit は画像だけに使い、contain は全体を見せ、cover は枠いっぱいに切り抜く。",
                           obj({**BOX, "asset": {"type": "integer", "enum": list(range(1, len(self.data["assets"]) + 1))},
                                "fit": {"type": "string", "enum": ["contain", "cover"]}}, ("fit",))))
-        english_labels = {"labels": {"type": "array", "maxItems": 200, "description": "英語の表記。from は data_ref の見出し、項目、セル、単位、出典の元の言葉、to はその英語。数値だけのセルは書かない。単位の桁も同じにする（万円は 10,000 yen）",
+        english_labels = {"labels": {"type": "array", "maxItems": 200, "description": "言い換え。文体、情報量、言葉の決まりに合わせるときだけ使う。from は data_ref のセルの元の言葉、to は言い換えた文。数値は変えない",
+                                     "items": obj({"from": text_arg(lim["cell"]), "to": text_arg(lim["cell"])})}} if self.rewrites and not self.data["english"] and self.data["tools"].get("put_table", {}).get("from") else {"labels": {"type": "array", "maxItems": 200, "description": "英語の表記。from は data_ref の見出し、項目、セル、単位、出典の元の言葉、to はその英語。数値だけのセルは書かない。単位の桁も同じにする（万円は 10,000 yen）",
                                      "items": obj({"from": text_arg(lim["cell"]), "to": text_arg(lim["cell"])})}} if self.data["english"] else {}
         sourced = {"sources": {"type": "array", "items": {"type": "string", "enum": refs or ["なし"]}, "minItems": 1, "maxItems": 20,
                                "description": "数値の出どころの番号"}}
@@ -398,8 +451,16 @@ class Page:
                 "columns": {"type": "array", "items": text_arg(lim["label"]), "minItems": 1, "maxItems": lim["columns"]},
                 "rows": {"type": "array", "items": {"type": "array", "items": text_arg(lim["cell"]), "maxItems": lim["columns"]}, "minItems": 1, "maxItems": lim["rows"]},
                 "total": {"type": "array", "items": {"type": "string"}, "maxItems": lim["columns"], "description": "合計の行を出す列の見出し。合計はアプリが計算する"}, **sourced}
+            kind = self.data["tools"]["put_table"].get("computed")
+            if kind and not self.table_refs:
+                own["calculate"] = {"type": "array", "items": {"type": "string"}, "maxItems": lim["columns"], "description": {
+                    "product": "数量と単価の列の見出し。掛けた金額の列と合計を、アプリが計算して右端に足す", "sum": "点の列の見出し。行ごとの合計の列を、アプリが計算して右端に足す"}[kind]}
+            if kind == "product" and not self.group_value("currency"):
+                own["unit"] = text_arg(lim["unit"], "入力にある金額の単位")
             tools.append(("put_table", "表を1つ置く。" + ("中身は data_ref の入力から、アプリがそのまま写す。" if self.table_refs else number_note),
-                          obj({**style, **own, **english_labels}, ("emphasis", "source", "total", "labels"))))
+                          obj({**style, **own, **english_labels}, ("emphasis", "source", "total", "labels", "calculate", "unit"))))
+        if "put_cards" in self.data["tools"]:
+            tools.append(self.cards_tool(sourced))
         if "put_chart" in self.data["tools"]:
             style = {**BOX, "kind": {"type": "string", "enum": self.data["tools"]["put_chart"]["kind"]}, "title": text_arg(lim["title"]),
                      "direction": {"type": "string", "enum": ["vertical", "horizontal"]},
@@ -470,7 +531,11 @@ class Page:
             elif field["type"] in ("table", "numberTable"):
                 lost = ref not in self.used
             else:
-                lost = any(not self.on_page(field, w, page) for w in field["words"])
+                lost = ref not in self.used and any(not self.on_page(field, w, page) for w in field["words"])
+                if self.mapped("put_cards", field) and not field["words"]:
+                    lost = ref not in self.used  # 数値が主役の行は、部品で使ったかを見る
+                elif field["key"] in self.data["tools"].get("put_cards", {}).get("fields", []) and field["layer"] == "content" and BUNDLE not in self.used:
+                    lost = not self.on_page(field, field["shown"], page)
             if lost:
                 out.append(field["label"])
         return out
@@ -523,8 +588,7 @@ class Page:
         box, size = self.box(args), self.data["sizes"][args["level"]]
         inset = self.data["headingInset"] if args["level"] in ("h1", "h2") and args.get("fill", "none") == "none" and not args.get("color", "text").startswith("on") else 0
         room = max(size, box["w"] - 10 - inset)
-        width = lambda line: sum(.62 if ord(c) < 256 or 0xff61 <= ord(c) <= 0xff9f else 1 for c in line) * size
-        lines = sum(max(1, math.ceil(width(line) / room)) for line in args["text"].split("\n"))
+        lines = sum(max(1, math.ceil(char_width(line, size) / room)) for line in args["text"].split("\n"))
         need = math.ceil(lines * size * self.data["lineHeight"] + 8)
         if need > box["h"] + 2 and args["text"] not in self.tight:
             self.tight.add(args["text"])
@@ -537,7 +601,7 @@ class Page:
         self.parts.append({"type": "shape", **self.box(args, free=True), "shape": args["shape"], "fill": args["fill"]})
 
     def put_asset(self, args):
-        box, asset = self.box(args), self.data["assets"][args["asset"] - 1]
+        box, asset = self.box(args, free=self.data["tools"].get("put_asset", {}).get("bleed", False)), self.data["assets"][args["asset"] - 1]
         if args["asset"] in self.placed:
             raise Refused(f"asset: {args['asset']} はもう置いてあります")
         part = {"type": "asset", "asset": args["asset"]}
@@ -566,29 +630,89 @@ class Page:
 
     def add_part(self, kind, args, data):
         if sum(p["type"] == "part" for p in self.parts) >= self.limits["perPage"]:
-            raise Refused(f"表とグラフは、1ページに{self.limits['perPage']}個までです")
+            raise Refused(f"表、グラフ、カードは、合わせて1ページに{self.limits['perPage']}個までです")
         box = self.box(args)
         if self.data["english"]:
-            data = {**self.translate(kind, data, args.get("labels", [])), "lang": "en"}
+            data = {**(data if kind == "cards" else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
+        elif args.get("labels"):
+            data = self.translate(kind, data, args["labels"])
         if kind == "table":
-            size = self.data["sizes"]["h4"]
-            rows = len(data["rows"]) + 1 + any(c.get("total") for c in data["columns"])
-            need = math.ceil(rows * (size * self.data["lineHeight"] + 13) + (size * 1.4 + 6) * bool(data["title"]) + (self.data["sizes"]["h5"] * 1.4 + 6) * bool(data["source"]))
+            need = self.table_height(data, box["w"])
+        elif kind == "cards":
+            need, most = self.cards_height(data, box["w"])
+            if box["h"] > most * 1.4 and box["h"] > most + 30 and ("wide", args["title"]) not in self.tight:
+                self.tight.add(("wide", args["title"]))
+                raise Refused(f"h: 中身に対して枠が高すぎ、大きな空白ができます。{need} から {math.ceil(most * 1.25)} くらいにし、余りはほかの部品に使うか、余白として残してください")
         else:
             need = 160
         key = json.dumps(data, ensure_ascii=False)
         if need > box["h"] and key not in self.tight:
             self.tight.add(key)
-            raise Refused(f"h: {need} 以上の高さが必要です。枠を広げるか、ほかの部品の場所を空けてください")
+            more = "か、columns で列を増やす" if kind == "cards" and "columns" not in self.data["tools"]["put_cards"] else ""
+            raise Refused(f"h: {need} 以上の高さが必要です。枠を広げる{more}か、ほかの部品の場所を空けてください")
         self.watch(args["title"])
         self.parts.append({"type": "part", "part": kind, **box, "data": data})
         if "data_ref" in args:
             self.used.add(args["data_ref"])
+        return {"height": need}
+
+    def notes_height(self, data):
+        sizes = self.data["sizes"]
+        return (sizes["h4"] * 1.4 + 6) * bool(data["title"]) + (sizes["h5"] * 1.4 + 6) * bool(data["source"])
+
+    def table_height(self, data, width):
+        """表に必要な高さの目安。列の幅は、public/parts.js の columnWidths と同じ考え方で決める。"""
+        size, extra = self.data["sizes"]["h4"], 18
+        columns = [[c["label"], *(r[j] for r in data["rows"])] for j, c in enumerate(data["columns"])]
+        if data.get("computed"):
+            columns.append(["合計（" + data["computed"]["unit"] + "）", *["1,000,000"] * len(data["rows"])])
+        number = lambda cells: any(cell_number(c) is not None for c in cells[1:]) and all(blank(c) or cell_number(c) is not None for c in cells[1:])
+        want = [max(size * 2, min(size * 24, max(char_width(t, size) for c in cells for t in c.split("\n")))) + extra for cells in columns]
+        least = [w if number(cells) else min(w, size * 4 + extra) for w, cells in zip(want, columns)]
+        if sum(want) <= width:
+            widths = [w * width / sum(want) for w in want]
+        elif sum(least) <= width:
+            widths = [low + (width - sum(least)) * (w - low) / (sum(want) - sum(least)) for w, low in zip(want, least)]
+        else:
+            widths = [w * width / sum(least) for w in least]
+        lines = [max(line_count(cells[i], size, w - extra + 1) for cells, w in zip(columns, widths)) for i in range(len(data["rows"]) + 1)]
+        total = any(c.get("total") for c in data["columns"]) or data.get("computed", {}).get("total", False)
+        line = size * self.data["lineHeight"]
+        return math.ceil(sum(n * line + 13 for n in lines) + (line + 14) * total + self.notes_height(data))
+
+    def cards_height(self, data, width):
+        """カードに必要な高さと、画像をいちばん大きくしたときの高さ。数は public/parts.js の cardLayout と photoHeight に合わせる。"""
+        sizes, count = self.data["sizes"], len(data["cards"])
+        gap = CARD["arrow"] if data.get("arrow") else CARD["gap"]
+        each = lambda n: (width - gap * (n - 1)) / n
+        columns = data.get("columns") or (count if count <= 3 else 2 if count == 4 else 3)
+        while "columns" not in data and columns > 1 and each(columns) < CARD["least"]:
+            columns -= 1
+        columns = min(columns, count)
+        inner, size = max(sizes["h4"], each(columns) - CARD["pad"] * 2), sizes["h4"]
+
+        def height(card, photo):
+            side = data.get("photo") == "side" and "image" in card
+            small = min(120, inner * .35) if side else 0
+            room = max(size, inner - (small + 14 if side else 0))
+            marker = sizes["h5"] * 1.3 + 18 if data.get("numbered") else 0
+            out = [line_count(card.get("head", ""), size, max(size, room - marker)) * size * 1.4] if card.get("head") or marker else []
+            out += [line_count(card["value"] + card.get("unit", "")[:4], sizes["h1"], room) * sizes["h1"] * 1.2] if card.get("value") else []
+            out += [line_count(card["body"], size, room) * size * self.data["lineHeight"]] if card.get("body") else []
+            words = sum(out) + 4 * max(0, len(out) - 1)
+            return CARD["pad"] * 2 + (max(words, small) if side else words + (photo + 8 if "image" in card else 0))
+
+        def total(photo):
+            heights = [height(c, photo) for c in data["cards"]]
+            rows = math.ceil(count / columns)
+            return math.ceil((max(heights) * rows if columns > 1 else sum(heights)) + gap * (rows - 1) + self.notes_height(data))
+        return total(min(inner * .66, 190)), total(max(min(inner * .66, 190), inner * .9))
 
     def translate(self, kind, data, labels):
         """表とグラフの言葉だけを英語にする。数値は、アプリが写したまま変えない。"""
         table = kind == "table"
-        heads = [c["label"] for c in data["columns"]] if table else [*data["categories"], *(s["name"] for s in data["series"]), data["unit"]]
+        same = same_numbers if self.data["english"] else keeps_numbers
+        heads = [*(c["label"] for c in data["columns"]), data.get("computed", {}).get("unit", "")] if table else [*data["categories"], *(s["name"] for s in data["series"]), data["unit"]]
         cells = [c for row in data["rows"] for c in row] if table else []
         words = {}
         for i, pair in enumerate(labels):
@@ -598,13 +722,18 @@ class Page:
             limit = self.limits["unit"] if not table and before == data["unit"] else self.limits["label"] if before in heads else self.limits["cell"]
             if not after or len(after) > limit:
                 raise Refused(f"labels[{i}].to: 1文字から{limit}文字までにしてください")
-            if cell_number(before) is not None or not same_numbers(before, after):
+            if cell_number(before) is not None or not same(before, after):
                 raise Refused(f"labels[{i}]: 「{before}」と「{after}」で、数値か桁の単位が違います。同じ数値にしてください")
             words[before] = after
+        left = [h for h in dict.fromkeys(heads) if re.search(r"[ぁ-んァ-ヶ一-龠]", h) and h not in words] if table and self.data["english"] else []
+        if left and ("labels", *left) not in self.tight:
+            self.tight.add(("labels", *left))
+            raise Refused(f"labels: {'、'.join(f'「{h}」' for h in left)} の英語がありません。from に元の言葉をそのまま、to に英語を書いてください。英語の表記がない固有名詞だけなら、そのままもう一度置いてください")
         to = lambda text: words.get(text, text)
         if table:
             return {**data, "source": to(data["source"]), "columns": [{**c, "label": to(c["label"])} for c in data["columns"]],
-                    "rows": [[to(c) for c in row] for row in data["rows"]]}
+                    "rows": [[to(c) for c in row] for row in data["rows"]],
+                    **({"computed": {**data["computed"], "unit": to(data["computed"]["unit"])}} if "computed" in data else {})}
         return {**data, "unit": to(data["unit"]), "source": to(data["source"]), "categories": [to(c) for c in data["categories"]],
                 "series": [{**s, "name": to(s["name"])} for s in data["series"]]}
 
@@ -614,11 +743,60 @@ class Page:
             if not has_number(value, allowed, unit) and not (other and has_number(value, allowed, other)):
                 raise Refused(f"{value:g} は {'、'.join(args['sources'])} にありません。数値と単位（万、億など）を入力と同じにし、なければ report_missing で知らせてください")
 
+    def table_of(self, ref):
+        """入力をそのまま写した表。calculate は、アプリが計算に使う列の見出し。"""
+        field, rule = self.form[ref], self.mapped("put_table", self.form[ref]) or {}
+        style = self.group_value("marks")
+        if field["type"] != "rows":
+            columns, rows = field["shown"]["columns"], field["shown"]["rows"]
+            if self.data["tools"]["put_table"].get("marks") and style:
+                yes, no = HAS_MARKS[style]
+                rows = [[row[0], *(yes if c.strip() in YES else no if c.strip() in NO else c for c in row[1:])] for row in rows]
+            return {"columns": columns, "rows": rows, "calculate": columns[1:] if rule.get("calculate") == "rest" else []}
+        listed = {c["key"]: c for c in field["columns"]}
+        keys = [k for k in rule.get("order", listed) if listed[k]["type"] == "boolean" or any(row[k] is not None for row in field["rows"])]
+        money = "・".join(v for v in (self.group_value("currency"), self.group_value("tax")) if v)
+        label = lambda k: listed[k]["label"] + (f"（{money}）" if money and k == "unitPrice" else "")
+        yes, no = DONE_MARKS[style]
+        cell = lambda row, k: ("" if row[k] is None and style else yes if row[k] == "はい" else no) if listed[k]["type"] == "boolean" else row[k] or ""
+        return {"columns": [label(k) for k in keys], "rows": [[cell(row, k) for k in keys] for row in field["rows"]],
+                "calculate": [label(k) for k in rule.get("calculate", []) if k in keys], "lacks": [listed[k]["label"] for k in rule.get("calculate", []) if k not in keys]}
+
+    def computed(self, args, columns, rows, names, lacks):
+        """アプリが計算する列の指定。計算できないときは、理由を利用者に知らせる。"""
+        kind = self.data["tools"]["put_table"].get("computed")
+        mapped = "data_ref" in args
+        shows = self.content_value("showTotal") is not False
+        if not kind or not names or (kind == "sum" and not shows):
+            return {}
+        what = "金額と合計" if kind == "product" else "行ごとの合計"
+        used = self.named(names, columns, "calculate")
+        bad = next((f"「{columns[j]}」の{i + 1}行目が数値ではないため" for j in used for i, r in enumerate(rows) if not blank(r[j]) and cell_number(r[j]) is None), None)
+        if lacks or (kind == "product" and len(used) < 2):
+            bad = f"{'、'.join(lacks) or '数量か単価'}の入力がないため"
+        if bad and not mapped:
+            raise Refused(f"calculate: {bad}、計算できません")
+        if bad:
+            self.note_missing(what, bad, "計算する列を省きました")
+            return {}
+        gaps = [i + 1 for i, r in enumerate(rows) if kind == "product" and any(blank(r[j]) for j in used)]
+        if gaps:
+            self.note_missing(f"{'、'.join(map(str, gaps))}行目の数量か単価", "金額を計算できないため", "金額を「—」にし、合計には入れていません")
+        unit = re.search(r"[（(]([^（）()]*)[）)]\s*$", columns[used[-1]]) if kind == "product" else None
+        unit = unit[1] if unit else self.quoted(args.get("unit", ""), "unit") if kind == "product" else ""
+        return {"computed": {"type": kind, "columns": used, "total": kind == "product" and shows, "unit": unit}}
+
+    def note_missing(self, what, reason, handling):
+        note = {"what": what, "reason": reason, "handling": handling}
+        if note not in self.missing:
+            self.missing.append(note)
+
     def put_table(self, args):
+        names, lacks = args.get("calculate", []), []
         if "data_ref" in args:
-            shown = self.form[args["data_ref"]]["shown"]
-            columns, rows, total = shown["columns"], shown["rows"], self.content_value("totalColumns") or []
-            total = [t for t in total if t in columns]
+            table = self.table_of(args["data_ref"])
+            columns, rows, names, lacks = table["columns"], table["rows"], table["calculate"], table.get("lacks", [])
+            total = [t for t in self.content_value("totalColumns") or [] if t in columns]
         else:
             columns, rows, total = args["columns"], args["rows"], args.get("total", [])
             for i, row in enumerate(rows):
@@ -638,9 +816,148 @@ class Page:
             if bad is not None:
                 totals = [t for t in totals if t != j]
                 self.missing.append({"what": f"「{columns[j]}」の合計", "reason": f"{bad + 1}行目が数値ではないため", "handling": "合計の行を省きました"})
-        self.add_part("table", args, {"title": args["title"], "source": self.group_value("source") or self.quoted(args.get("source", ""), "source"),
-                                      "columns": [{"label": c, **({"total": True} if j in totals else {})} for j, c in enumerate(columns)],
-                                      "rows": rows, "emphasis": emphasis})
+        return self.add_part("table", args, {"title": args["title"], "source": self.group_value("source") or self.quoted(args.get("source", ""), "source"),
+                                             "columns": [{"label": c, **({"total": True} if j in totals else {})} for j, c in enumerate(columns)],
+                                             "rows": rows, "emphasis": emphasis, **self.computed(args, columns, rows, names, lacks)})
+
+    def cards_tool(self, sourced):
+        lim, rule, count = self.limits, self.data["tools"]["put_cards"], len(self.data["assets"])
+        style = {**BOX, "title": text_arg(lim["title"], "カードの上の見出し。要らなければ空"),
+                 "emphasis": {"type": "array", "items": {"type": "string"}, "maxItems": lim["cards"], "description": "強調するカードの見出し"},
+                 "source": text_arg(lim["source"], "出典。入力にあるときだけ")}
+        if "columns" not in rule:
+            style["columns"] = {"type": "integer", "enum": [1, 2, 3, 4], "description": "列の数。省くと、枚数と幅から決まる"}
+        for key, text in (("numbered", "番号を付ける"), ("arrow", "次のカードへの矢印を付ける")):
+            if key not in rule:
+                style[key] = {"type": "boolean", "description": text}
+        refs = {"data_ref": {"type": "string", "enum": self.card_refs, "description": "。".join(
+            f"{r} は{'、'.join(f['label'] for f in self.content() if f['key'] in rule['fields']) if r == BUNDLE else self.form[r]['label']}" for r in self.card_refs)}} if self.card_refs else {}
+        card = {"head": text_arg(lim["head"]), "body": text_arg(lim["body"]), "value": text_arg(lim["label"], "大きく見せる数値。数字だけ"), "unit": text_arg(lim["label"]),
+                **({"asset": {"type": "integer", "enum": list(range(1, count + 1)), "description": "載せる画像の番号"}} if count else {})}
+        own = {"cards": {"type": "array", "minItems": 1, "maxItems": lim["cards"], "items": obj(card, tuple(card))}, **sourced}
+        words = {"words": {"type": "array", "maxItems": lim["cards"], "description": "data_ref の文章の" + (
+            "英訳。head、body、unit を英語で書く。数値と桁の単位は同じにする" if self.data["english"] else "言い換え。文体、情報量、言葉の決まりに合わせるときだけ使う。数値は変えず、省かない") + "。card は1から数えた番号",
+            "items": obj({"card": {"type": "integer"}, **{k: card[k] for k in (("head", "body", "unit") if self.data["english"] else ("body",))}}, ("head", "body", "unit"))}} if self.card_refs and self.rewrites else {}
+        text = "カードを並べて置く。格子、高さ、数字の大きさはアプリが決める。" + (
+            "中身は data_ref の入力から、アプリがそのまま写す。入力にない内容を足すときだけ、data_ref の代わりに cards と sources を使う。" if refs else "")
+        return "put_cards", text + "入力にない数値は置けない。", obj({**style, **refs, **own, **words}, tuple({**style, **refs, **own, **words}.keys() - {*BOX, "title", *(() if refs else own)}))
+
+    def cards_of(self, ref):
+        """入力をそのまま写したカード。"""
+        photos = self.group_value("showPhotos") != "いいえ"
+        if ref == BUNDLE:
+            keys = self.data["tools"]["put_cards"]["fields"]
+            return [{"head": f["label"], "body": f["shown"]} for k in keys for f in self.content() if f["key"] == k]
+        field, rule = self.form[ref], self.mapped("put_cards", self.form[ref])
+        labels = {c["key"]: c["label"] for c in field["columns"]}
+        if "pivot" in rule:
+            out = []
+            for key, image in zip(rule["pivot"], rule["images"]):
+                card = {"head": labels[key], "body": "\n".join(": ".join(filter(None, (row[rule["label"]], row[key] or "—"))) for row in field["rows"])}
+                photo = next((f["shown"]["asset"] for f in self.content() if f["key"] == image), None)
+                out.append({**card, **({"image": photo} if photo and photos else {})})
+            return out
+        out, money = [], self.group_value("unit") if rule.get("groupUnit") else ""
+        for row in field["rows"]:
+            get = lambda key: row.get(rule.get(key)) or ""
+            value, unit = get("value"), "／".join(v for v in (money, get("unit")) if v)
+            body = [(labels[k] + ": " if rule.get("labels") else "") + row[k] for k in rule.get("body", []) if row[k]]
+            if value and (cell_number(value) is None or len(unit) > self.limits["label"]):  # 数値として描けないものは、文章として残す
+                body, value, unit = [value + unit, *body], "", ""
+            card = {"head": get("head"), "value": value, "unit": unit if value else "", "body": "\n".join(body)}
+            if unit and not value:
+                card["body"] = "\n".join(filter(None, [card["body"], unit]))
+            photo = row.get(rule.get("image"))
+            out.append({**{k: v for k, v in card.items() if v}, **({"image": photo["asset"]} if photo and photos else {})})
+        return [c for c in out if c]
+
+    def put_cards(self, args):
+        rule, ref = self.data["tools"]["put_cards"], args.get("data_ref")
+        if (ref is None) == ("cards" not in args):
+            raise Refused("data_ref か cards の、どちらか1つを指定してください" if self.card_refs else "cards: 必要です")
+        if ref is None:
+            left = [r for r in self.card_refs if r not in self.used]
+            if left and (left[0], "free") not in self.tight:
+                self.tight.add((left[0], "free"))
+                raise Refused(f"cards: フォームの入力は、書き写さずに data_ref で置いてください（{'、'.join(left)}）")
+            if not args.get("sources"):
+                raise Refused("sources: 中身の出どころの番号が必要です")
+            cards = self.free_cards(args)
+        else:
+            cards = self.reworded(self.cards_of(ref), args, (self.mapped("put_cards", self.form[ref]) or {}) if ref != BUNDLE else {})
+            if not cards:
+                raise Refused("data_ref: カードにできる中身がありません。写真を出さない設定なら、ほかの入力で構成してください")
+        used = [c["image"] for c in cards if "image" in c]
+        for i, card in enumerate(cards):
+            if card.get("image") in self.placed or card.get("image") in used[:sum("image" in c for c in cards[:i])]:
+                card.pop("image", None)  # 同じ画像は1回だけ載せる
+        cards = [c for c in cards if c]
+        if not cards:
+            raise Refused("画像はもう置いてあります")
+        heads = [c.get("head", "") for c in (self.cards_of(ref) if ref else cards)]
+        marked = self.content_value(rule["emphasis"]) if rule.get("emphasis") not in (None, "last") else None
+        wanted = [h for h in heads if marked and h and squeeze(h) == squeeze(marked)]
+        emphasis = [len(cards) - 1] if rule.get("emphasis") == "last" and ref else self.named(wanted or args.get("emphasis", []), heads, "emphasis")
+        fixed = rule.get("columns")
+        columns = int(self.content_value(fixed) or 0) if isinstance(fixed, str) else fixed or args.get("columns")
+        place = {"下": "top", "上": "bottom", "横": "side"}.get(self.group_value("captionPosition"), rule.get("photo") or ("side" if len(cards) == 1 and cards[0].keys() > {"image", "body"} else None))
+        source = self.group_value("source") or self.group_value("credit")
+        if source and self.data["english"] and args.get("source") and same_numbers(source, args["source"]):
+            source = args["source"].strip()
+        data = {"title": args["title"], "source": source or self.quoted(args.get("source", ""), "source"), "cards": cards, "emphasis": [i for i in emphasis if i < len(cards)],
+                **({"columns": columns} if columns else {}), **({"photo": place} if place else {}), **({"fit": "cover"} if self.group_value("fit") == "枠いっぱい" else {}),
+                **{k: True for k in ("numbered", "arrow") if rule.get(k, args.get(k))}}
+        answer = self.add_part("cards", args, data)
+        self.placed |= {c["image"] for c in cards if "image" in c}
+        return answer
+
+    def free_cards(self, args):
+        out = []
+        for i, card in enumerate(args["cards"]):
+            value, unit = card.get("value", "").strip(), card.get("unit", "").strip()
+            number = cell_number(value)
+            if value and (number is None or abs(number) > self.limits["value"]):
+                raise Refused(f"cards[{i}].value: 数字だけにし、単位は unit に分けてください")
+            if value and self.data["english"]:
+                found = [raw * scale for raw, scale in number_cells(english(f"{value} {unit}"))]
+                if not all(has_number(v, self.all_numbers) for v in found):
+                    raise Refused(f"cards[{i}].value: {value} {unit} は入力にありません")
+            elif value:
+                self.check_numbers([number], args, unit)
+                self.quoted(unit, f"cards[{i}].unit")
+            self.watch(card.get("head", ""), card.get("body", ""))
+            kept = {k: card[k].strip() for k in ("head", "value", "unit", "body") if card.get(k, "").strip()}
+            out.append({**kept, **({"image": card["asset"]} if "asset" in card else {})})
+        if not all(out):
+            raise Refused("cards: 中身のないカードがあります")
+        photo = next((a for a in out if "image" in a and self.data["assets"][a["image"] - 1]["kind"] != "画像"), None)
+        if photo:
+            raise Refused("cards: カードに載せられるのは画像だけです。手描き、表、グラフは put_asset で置いてください")
+        return out
+
+    def reworded(self, cards, args, rule):
+        """入力の文章の英訳か言い換え。数値は変えさせない。"""
+        cards = [dict(c) for c in cards]
+        for i, word in enumerate(args.get("words", [])):
+            if not 1 <= word["card"] <= len(cards):
+                raise Refused(f"words[{i}].card: 1から{len(cards)}までにしてください")
+            card = cards[word["card"] - 1]
+            if rule.get("verbatim") and not self.data["english"]:
+                raise Refused("words: 利用者やお客様の言葉は、言い換えずにそのまま載せてください")
+            for key in ("head", "body", "unit"):
+                if not word.get(key, "").strip():
+                    continue
+                if key not in card:
+                    raise Refused(f"words[{i}].{key}: 元の入力にない項目です")
+                if not (same_numbers if self.data["english"] else keeps_numbers)(card[key], word[key]):
+                    raise Refused(f"words[{i}].{key}: 「{card[key][:60]}」と、数値か桁の単位が違います。同じ数値にし、省かないでください")
+                self.watch(word[key])
+                card[key] = word[key].strip()
+        left = [str(i) for i, c in enumerate(cards, 1) if re.search(r"[ぁ-んァ-ヶ]", c.get("head", "") + c.get("body", "") + c.get("unit", ""))]
+        if self.data["english"] and left and ("english", args["data_ref"]) not in self.tight:
+            self.tight.add(("english", args["data_ref"]))
+            raise Refused(f"words: {'、'.join(left)}枚目が日本語のままです。words に英訳を書いてください。英語の表記がない固有名詞だけなら、そのままもう一度置いてください")
+        return cards
 
     def put_chart(self, args):
         unit = self.group_value("unit") or self.quoted(args.get("unit", ""), "unit")
@@ -668,7 +985,7 @@ class Page:
             self.check_numbers(values, args, unit)
         marked = [c for c in self.content_value("emphasis") or [] if c in categories]
         show = next((f["raw"] for f in self.form.values() if f["layer"] == "group" and f["key"] == "showValues"), True)
-        self.add_part("chart", args, {"kind": args["kind"], "direction": self.content_value("direction") or args.get("direction", "vertical"),
+        return self.add_part("chart", args, {"kind": args["kind"], "direction": self.content_value("direction") or args.get("direction", "vertical"),
                                       "title": args["title"], "unit": unit, "source": self.group_value("source") or self.quoted(args.get("source", ""), "source"),
                                       "showValues": show, "categories": categories, "series": series,
                                       "emphasis": self.named(marked or args.get("emphasis", []), categories, "emphasis")})

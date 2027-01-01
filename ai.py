@@ -112,6 +112,12 @@ THEME_LABELS = """- 表とグラフのツールでは、title は英語で書き
 """
 
 
+# put_cards を使える種類だけに足す。
+CARD_RULES = """- カードの中身も、文章でもう一度並べません。カードの色、数字の大きさ、格子はアプリが決めます。put_shape でカードの下に面を敷きません。
+- put_ のツールが返す height は、必要な高さの目安です。次の部品は、置いた枠の下から16以上空けて置きます。
+"""
+
+
 # 種類を選んだページ。返答ではなく、slide_tools.py のツールで部品を置く。
 TOOL_PROMPT = """あなたは日本語資料の編集デザイナーです。利用者は指示役で、紙面を完成させるのはあなたです。
 次のデータにある1ページだけを、MCPサーバー slide のツールで組み立ててください。ほかのツール、コマンド、ファイルは使いません。
@@ -212,7 +218,7 @@ def build_tool_prompt(request, context):
     parts = {
         "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
         "{first}": f"- 最初に {slide_tools.READ} を呼び、利用者がフォームに入れた内容{'とテーマ' if context['theme'] else ''}を読みます。値には番号が付きます。empty は、あなたに任された項目です。\n" if slide_tools.READ in names else "",
-        "{kind}": f"{group} の「{kind['label']}」（{kind['description']}）\n- {kind['guide']}",
+        "{kind}": f"{group} の「{kind['label']}」（{kind['description']}）\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}".rstrip("\n"),
         "{layout}": LAYOUT + theme_rules(request["design"], f"{slide_tools.READ} が返す theme "), "{task}": TOOL_TASKS[request["mode"]], "{data}": page_data(data)}
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], TOOL_PROMPT)
 
