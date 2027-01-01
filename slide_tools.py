@@ -2325,7 +2325,7 @@ def answer(page, folder, message):
         return {}
     if method == "tools/list":
         return {"tools": [{"name": n, "description": d, "inputSchema": s, "annotations": {
-            "readOnlyHint": n == READ, "destructiveHint": False, "openWorldHint": False}} for n, d, s in page.definitions()]}
+            "readOnlyHint": n in (READ, "read_settings"), "destructiveHint": False, "openWorldHint": False}} for n, d, s in page.definitions()]}
     if method == "tools/call":
         try:
             result, failed = page.call(params.get("name"), params.get("arguments") or {}), False
@@ -2341,8 +2341,9 @@ def answer(page, folder, message):
     return None
 
 
-def serve(folder):
-    page = Page(json.loads((folder / "context.json").read_text(encoding="utf-8")))
+def serve(folder, make=Page):
+    """make は、ツールの組。設定の変更では setting_tools.py の Settings を渡す。"""
+    page = make(json.loads((folder / "context.json").read_text(encoding="utf-8")))
     for line in sys.stdin.buffer:
         try:
             message = json.loads(line)

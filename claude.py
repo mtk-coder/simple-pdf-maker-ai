@@ -6,18 +6,21 @@
 import base64, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
-import ai, slide_tools
+import ai, setting_tools, slide_tools
 
 MODEL = "claude-sonnet-5-6"
 EFFORT = "low"
 # 1ページの上限。金額はCLIの見積もりで数え、上限に達した回の返答の分だけ超えることがある。
 BUDGET_USD = 0.5
+# 生成の前に、設定の指示を読み分けるときの上限。使った分は、そのページの上限から引くので、合わせても BUDGET_USD を超えない。
+SETTINGS_USD = 0.1
 TURNS = {"tools": 45, "schema": 6}
 # 終了の合図の後、費用の知らせを待つ秒数。過ぎたら、紙面だけを受け取って止める。
 COST_WAIT = 20
 CHECK_TIMEOUT = 20
 NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 SYSTEM = "あなたは日本語資料の編集デザイナーです。利用者の依頼にある1ページだけを作ります。渡されたツールのほかは使えません。"
+SETTINGS_SYSTEM = "あなたは、資料を作るアプリの設定係です。利用者の指示を、渡されたツールで設定の変更案にします。渡されたツールのほかは使えません。"
 # 渡す環境変数は、プログラムが動くのに要るものだけ。鍵、別の課金先、接続先、CLIの設定を変えるものを、名前を知らなくても通さない。
 KEEP = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
         "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USER", "LOGNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC",
@@ -108,11 +111,11 @@ def require_console():
     }.get(now, f"ClaudeのログインがConsole（使った分だけ課金）かを確かめられないため、生成しませんでした。{place}状態を確かめてください。"))
 
 
-def arguments(folder, names, schema):
+def arguments(folder, names, schema, server=slide_tools.__file__, budget=None):
     kind = "schema" if names is None else "tools"
     args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-            "--model", MODEL, "--effort", EFFORT, "--max-turns", str(TURNS[kind]), "--max-budget-usd", str(BUDGET_USD),
-            "--system-prompt", SYSTEM, "--restricted", "--setting-sources", "", "--tools", "", "--disable-slash-commands", "--no-chrome",
+            "--model", MODEL, "--effort", EFFORT, "--max-turns", str(TURNS[kind]), "--max-budget-usd", str(budget or BUDGET_USD),
+            "--system-prompt", SETTINGS_SYSTEM if server == setting_tools.__file__ else SYSTEM, "--restricted", "--setting-sources", "", "--tools", "", "--disable-slash-commands", "--no-chrome",
             "--permission-mode", "dontAsk", "--strict-mcp-config"]
     if names is None:
         return args + ["--json-schema", json.dumps(schema)]
@@ -124,6 +127,10 @@ class Run:
     label, grace = "Claude Code", COST_WAIT
     tools = None  # このページのツール。None なら、返答の形だけを決めて作らせる。
     seen = False
+    server, spent = slide_tools.__file__, 0  # ai.CodexRun と同じ
+
+    def budget(self):
+        return SETTINGS_USD if self.server == setting_tools.__file__ else round(max(.05, BUDGET_USD - self.spent), 4)
 
     def start(self, folder, prompt, image, names, schema):
         """(起動する内容, 標準入力のファイル, 環境変数) を返す。料金がかかる前に、Consoleのログインかを確かめる。"""
@@ -136,9 +143,9 @@ class Run:
         message = {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
         (folder / "message.json").write_bytes(json.dumps(message).encode() + b"\n")
         if names is not None:
-            server = {"type": "stdio", "command": sys.executable, "args": ["-I", str(Path(slide_tools.__file__).resolve()), str(folder)]}
+            server = {"type": "stdio", "command": sys.executable, "args": ["-I", str(Path(self.server).resolve()), str(folder)]}
             (folder / "mcp.json").write_text(json.dumps({"mcpServers": {"slide": server}}), encoding="utf-8")
-        return found + arguments(folder, names, schema), folder / "message.json", environment()
+        return found + arguments(folder, names, schema, self.server, self.budget()), folder / "message.json", environment()
 
     def events(self, folder):
         """出力の1行ずつのJSON。JSONでない行は、起動の失敗の知らせとして分ける。"""
@@ -180,18 +187,18 @@ class Run:
     def check(self, folder, returncode):
         result = self.read(folder)
         if returncode or result.get("is_error") or result.get("subtype") != "success":
-            raise explain(self.events(folder)[1], result)
+            raise explain(self.events(folder)[1], result, self.budget())
 
     def answer(self, folder):
         value = self.read(folder).get("structured_output")
         return json.dumps(value) if value is not None else ""
 
 
-def explain(output, result):
+def explain(output, result, budget=BUDGET_USD):
     """CLIの出力は画面に出さず、種類だけを見分ける。見るのは、結果の文か、起動に失敗したときの文だけ。"""
     kind, text = result.get("subtype", ""), str(result.get("result", "") if result else output).lower()
     if kind == "error_max_budget_usd":
-        return ai.AIError("budget", f"1ページの金額の上限（{BUDGET_USD:.2f}ドル）に達したため、止めました。指示や内容を減らすか、ページを分けてください。")
+        return ai.AIError("budget", f"{'設定の読み分け' if budget == SETTINGS_USD else '1ページ'}の金額の上限（{budget:.2f}ドル）に達したため、止めました。指示や内容を減らすか、ページを分けてください。")
     if kind == "error_max_turns":
         return ai.AIError("turns", "やり取りの回数の上限に達したため、止めました。指示や内容を減らすか、ページを分けてください。")
     if kind == "error_max_structured_output_retries":

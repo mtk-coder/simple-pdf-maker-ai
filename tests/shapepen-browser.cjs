@@ -11,7 +11,7 @@ const plain=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 const ellipse=(cx,cy,rx,ry)=>Array.from({length:33},(_,i)=>[cx+rx*Math.cos(i*Math.PI/16),cy+ry*Math.sin(i*Math.PI/16)]);
 const ARROW=[[450,300],[620,300],[595,282],[620,300],[595,318]],RECT=[[450,400],[620,402],[618,500],[452,498],[450,404]];
 
-run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told to remove them',async({tab,requests,saved,notice,note,openPage,load,pdf})=>{
+run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told to remove them',async({tab,requests,saved,notice,idle,note,openPage,load,pdf})=>{
  const shot=name=>process.env.SHOTS&&tab.screenshot({path:path.join(process.env.SHOTS,name+'.png')});
  const drawn=async(n=0)=>(await saved()).pages[n].blocks.filter(b=>b.type==='ink'&&!b.note),forms=async n=>(await drawn(n)).map(b=>b.form??null);
  const at=async([x,y])=>{const r=await tab.locator('#stage').boundingBox(),k=r.width/794;return [r.x+x*k,r.y+y*k]};
@@ -44,7 +44,7 @@ run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told 
  assert.equal(await shape().locator('path').count(),2);const tidy=(await drawn())[0];
  await button('描いたまま').click();assert.equal(await shape().locator('path').count(),0);assert.equal(await shape().locator('polyline').count(),2);assert.equal((await drawn())[0].asDrawn,true);assert.deepEqual(await pressed(),['drawShape']);
  await shot('shapepen-as-drawn');await button('整えた形').click();assert.deepEqual((await drawn())[0],tidy);
- await tab.locator('#inspector select:not([data-setting])').selectOption('ellipse');assert.deepEqual(await forms(),['ellipse']);assert.deepEqual((await drawn())[0].points,tidy.points);await undo();assert.deepEqual(await drawn(),[tidy]);
+ await tab.locator('#inspector [data-setting=form]').selectOption('ellipse');assert.deepEqual(await forms(),['ellipse']);assert.deepEqual((await drawn())[0].points,tidy.points);await undo();assert.deepEqual(await drawn(),[tidy]);
  // 矢印を2本に分けて描いても、四角を4本で描いても1つになる。「線ごとに分ける」で戻せる。十字は2本のまま。
  await stroke([[450,700],[620,700]]);assert.deepEqual(await forms(),['rect','line']);await stroke([[595,682],[620,700],[595,718]]);assert.deepEqual(await forms(),['rect','arrow']);
  await undo();assert.deepEqual(await forms(),['rect','line']);await tab.keyboard.press('Control+Shift+z');await button('線ごとに分ける').click();assert.deepEqual(await forms(),['rect','line',null]);await undo();
@@ -93,6 +93,6 @@ run('the shape pen leaves tidy shapes in the PDF, and AI keeps them unless told 
  // 範囲指定と全ページ修正。
  await tab.click('#addShape');for(const [i,v] of [30,30,370,130].entries()){await tab.locator('#inspector .geom input').nth(i).fill(String(v));await tab.keyboard.press('Tab')}
  await tab.click('#generateRange');await notice('修正案ができました');let p=(await saved()).pages[0];assert.equal(p.candidate.mode,'range');same(inked(p)[0],'範囲指定');assert.deepEqual([inked(p)[0].x,inked(p)[0].w],[one.x,one.w]);await tab.click('#discard');
- await openPage(3);await tab.click('#lock');const locked=plain((await saved()).pages[2]);await tab.click('#generateAll');await tab.locator('#busy').waitFor();await tab.waitForFunction(()=>document.querySelector('#busy').hidden);
+ await openPage(3);await tab.click('#lock');const locked=plain((await saved()).pages[2]);await tab.click('#generateAll');await idle();
  const end=(await saved()).pages;same(inked(end[0])[0],'全ページ');same(inked(end[1])[0],'全ページ');assert.deepEqual(plain(end[2]),locked);
 });

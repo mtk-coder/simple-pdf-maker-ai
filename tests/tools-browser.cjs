@@ -11,7 +11,7 @@ const doc=()=>({version:1,title:'架空の資料',width:794,height:1123,design:{
  {title:'三',background:'#ffffff',tone:'bg',slideType:'message.bullets',blocks:[text(60,'三ページ目の本文'),memo(64,500,'大きくして')]}]});
 const PIXEL=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
 
-run('one tool at a time: the pen only draws, even over boxes; move selects; positions reach every kind of request',async({tab,requests,saved,notice,note,openPage,load})=>{
+run('one tool at a time: the pen only draws, even over boxes; move selects; positions reach every kind of request',async({tab,requests,saved,notice,idle,note,openPage,load})=>{
  const shot=name=>process.env.SHOTS&&tab.screenshot({path:path.join(process.env.SHOTS,name+'.png')});
  const blocks=async(n=0)=>(await saved()).pages[n].blocks,boxes=async n=>(await blocks(n)).filter(b=>b.type!=='ink'),lines=async n=>(await blocks(n)).filter(b=>b.type==='ink');
  const pressed=()=>tab.evaluate(()=>['move','draw'].filter(id=>document.getElementById(id).getAttribute('aria-pressed')==='true'));
@@ -81,7 +81,7 @@ run('one tool at a time: the pen only draws, even over boxes; move selects; posi
  requests.length=0;await tab.click('#generateRange');await notice('修正案ができました');
  assert.equal(requests[0].mode,'range');assert.deepEqual(place(requests[0],'もっと短く'),SHORT);assert.match(requests[0].snapshot,/^data:image\/png/);
  await tab.click('#discard');requests.length=0;
- await tab.click('#generateAll');await tab.locator('#busy').waitFor();await tab.waitForFunction(()=>document.querySelector('#busy').hidden);
+ await tab.click('#generateAll');await idle();
  const sent=new Map(requests.map(r=>[r.page,r]));assert.deepEqual([...sent.keys()].sort(),[1,2,3]);assert.ok(requests.every(r=>r.mode==='all'&&/^data:image\/png/.test(r.snapshot)));
  assert.deepEqual(place(sent.get(1),'もっと短く'),SHORT);
  assert.equal(sent.get(2).method,'tools');assert.deepEqual(place(sent.get(2),'ここに注意書きを足して'),['text',470,960,300,60]);

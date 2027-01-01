@@ -25,6 +25,16 @@ def command():
     return FAKE
 
 
+class LoginLimit:
+    """ログインを待つ上限。時間ではなく、FAKE_CODEX_HOME に expire ができたときに時間切れにする。"""
+    def __radd__(self, now):
+        return self
+
+    def __lt__(self, now):
+        home = os.environ.get("FAKE_CODEX_HOME")
+        return bool(home) and (Path(home) / "expire").exists()
+
+
 def missing(real):
     with mock.patch.object(claude.shutil, "which", return_value=None):
         return real()
@@ -37,5 +47,7 @@ if __name__ == "__main__":
         os.environ.setdefault("SIMPLE_PDF_MAKER_HOME", spare)
         real = claude.command
         claude.command = lambda: missing(real) if (claude.data_home() / "missing").exists() else [sys.executable, str(Path(__file__).with_name("fake_claude.py"))]
-        connections.LOGIN_TIMEOUT = float(os.environ.get("FAKE_LOGIN_TIMEOUT", connections.LOGIN_TIMEOUT))
+        connections.LOGIN_TIMEOUT = LoginLimit()
+        # PCが混んでいて模擬の起動が遅いだけのときに、失敗にしない。
+        ai.FEATURES_TIMEOUT = connections.Codex.run.__kwdefaults__["timeout"] = claude.run.__kwdefaults__["timeout"] = 60
         editor.main()
