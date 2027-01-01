@@ -68,6 +68,8 @@ PROMPT = """あなたは日本語資料の編集デザイナーです。利用�
 {data}
 </page_data>
 """
+# 図があるページだけに足す。
+FIGURES = "- 流れ図と時間軸も、表と同じく位置と大きさだけを変えられます。高さを今より小さくしません。\n"
 # カードがあるページだけに足す。
 CARDS = "- カードも、表と同じく位置と大きさだけを変えられます。高さを今より小さくしません。カードの中の画像は、アプリがカードと一緒に残します。\n"
 TASKS = {
@@ -117,6 +119,10 @@ DIGITS = "- 文章に書く金額や数量は、4桁以上なら3桁ごとにカ
 # put_cards を使える種類だけに足す。
 CARD_RULES = """- カードの中身も、文章でもう一度並べません。カードの色、数字の大きさ、格子はアプリが決めます。put_shape でカードの下に面を敷きません。
 - put_ のツールが返す height は、必要な高さの目安です。次の部品は、置いた枠の下から16以上空けて置きます。
+"""
+# put_flow か put_timeline を使える種類だけに足す。
+FLOW_RULES = """- 流れ図と時間軸の中身も、文章でもう一度並べません。箱、矢印、番号、軸、目盛りはアプリが描くので、put_shape で描き足しません。
+- put_ のツールが返す height は、必要な高さの目安です。枠の高さはそれに近くし、次の部品は、置いた枠の下から16以上空けて置きます。
 """
 
 
@@ -183,7 +189,7 @@ def build_prompt(request):
         if not isinstance(request.get(key), kind):
             raise ValueError("invalid request")
     data = {k: request.get(k) for k in ("documentTitle", "outline", "page", "width", "height", "design", "assetCount", "area", "blocks", "notes") if k in request}
-    return PROMPT.replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", CARDS if any(isinstance(b, dict) and b.get("kind") == "カード" for b in request["blocks"]) else "").replace("{task}", TASKS[request["mode"]]).replace("{data}", page_data(data))
+    return PROMPT.replace("{layout}", LAYOUT + theme_rules(request["design"], "design.theme ")).replace("{cards}", "".join(text for text, kinds in ((CARDS, ("カード",)), (FIGURES, ("流れ図", "時間軸"))) if any(isinstance(b, dict) and b.get("kind") in kinds for b in request["blocks"]))).replace("{task}", TASKS[request["mode"]]).replace("{data}", page_data(data))
 
 
 def theme_rules(design, where):
@@ -220,7 +226,7 @@ def build_tool_prompt(request, context):
     parts = {
         "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
         "{first}": f"- 最初に {slide_tools.READ} を呼び、利用者がフォームに入れた内容{'とテーマ' if context['theme'] else ''}を読みます。値には番号が付きます。empty は、あなたに任された項目です。\n" if slide_tools.READ in names else "",
-        "{kind}": f"{group} の「{kind['label']}」（{kind['description']}）\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}".rstrip("\n"),
+        "{kind}": f"{group} の「{kind['label']}」（{kind['description']}）\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}{FLOW_RULES * bool({'put_flow', 'put_timeline'} & set(names))}".rstrip("\n"),
         "{digits}": DIGITS * (not context["theme"].get("notation", {}).get("digits")),
         "{layout}": LAYOUT + theme_rules(request["design"], f"{slide_tools.READ} が返す theme "), "{task}": TOOL_TASKS[request["mode"]], "{data}": page_data(data)}
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], TOOL_PROMPT)

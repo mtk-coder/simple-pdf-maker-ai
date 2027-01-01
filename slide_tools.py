@@ -3,7 +3,7 @@
 ai.py imports `context` to prepare the data. Codex starts this file as an MCP server over stdio with
 one temporary folder; it only reads context.json and writes parts.json there. No network, no commands.
 """
-import json, math, os, re, sys, unicodedata
+import datetime, json, math, os, re, sys, unicodedata
 from decimal import Decimal
 from pathlib import Path
 
@@ -24,8 +24,11 @@ HAS_MARKS = {"○×": ("○", "×"), "✓": ("✓", "—"), "言葉": ("対応",
 YES, NO = {"○", "〇", "◯", "✓", "✔", "☑", "はい", "あり", "有", "対応"}, {"×", "✕", "✗", "いいえ", "なし", "無", "非対応", "未対応"}
 # カードの配置。public/parts.js の CARD と同じ。
 CARD = {"gap": 16, "arrow": 34, "pad": 14, "least": 150}
+PERIODS = {"日": "day", "週": "week", "月": "month", "四半期": "quarter", "年": "year"}
+DIRECTIONS = {"横": "horizontal", "縦": "vertical"}
 COMMA = "comma"  # 新しく作る表とカードの、桁区切りの既定
 BUNDLE = "cards"  # 1つずつの入力項目（メリットとデメリットなど）を、まとめてカードにするときの data_ref
+FLOW = {"pad": 12, "gap": 36}  # 流れ図の箱。public/flows.js と同じ
 LARGE = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9, "trillion": 10 ** 12}
 
 
@@ -136,6 +139,25 @@ def date_text(value, era=None):
     return "".join(str(p) + unit for p, unit in zip([year or parts[0], *parts[1:]], "年月日"))
 
 
+def date_parts(value):
+    """年、年月、年月日、年のない --04-01 を、(年, 月, 日) に分ける。ない日付や、ありえない日付は None。"""
+    m = re.fullmatch(r"(\d{4}|-)(?:-(\d\d)(?:-(\d\d))?)?", value or "")
+    if not m or (m[1] == "-" and not m[2]):
+        return None
+    year, month, day = (int(v) if v and v != "-" else None for v in m.groups())
+    try:
+        datetime.date(year or 2000, month or 1, day or 1)
+    except ValueError:
+        return None
+    return year, month, day
+
+
+def period_end(value):
+    """その日付が指す期間の、終わりの順番。年月なら月の終わり。"""
+    year, month, day = date_parts(value)
+    return year or 0, month or 12, day or 31
+
+
 def western(text):
     """令和9年 を 2027年 に直す。"""
     return re.sub(r"(令和|平成|昭和|大正|明治)\s*(元|\d{1,2})年", lambda m: str(next(e[1] for e in ERAS if e[0] == m[1]) + (
@@ -211,6 +233,30 @@ def line_count(text, size, width):
                 used, count = 0, count + 1
             used += step
     return count
+
+
+def fold(text, size, width):
+    """流れ図と時間軸の折り返し。public/flows.js の fold と同じ。"""
+    lines = []
+    for part in text.split("\n"):
+        tokens = []
+        for t in re.findall(r"[A-Za-z0-9][\w.,:%'’/+-]*|\s+|.", part, re.S | re.A):
+            if tokens and (re.fullmatch(r"[、。，．,.）」』】〕）)\]！？!?ー…・ぁぃぅぇぉっゃゅょァィゥェォッャュョ%％々]", t) or re.fullmatch(r"[（「『【〔(［]", tokens[-1])):
+                tokens[-1] += t
+            else:
+                tokens.append(t)
+        line = ""
+        for t in tokens:
+            if line and char_width(line + t.rstrip(), size) > width:
+                lines.append(line)
+                line, t = "", t.lstrip()
+            for c in t if char_width(t, size) > width else [t]:
+                if line and char_width(line + c, size) > width and c != t:
+                    lines.append(line)
+                    line = ""
+                line += c
+        lines.append(line)
+    return lines
 
 
 def unverified(text, sources, in_english=False):
@@ -408,6 +454,8 @@ class Page:
         self.chart_refs = [r for r, f in self.form.items() if f["type"] == "numberTable"] if "put_chart" in data["tools"] else []
         self.table_refs = [r for r, f in self.form.items() if f["type"] == "table" or self.mapped("put_table", f) is not None] if "put_table" in data["tools"] else []
         self.table_refs = [r for r in self.table_refs if self.form[r]["type"] != "rows" or all(len(c) <= self.limits["cell"] for row in self.table_of(r)["rows"] for c in row)]
+        self.flow_refs = [r for r, f in self.form.items() if self.mapped("put_flow", f) is not None]
+        self.time_refs = [r for r, f in self.form.items() if self.mapped("put_timeline", f) is not None and self.spans_of(r)[0]]
         self.card_refs = [r for r, f in self.form.items() if self.mapped("put_cards", f) is not None]
         if any(f["key"] in data["tools"].get("put_cards", {}).get("fields", []) for f in self.content()):
             self.card_refs.append(BUNDLE)
@@ -462,6 +510,10 @@ class Page:
                           obj({**style, **own, **english_labels}, ("emphasis", "source", "total", "labels", "calculate", "unit"))))
         if "put_cards" in self.data["tools"]:
             tools.append(self.cards_tool(sourced))
+        if "put_flow" in self.data["tools"]:
+            tools.append(self.flow_tool())
+        if "put_timeline" in self.data["tools"]:
+            tools.append(self.timeline_tool(sourced))
         if "put_chart" in self.data["tools"]:
             rule = self.data["tools"]["put_chart"]
             style = {**BOX, "kind": {"type": "string", "enum": rule["kind"]}, "title": text_arg(lim["title"]),
@@ -546,6 +598,8 @@ class Page:
                 lost = ref not in self.used and any(not self.on_page(field, w, page) for w in field["words"])
                 if self.mapped("put_cards", field) and not field["words"]:
                     lost = ref not in self.used  # 数値が主役の行は、部品で使ったかを見る
+                elif any(self.mapped(tool, field) is not None for tool in ("put_flow", "put_timeline")):
+                    lost = ref not in self.used
                 elif field["key"] in self.data["tools"].get("put_cards", {}).get("fields", []) and field["layer"] == "content" and BUNDLE not in self.used:
                     lost = not self.on_page(field, field["shown"], page)
             if lost:
@@ -642,18 +696,18 @@ class Page:
 
     def add_part(self, kind, args, data):
         if sum(p["type"] == "part" for p in self.parts) >= self.limits["perPage"]:
-            raise Refused(f"表、グラフ、カードは、合わせて1ページに{self.limits['perPage']}個までです")
+            raise Refused(f"表、グラフ、カード、流れ図、時間軸は、合わせて1ページに{self.limits['perPage']}個までです")
         box = self.box(args)
         if self.data["english"]:
-            data = {**(data if kind == "cards" else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
+            data = {**(data if kind in ("cards", "flow", "timeline") else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
         elif args.get("labels"):
             data = self.translate(kind, data, args["labels"])
-        if kind != "chart" and not self.data["theme"].get("notation", {}).get("digits"):
+        if kind in ("table", "cards") and not self.data["theme"].get("notation", {}).get("digits"):
             data = {**data, "digits": COMMA}  # テーマに設定がないとき。テーマであとから選んだ設定は、これより優先する
         if kind == "table":
             need = self.table_height(data, box["w"])
-        elif kind == "cards":
-            need, most = self.cards_height(data, box["w"])
+        elif kind in ("cards", "flow", "timeline"):
+            need, most = {"cards": self.cards_height, "flow": self.flow_height, "timeline": self.timeline_height}[kind](data, box["w"])
             if box["h"] > most * 1.4 and box["h"] > most + 30 and ("wide", args["title"]) not in self.tight:
                 self.tight.add(("wide", args["title"]))
                 raise Refused(f"h: 中身に対して枠が高すぎ、大きな空白ができます。{need} から {math.ceil(most * 1.25)} くらいにし、余りはほかの部品に使うか、余白として残してください")
@@ -693,6 +747,95 @@ class Page:
         total = any(c.get("total") for c in data["columns"]) or data.get("computed", {}).get("total", False)
         line = size * self.data["lineHeight"]
         return math.ceil(sum(n * line + 13 for n in lines) + (line + 14) * total + self.notes_height(data))
+
+    def box_height(self, step, width, numbered=False, wide=False):
+        """流れ図の1つの段の、文字に必要な高さ。public/flows.js の stack と同じ。"""
+        size, small = self.data["sizes"]["h4"], self.data["sizes"]["h5"]
+        big, line = math.ceil(size * 1.4), math.ceil(small * 1.4)
+        split = wide and step.get("head") and step.get("body")
+        left = width * .34 if split else width
+        side = [len(fold(step["head"], size, max(size, left - (big + 6) * numbered))) * big] if step.get("head") else [big] * numbered
+        side += [len(fold(step["period"], small, left)) * line] if step.get("period") else []
+        side += [len(fold("担当: " + step["owner"], small, left)) * line] if step.get("owner") else []
+        body = len(fold(step["body"], size, width - left - 16 if split else width)) * big if step.get("body") else 0
+        total = sum(side) + 3 * max(0, len(side) - 1)
+        return max(total, body) if split else total + body + 3 * bool(side and body)
+
+    def flow_height(self, data, width):
+        """流れ図に必要な高さと、広げてよい高さ。数は public/flows.js に合わせる。"""
+        size, pad, gap = self.data["sizes"]["h4"], FLOW["pad"], FLOW["gap"]
+        steps, numbered, notes = data["steps"], data.get("numbered", False), self.notes_height(data)
+        big = math.ceil(size * 1.4)
+        if data["shape"] == "cycle":
+            best = None
+            for share in (.34, .29, .25, .21, .18):
+                w = min(240, max(size * 4 + pad * 2, width * share))
+                h, rx = max(self.box_height(s, w - pad * 2, numbered) for s in steps) + pad * 2, min((width - w) / 2, width * .4)
+                if rx < w * .55:
+                    continue
+                angle = [2 * math.pi * i / len(steps) - math.pi / 2 for i in range(len(steps))]
+                room = max(size * 4, min(rx * 2 - w - 50, 260))
+                big3 = self.data["sizes"]["h3"]
+                tall = len(fold(data["center"], big3, room)) * math.ceil(big3 * 1.4) if data.get("center") else 0
+                wide = max(char_width(x, big3) for x in fold(data.get("center", ""), big3, room))
+                ry = max(h * .5, 40)
+                def clash(a, b, ry):
+                    return abs(math.cos(a) - math.cos(b)) * rx < w + 26 and abs(math.sin(a) - math.sin(b)) * ry < h + 26
+                def covers(a, ry):
+                    return tall and abs(math.cos(a)) * rx < (w + wide) / 2 + 14 and abs(math.sin(a)) * ry < (h + tall) / 2 + 14
+                while ry < 4000 and (any(clash(a, b, ry) for i, a in enumerate(angle) for b in angle[i + 1:]) or any(covers(a, ry) for a in angle) or tall and (tall / 2 + 12) >= ry):
+                    ry += 6
+                top, bottom = (max(ry, max(sign * math.sin(a) * ry for a in angle) + h / 2) for sign in (-1, 1))
+                best = top + bottom + 4 if best is None or top + bottom + 4 < best - 20 else best
+            need = math.ceil((best or 400) + notes) + 6
+            return need, need * 1.5
+        nodes = [*([{"head": data["start"]}] if "start" in data else []), *steps, *([{"head": data["goal"]}] if "goal" in data else [])]
+        if data.get("direction") == "vertical":
+            body = sum(self.box_height(s, width - pad * 2, numbered, width >= 420) + pad * 2 for s in nodes) + 26 * (len(nodes) - 1)
+        elif data["shape"] == "chevron":
+            columns = min(len(steps), max(1, int((width - 10) // (size * 5 + 40 - 10))))
+            columns = math.ceil(len(steps) / math.ceil(len(steps) / columns))
+            w = (width + (columns - 1) * 10) / columns
+            heads = max(len(fold((f"{i}. " if numbered else "") + s.get("head", ""), size, w - 36)) for i, s in enumerate(steps, 1)) * big + 18
+            under = [self.box_height({k: v for k, v in s.items() if k != "head"}, w - 30) for s in steps]
+            rows = [max(under[i:i + columns]) for i in range(0, len(steps), columns)]
+            body = sum(heads + (r + 10 if r else 0) for r in rows) + 20 * (len(rows) - 1)
+        else:
+            least = min(width, size * (8 if any(s.keys() - {"head"} for s in steps) else 5) + pad * 2 + big * numbered)
+            columns = min(len(nodes), max(1, int((width + gap) // (least + gap))))
+            columns = math.ceil(len(nodes) / math.ceil(len(nodes) / columns))
+            w = (width - gap * (columns - 1)) / columns
+            tall = [self.box_height(s, w - pad * 2, numbered) for s in nodes]
+            rows = [max(tall[i:i + columns]) + pad * 2 for i in range(0, len(nodes), columns)]
+            body = sum(rows) + gap * (len(rows) - 1)
+        need = math.ceil(body + notes) + 6
+        return need, need * 1.3 + 30
+
+    def timeline_height(self, data, width):
+        """時間軸に必要な高さと、広げてよい高さ。数は public/flows.js に合わせる。"""
+        size, small = self.data["sizes"]["h4"], self.data["sizes"]["h5"]
+        big, line, items = math.ceil(size * 1.4), math.ceil(small * 1.4), data["items"]
+        count = lambda text, s, w: len(fold(text, s, max(s, w))) if text else 0
+        if data["form"] == "list":
+            if data.get("direction") != "vertical" and len(items) <= 8 and len(items) * max(110, size * 6.5) <= width:
+                w = width / len(items) - 14
+                body = 67 + max(line * count(date_text(i["date"]) if i["date"][0] != "-" else "12月31日", small, w) + big * (count(i.get("head"), size, w) + count(i.get("body"), size, w)) for i in items)
+                return math.ceil(body + self.notes_height(data)) + 6, (body + self.notes_height(data)) * 1.5
+            w = width - size * 7 - 40
+            body = sum(max(1, count(i.get("head"), size, w) + count(i.get("body"), size, w)) * big + 12 for i in items)
+        else:
+            label = min(width * .34, 260)
+            marks = data.get("milestones", [])
+            body = line * 2 + 8 + (line + 4) * (len(marks) if sum(char_width(m.get("head", ""), small) + small * 8 for m in marks) > width * .5 else bool(marks)) + 4
+            if data["form"] == "bars":
+                body += sum(count(i.get("head"), size, label) * big + (1 if char_width("".join([i.get("lane", ""), "　", date_text(i["date"]) if i["date"][0] != "-" else "12月31日", "〜12月31日" if "end" in i else ""]), small) <= label else 2) * line + 10 for i in items)
+            else:
+                lanes = {}
+                for i in items:
+                    lanes.setdefault(i.get("lane", ""), []).append(count(i.get("head", "　"), small, small * 12) * line + 22)
+                body += sum(max(sum(v), count(k, size, label) * big) + 8 for k, v in lanes.items())
+        need = math.ceil(body + self.notes_height(data)) + 6
+        return need, need * 1.4
 
     def chart_height(self, data, width):
         """グラフに必要な高さの目安。数は public/charts.js に合わせる。"""
@@ -964,16 +1107,16 @@ class Page:
             raise Refused("cards: カードに載せられるのは画像だけです。手描き、表、グラフは put_asset で置いてください")
         return out
 
-    def reworded(self, cards, args, rule):
+    def reworded(self, cards, args, rule, keys=("head", "body", "unit")):
         """入力の文章の英訳か言い換え。数値は変えさせない。"""
         cards = [dict(c) for c in cards]
         for i, word in enumerate(args.get("words", [])):
             if not 1 <= word["card"] <= len(cards):
-                raise Refused(f"words[{i}].card: 1から{len(cards)}までにしてください")
+                raise Refused(f"words[{i}]: 番号は1から{len(cards)}までにしてください")
             card = cards[word["card"] - 1]
             if rule.get("verbatim") and not self.data["english"]:
                 raise Refused("words: 利用者やお客様の言葉は、言い換えずにそのまま載せてください")
-            for key in ("head", "body", "unit"):
+            for key in keys:
                 if not word.get(key, "").strip():
                     continue
                 if key not in card:
@@ -982,11 +1125,177 @@ class Page:
                     raise Refused(f"words[{i}].{key}: 「{card[key][:60]}」と、数値か桁の単位が違います。同じ数値にし、省かないでください")
                 self.watch(word[key])
                 card[key] = word[key].strip()
-        left = [str(i) for i, c in enumerate(cards, 1) if re.search(r"[ぁ-んァ-ヶ]", c.get("head", "") + c.get("body", "") + c.get("unit", ""))]
+        left = [str(i) for i, c in enumerate(cards, 1) if re.search(r"[ぁ-んァ-ヶ]", "".join(c.get(k, "") for k in keys))]
         if self.data["english"] and left and ("english", args["data_ref"]) not in self.tight:
             self.tight.add(("english", args["data_ref"]))
-            raise Refused(f"words: {'、'.join(left)}枚目が日本語のままです。words に英訳を書いてください。英語の表記がない固有名詞だけなら、そのままもう一度置いてください")
+            raise Refused(f"words: {'、'.join(left)}番目が日本語のままです。words に英訳を書いてください。英語の表記がない固有名詞だけなら、そのままもう一度置いてください")
         return cards
+
+    # 流れ図と時間軸
+    def own_text(self, key, args, where=None):
+        """フォームの短い文。英語の資料では、数値が同じ英訳に替えられる。フォームになければ、AIの文。"""
+        given, text = self.content_value(key), args.get(where or key, "").strip()
+        if given and not (self.data["english"] and text and same_numbers(given, text)):
+            text = given.strip()
+        if text and not given:
+            self.watch(text)
+        return text
+
+    def words_arg(self, shape, limit):
+        return {"words": {"type": "array", "maxItems": limit, "description": "data_ref の文章の" + ("英訳。数値は同じにする" if self.data["english"] else
+                "言い換え。文体、情報量、言葉の決まりに合わせるときだけ使う。数値は変えず、省かない") + "。number は1から数えた番号", "items": obj({"number": {"type": "integer"}, **shape}, tuple(shape))}} if self.rewrites else {}
+
+    def worded(self, rows, args, keys):
+        """reworded を、段や項目にも使う。"""
+        words = [{"card": w["number"], **{k: v for k, v in w.items() if k != "number"}} for w in args.get("words", [])]
+        return self.reworded(rows, {**args, "words": words}, {}, keys)
+
+    def flow_tool(self):
+        lim, rule = self.limits, self.data["tools"]["put_flow"]
+        style = {**BOX, "title": text_arg(lim["title"], "図の上の見出し。要らなければ空"), "source": text_arg(lim["source"], "出典。入力にあるときだけ")}
+        if rule["shape"] != "cycle" and not self.group_value("direction"):
+            style["direction"] = {"type": "string", "enum": ["horizontal", "vertical"], "description": "段が多いか、説明が長いときは vertical"}
+        if "current" in rule:
+            style["current"] = text_arg(lim["head"], "今の段の名前。入力にあるときだけ")
+        for key, text in (("start", "最初の段の前に置く、始まりの言葉"), ("goal", "最後の段の後に置く、終わりの言葉"), ("center", "輪の中央の短い言葉")):
+            if key in rule:
+                style[key] = text_arg(lim["head"], text + "。要らなければ省く")
+        if self.group_value("showNumbers") is None and not rule.get("numbered"):
+            style["numbered"] = {"type": "boolean", "description": "段に番号を付ける"}
+        words = {"head": text_arg(lim["head"]), "period": text_arg(lim["head"], "時期"), "body": text_arg(lim["body"]), "owner": text_arg(lim["head"], "担当")}
+        limit = lim["cycle"] if rule["shape"] == "cycle" else lim["steps"]
+        own = {"data_ref": {"type": "string", "enum": self.flow_refs}, **self.words_arg(words, lim["steps"])} if self.flow_refs else {
+            "steps": {"type": "array", "minItems": 1, "maxItems": limit, "items": obj(words, ("period", "body", "owner"))}}
+        return "put_flow", "流れ図を1つ置く。箱、矢印、番号、折り返しはアプリが描く。" + ("段は data_ref の入力から、アプリがそのまま写す。" if self.flow_refs else "段は起きる順に書く。入力にない段や担当を足さない。"), obj(
+            {**style, **own}, tuple({**style, **own}.keys() - {*BOX, "title", "data_ref", "steps"}))
+
+    def put_flow(self, args):
+        rule, ref = self.data["tools"]["put_flow"], args.get("data_ref")
+        owner = self.group_value("showOwner") != "いいえ"
+        if ref:
+            how = self.mapped("put_flow", self.form[ref])
+            steps = [{k: row[c].strip() for k, c in how.items() if row.get(c)} for row in self.form[ref]["rows"]]
+            heads = [s.get("head", "") for s in steps]
+            steps = self.worded(steps, args, ("head", "period", "body", "owner"))
+        else:
+            steps = [{k: v.strip() for k, v in s.items() if v.strip()} for s in args["steps"]]
+            heads = [s.get("head", "") for s in steps]
+            if not all(heads):
+                raise Refused("steps: 名前（head）のない段があります")
+            self.watch(*(v for s in steps for v in s.values()))
+        steps = [{k: v for k, v in s.items() if owner or k != "owner"} for s in steps]
+        shape, options = rule["shape"], {}
+        if shape == "cycle" and len(steps) > self.limits["cycle"]:
+            self.note_missing("輪の形", f"段が{len(steps)}個あり、輪に並べられるのは{self.limits['cycle']}個までのため", "始まりから終わりへの流れ図にしました")
+            shape = "arrow"
+        direction = DIRECTIONS.get(self.group_value("direction")) or args.get("direction")
+        if direction and shape != "cycle":
+            options["direction"] = direction
+        numbered = self.group_value("showNumbers")
+        if numbered == "はい" or numbered is None and (rule.get("numbered") or args.get("numbered")):
+            options["numbered"] = True
+        options.update({k: text for k in ("start", "goal", "center") if k in rule and (k != "center" or shape == "cycle") and (text := self.own_text(rule[k], args, k))})
+        if "current" in rule:
+            given = self.content_value(rule["current"]) or args.get("current", "")
+            found = next((i for i, h in enumerate(heads) if given and squeeze(h) == squeeze(given)), None)
+            number = cell_number(re.sub(r"(番目|段目|段)$", "", plain(given).strip())) if given else None
+            if found is None and isinstance(number, int) and 1 <= number <= len(steps):
+                found = number - 1
+            if found is not None:
+                options["current"] = found
+            elif self.content_value(rule["current"]):
+                self.note_missing("今の段", f"「{given[:40]}」が全体の段にないため", "どの段も強調していません")
+            elif given:
+                raise Refused(f"current: 「{given[:40]}」がありません。{'、'.join(heads)} から選んでください")
+        answer = self.add_part("flow", args, {"shape": shape, "title": args["title"], "source": self.quoted(args.get("source", ""), "source"), "steps": steps, **options})
+        self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] in [rule.get(k) for k in ("current", "start", "goal", "center")]}
+        return answer
+
+    def spans_of(self, ref):
+        """日付のある行と、使えない行の理由。"""
+        field, how = self.form[ref], self.mapped("put_timeline", self.form[ref])
+        labels = {c["key"]: c["label"] for c in field["columns"]}
+        good, bad = [], []
+        for i, row in enumerate((r for r in field["raw"] if isinstance(r, dict) and any(isinstance(v, str) and v.strip() for v in r.values())), 1):
+            get = lambda key: (row.get(how.get(key)) or "").strip()
+            name = get("head") or f"{i}行目"
+            if not date_parts(get("date")):
+                bad.append((name, f"{labels[how['date']]}が空のため"))
+            elif get("end") and (date_parts(get("date"))[0], *(v or 1 for v in date_parts(get("date"))[1:])) > period_end(get("end")):
+                bad.append((name, "終了が開始より前のため"))
+            else:
+                good.append({k: get(k) for k in how if get(k)})
+        return good, bad
+
+    def timeline_tool(self, sourced):
+        lim, rule = self.limits, self.data["tools"]["put_timeline"]
+        style = {**BOX, "title": text_arg(lim["title"], "図の上の見出し。要らなければ空"), "source": text_arg(lim["source"], "出典。入力にあるときだけ")}
+        spans = rule["form"] != "list"
+        if not spans and not self.group_value("direction"):
+            style["direction"] = {"type": "string", "enum": ["horizontal", "vertical"], "description": "横は8件くらいまで。説明が長いときは vertical"}
+        if spans and not self.group_value("periodUnit"):
+            style["unit"] = {"type": "string", "enum": list(PERIODS.values()), "description": "目盛りの単位。省くと、期間の長さから決まる"}
+        words = {"head": text_arg(lim["head"]), **({"lane": text_arg(lim["head"], "分野か担当")} if spans else {"body": text_arg(lim["body"])})}
+        day = text_arg(10, "2027、2027-04、2027-04-01 のどれか。年が入力になければ --04-01 か --04")
+        row = {"date": day, **({"end": day} if spans else {}), **words}
+        marks = {"milestones": {"type": "array", "maxItems": lim["items"], "description": "節目の日", "items": obj({"date": day, "head": text_arg(lim["head"])})}} if "milestones" in rule else {}
+        own = {"data_ref": {"type": "string", "enum": self.time_refs}, **self.words_arg(words, lim["items"])} if self.time_refs else {
+            "items": {"type": "array", "minItems": 1, "maxItems": lim["items"], "items": obj(row, tuple(row.keys() - {"date", "head"}))}, **marks, **sourced}
+        return "put_timeline", "時間軸を1つ置く。日付の順、目盛り、棒の長さはアプリが計算する。" + ("日付は data_ref の入力から、アプリがそのまま写す。" if self.time_refs else "入力にない日付は置けない。期間の終わりが分からなければ end を省く。"), obj(
+            {**style, **own}, tuple({**style, **own}.keys() - {*BOX, "title", "data_ref", "items", "sources"}))
+
+    def check_dates(self, rows, args, where):
+        """指示にある日付だけを認める。年、月、日のそれぞれの数を照らし合わせる。"""
+        texts = [self.data["texts"][r] for r in args["sources"]]
+        known = [n for t in texts for n in numbers(t) + numbers(western(t))] + [(m, 1) for t in texts for m in spelled(t)]
+        for i, row in enumerate(rows):
+            for key in ("date", "end"):
+                value = row.get(key, "")
+                if not value:
+                    continue
+                parts = date_parts(value)
+                if not parts:
+                    raise Refused(f"{where}[{i}].{key}: 「{value}」は日付ではありません。2027-04-01、2027-04、2027、年がなければ --04-01 のように書いてください")
+                lost = next((f"{n}{unit}" for n, unit in zip(parts, "年月日") if n is not None and not has_number(n, known)), None)
+                if lost:
+                    raise Refused(f"{where}[{i}].{key}: {lost} は {'、'.join(args['sources'])} にありません。入力にある日付だけを使い、なければ report_missing で知らせてください")
+
+    def put_timeline(self, args):
+        rule, ref = self.data["tools"]["put_timeline"], args.get("data_ref")
+        owner = self.group_value("showOwner") != "いいえ" or rule["form"] == "lanes"
+        keys = ("head", "lane", "body")
+        if ref:
+            items, bad = self.spans_of(ref)
+            for name, reason in bad:
+                self.note_missing(f"「{name}」の日付", reason, "時間軸に載せていません")
+            items = self.worded(items, args, keys)
+            marks = []
+            for field in (f for f in self.form.values() if f["layer"] == "content" and f["key"] == rule.get("milestones")):
+                rows = [(r.get("date") or "", (r.get("name") or "").strip()) for r in field["raw"]]
+                marks = [{"date": d, **({"head": n} if n else {})} for d, n in rows if date_parts(d)]
+                for name in [n for d, n in rows if n and not date_parts(d)]:
+                    self.note_missing(f"節目「{name}」の日付", "日付が空のため", "時間軸に載せていません")
+        else:
+            clean = lambda rows: [{k: v.strip() for k, v in r.items() if v.strip()} for r in rows]
+            items, marks = clean(args["items"]), clean(args.get("milestones", []))
+            for rows, where in ((items, "items"), (marks, "milestones")):
+                if not all(r.get("date") for r in rows):
+                    raise Refused(f"{where}: 日付のない行があります")
+                self.check_dates(rows, args, where)
+            self.watch(*(r[k] for r in [*items, *marks] for k in keys if k in r))
+        years = {date_parts(r[k])[0] is None for r in [*items, *marks] for k in ("date", "end") if k in r}
+        if len(years) > 1:
+            raise Refused("items: 日付は、全部に年を付けるか、全部を年なしにしてください")
+        order = next((i for i, r in enumerate(items) if "end" in r and years == {False} and (date_parts(r["date"])[0], *(v or 1 for v in date_parts(r["date"])[1:])) > period_end(r["end"])), None)
+        if order is not None:
+            raise Refused(f"items[{order}]: 終了が開始より前です")
+        items = [{k: v for k, v in r.items() if owner or k != "lane"} for r in items]
+        direction = DIRECTIONS.get(self.group_value("direction")) or args.get("direction")
+        unit = PERIODS.get(self.group_value("periodUnit")) or args.get("unit")
+        answer = self.add_part("timeline", args, {"form": rule["form"], "title": args["title"], "source": self.quoted(args.get("source", ""), "source"), "items": items,
+                                                  **({"milestones": marks} if marks else {}), **({"direction": direction} if direction and rule["form"] == "list" else {}), **({"unit": unit} if unit and rule["form"] != "list" else {})})
+        self.used |= {r for r, f in self.form.items() if f["layer"] == "content" and f["key"] == rule.get("milestones")}
+        return answer
 
     def put_chart(self, args):
         unit = self.group_value("unit") or self.quoted(args.get("unit", ""), "unit")

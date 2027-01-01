@@ -1,6 +1,6 @@
 {
   "limits": {"total": 200000, "text": 300, "longText": 4000, "rows": 60, "columns": 12},
-  "partLimits": {"perPage": 12, "title": 140, "source": 200, "unit": 20, "label": 60, "cell": 500, "columns": 12, "rows": 60, "categories": 24, "series": 6, "cards": 60, "head": 300, "body": 4000, "value": 1000000000000},
+  "partLimits": {"perPage": 12, "title": 140, "source": 200, "unit": 20, "label": 60, "cell": 500, "columns": 12, "rows": 60, "categories": 24, "series": 6, "cards": 60, "steps": 60, "cycle": 8, "items": 60, "head": 300, "body": 4000, "value": 1000000000000},
   "common": [{"key": "title", "label": "表題", "type": "text"}, {"key": "message", "label": "伝えたいこと", "type": "longText"}],
   "sharedFields": {
     "points": {"key": "points", "type": "rows", "columns": [{"key": "head", "label": "見出し", "type": "text"}, {"key": "body", "label": "説明", "type": "longText"}]},
@@ -76,7 +76,9 @@
     {"id": "structure.section", "group": "structure", "label": "章の区切り（中扉）", "aliases": ["なかとびら", "中扉", "章", "セクション", "区切り"], "description": "章番号と章名", "numbers": "none", "assets": "optional", "ready": true, "guide": "章番号と章名だけを大きく見せ、余白を広く取る。説明は1〜2行まで。", "tools": {}, "sketch": [[0, 0, 26, 44, 1], [8, 16, 10, 10, 3], [34, 17, 36, 6, 1], [34, 28, 24, 3, 2]], "fields": [
       {"key": "number", "label": "章番号", "type": "text"},
       {"key": "lead", "label": "章の説明", "type": "longText"}]},
-    {"id": "structure.progress", "group": "structure", "label": "現在地の表示", "aliases": ["現在地", "進み具合", "ステップ", "今どこ"], "description": "横一列。今の段を強調", "numbers": "none", "assets": "none", "fields": [
+    {"id": "structure.progress", "group": "structure", "label": "現在地の表示", "aliases": ["現在地", "進み具合", "ステップ", "今どこ"], "description": "横一列。今の段を強調", "numbers": "none", "assets": "none", "ready": true, "guide": "全体の段を横に並べ、今の段だけを強調する。段の説明は短くし、ほかの段の中身を詳しく書かない。",
+      "tools": {"put_flow": {"shape": "chevron", "from": {"steps": {"head": "head", "body": "body", "owner": "owner"}}, "current": "current"}}, "sketch": [["M4 15H22L27 22L22 29H4Z", 2, true], ["M26 15H48L53 22L48 29H26L31 22Z", 1, true], ["M52 15H71L76 22L71 29H52L57 22Z", 2, true]],
+      "fields": [
       {"use": "steps", "label": "全体の段"},
       {"key": "current", "label": "今の段", "type": "text"}]},
     {"id": "structure.summary", "group": "structure", "label": "まとめ", "aliases": ["まとめ", "要点", "結び", "サマリー", "振り返り"], "description": "要点を3〜5項目", "numbers": "optional", "assets": "none", "ready": true, "guide": "要点を3〜5項目で並べ、項目ごとに短い見出しを付ける。新しい話は足さない。", "tools": {}, "sketch": [[10, 5, 30, 4, 1], [10, 14, 60, 7, 2], [10, 23, 60, 7, 2], [10, 32, 60, 7, 2]], "fields": [
@@ -160,26 +162,42 @@
       {"key": "validUntil", "label": "有効期限", "type": "date"}]},
     {"id": "proposal.approval", "group": "proposal", "label": "依頼・承認事項", "aliases": ["しょうにん", "依頼", "お願い", "決裁"], "description": "依頼、期限、決める人", "numbers": "optional", "assets": "none", "ready": true, "guide": "依頼すること、決める人、期限を表にする。表題で、何を決めてほしいかを伝える。", "tools": {"put_table": {"from": {"items": {}}}}, "sketch": [[8, 5, 64, 7, 1], [8, 16, 34, 7, 1], [43, 16, 14, 7, 1], [58, 16, 14, 7, 1], [8, 25, 34, 7, 2], [43, 25, 14, 7, 2], [58, 25, 14, 7, 2], [8, 34, 34, 7, 2], [43, 34, 14, 7, 2], [58, 34, 14, 7, 2]], "fields": [
       {"key": "items", "label": "依頼", "type": "rows", "columns": [{"key": "request", "label": "依頼すること", "type": "text"}, {"key": "decider", "label": "決める人", "type": "text"}, {"key": "due", "label": "期限", "type": "date"}]}]},
-    {"id": "flow.flowchart", "group": "flow", "label": "フロー", "aliases": ["フロー", "流れ", "手続き", "図"], "description": "一方向", "numbers": "none", "assets": "none", "fields": [
+    {"id": "flow.flowchart", "group": "flow", "label": "フロー", "aliases": ["フロー", "流れ", "手続き", "図"], "description": "一方向", "numbers": "none", "assets": "none", "ready": true, "guide": "始まりから終わりまでを一方向に並べる。段の名前は短い動作にし、入力にない段を足さない。",
+      "tools": {"put_flow": {"shape": "arrow", "from": {"steps": {"head": "head", "body": "body", "owner": "owner"}}, "start": "start", "goal": "goal"}}, "sketch": [[4, 14, 18, 16, 1], [31, 14, 18, 16, 2], [58, 14, 18, 16, 1], ["M23 22H29", 1], ["M50 22H56", 1]],
+      "fields": [
       {"use": "steps", "label": "段"},
       {"key": "start", "label": "始まり", "type": "text"},
       {"key": "goal", "label": "終わり", "type": "text"}]},
-    {"id": "flow.steps", "group": "flow", "label": "手順", "aliases": ["てじゅん", "手順", "やり方", "ステップ"], "description": "番号付きの段", "numbers": "none", "assets": "optional", "fields": [
+    {"id": "flow.steps", "group": "flow", "label": "手順", "aliases": ["てじゅん", "手順", "やり方", "ステップ"], "description": "番号付きの段", "numbers": "none", "assets": "optional", "ready": true, "guide": "番号の順に、することが分かるように並べる。1つの段には1つの動作だけを書く。画像があれば、手順の横か下に置く。",
+      "tools": {"put_flow": {"shape": "arrow", "numbered": true, "from": {"steps": {"head": "head", "body": "body", "owner": "owner"}}}}, "sketch": [[6, 5, 8, 8, 1], [18, 5, 54, 8, 2], [6, 18, 8, 8, 1], [18, 18, 54, 8, 2], [6, 31, 8, 8, 1], [18, 31, 54, 8, 2]],
+      "fields": [
       {"use": "steps", "label": "手順"},
       {"key": "image", "label": "画像", "type": "image"}]},
-    {"id": "flow.phases", "group": "flow", "label": "フェーズ", "aliases": ["フェーズ", "段階", "工程"], "description": "矢羽根。段ごとの内容", "numbers": "optional", "assets": "none", "fields": [
+    {"id": "flow.phases", "group": "flow", "label": "フェーズ", "aliases": ["フェーズ", "段階", "工程"], "description": "矢羽根。段ごとの内容", "numbers": "optional", "assets": "none", "ready": true, "guide": "段階を矢羽根で並べ、それぞれの時期と内容を下に書く。内容の細かさをそろえる。",
+      "tools": {"put_flow": {"shape": "chevron", "from": {"items": {"head": "head", "period": "period", "body": "body"}}}}, "sketch": [["M4 6H22L27 13L22 20H4Z", 1, true], ["M26 6H48L53 13L48 20H26L31 13Z", 1, true], ["M52 6H71L76 13L71 20H52L57 13Z", 1, true], [5, 26, 18, 3, 2], [5, 33, 14, 3, 2], [30, 26, 18, 3, 2], [30, 33, 12, 3, 2], [56, 26, 16, 3, 2]],
+      "fields": [
       {"key": "items", "label": "フェーズ", "type": "rows", "columns": [{"key": "head", "label": "名前", "type": "text"}, {"key": "period", "label": "時期", "type": "text"}, {"key": "body", "label": "内容", "type": "longText"}]}]},
-    {"id": "flow.schedule", "group": "flow", "label": "スケジュール", "aliases": ["よてい", "日程", "スケジュール", "予定表"], "description": "日付と予定", "numbers": "required", "assets": "none", "fields": [
+    {"id": "flow.schedule", "group": "flow", "label": "スケジュール", "aliases": ["よてい", "日程", "スケジュール", "予定表"], "description": "日付と予定", "numbers": "required", "assets": "none", "ready": true, "guide": "日付の順に予定を並べる。並べ替えはアプリがする。いちばん大事な日付を、表題か伝えたいことで示す。",
+      "tools": {"put_timeline": {"form": "list", "from": {"events": {"date": "date", "head": "head", "body": "body"}}}}, "sketch": [["M26 6V38", 2], [23, 5, 6, 6, 1], [23, 19, 6, 6, 1], [23, 33, 6, 6, 1], [6, 6, 13, 4, 2], [6, 20, 13, 4, 2], [6, 34, 13, 4, 2], [35, 6, 36, 4, 2], [35, 20, 30, 4, 2], [35, 34, 34, 4, 2]],
+      "fields": [
       {"use": "events", "label": "予定", "required": true}]},
-    {"id": "flow.gantt", "group": "flow", "label": "ガントチャート", "aliases": ["ガント", "工程表", "作業期間"], "description": "作業ごとの期間の棒", "numbers": "required", "assets": "none", "fields": [
+    {"id": "flow.gantt", "group": "flow", "label": "ガントチャート", "aliases": ["ガント", "工程表", "作業期間"], "description": "作業ごとの期間の棒", "numbers": "required", "assets": "none", "ready": true, "guide": "作業ごとの期間を棒で見せ、節目を印で示す。棒の長さはアプリが計算するので、日数を文章で書かない。",
+      "tools": {"put_timeline": {"form": "bars", "from": {"spans": {"date": "start", "end": "end", "head": "name", "lane": "lane"}}, "milestones": "milestones"}}, "sketch": [[4, 7, 16, 4, 2], [4, 19, 16, 4, 2], [4, 31, 16, 4, 2], ["M23 3V40", 2], [25, 6, 20, 6, 1], [38, 18, 24, 6, 1], [56, 30, 20, 6, 1]],
+      "fields": [
       {"use": "spans", "label": "作業", "required": true},
       {"key": "milestones", "label": "節目", "type": "rows", "columns": [{"key": "date", "label": "日付", "type": "date"}, {"key": "name", "label": "名前", "type": "text"}]}]},
-    {"id": "flow.history", "group": "flow", "label": "年表・沿革", "aliases": ["ねんぴょう", "年表", "沿革", "歴史"], "description": "年と出来事", "numbers": "required", "assets": "optional", "fields": [
+    {"id": "flow.history", "group": "flow", "label": "年表・沿革", "aliases": ["ねんぴょう", "年表", "沿革", "歴史"], "description": "年と出来事", "numbers": "required", "assets": "optional", "ready": true, "guide": "年の順に出来事を並べる。古い順にアプリが並べるので、文章で順番を書かない。画像があれば、年表の横か下に置く。",
+      "tools": {"put_timeline": {"form": "list", "from": {"events": {"date": "date", "head": "head", "body": "body"}}}}, "sketch": [["M5 14H75", 2], [9, 11, 6, 6, 1], [28, 11, 6, 6, 1], [55, 11, 6, 6, 1], [5, 24, 15, 4, 2], [5, 31, 12, 4, 2], [25, 24, 15, 4, 2], [25, 31, 10, 4, 2], [51, 24, 15, 4, 2], [51, 31, 13, 4, 2]],
+      "fields": [
       {"use": "events", "label": "出来事", "required": true},
       {"key": "image", "label": "画像", "type": "image"}]},
-    {"id": "flow.roadmap", "group": "flow", "label": "ロードマップ", "aliases": ["ロードマップ", "計画", "将来"], "description": "時期×分野", "numbers": "required", "assets": "none", "fields": [
+    {"id": "flow.roadmap", "group": "flow", "label": "ロードマップ", "aliases": ["ロードマップ", "計画", "将来"], "description": "時期×分野", "numbers": "required", "assets": "none", "ready": true, "guide": "分野ごとの行に、取り組みを時期どおりに置く。同じ分野の言葉の細かさをそろえる。",
+      "tools": {"put_timeline": {"form": "lanes", "from": {"spans": {"date": "start", "end": "end", "head": "name", "lane": "lane"}}}}, "sketch": [[4, 4, 72, 11, 2], [4, 29, 72, 11, 2], [8, 7, 20, 5, 1], [34, 7, 30, 5, 1], [18, 19, 28, 5, 1], [44, 32, 28, 5, 1]],
+      "fields": [
       {"use": "spans", "label": "取り組み", "required": true}]},
-    {"id": "flow.cycle", "group": "flow", "label": "循環図", "aliases": ["じゅんかん", "循環", "PDCA", "サイクル"], "description": "輪。最後が最初に戻る", "numbers": "none", "assets": "none", "fields": [
+    {"id": "flow.cycle", "group": "flow", "label": "循環図", "aliases": ["じゅんかん", "循環", "PDCA", "サイクル"], "description": "輪。最後が最初に戻る", "numbers": "none", "assets": "none", "ready": true, "guide": "輪に並べ、最後の段が最初に戻ることを見せる。段は3つから6つくらいで、名前を短くする。",
+      "tools": {"put_flow": {"shape": "cycle", "from": {"steps": {"head": "head", "body": "body", "owner": "owner"}}, "center": "center"}}, "sketch": [[31, 3, 18, 9, 1], [56, 18, 18, 9, 2], [31, 32, 18, 9, 2], [6, 18, 18, 9, 2], ["M52 7Q65 8 65 15", 1], ["M65 30Q64 37 52 37", 1], ["M28 37Q15 36 15 30", 1], ["M15 15Q16 8 28 7", 1]],
+      "fields": [
       {"use": "steps", "label": "輪になる段"},
       {"key": "center", "label": "中央の言葉", "type": "text"}]},
     {"id": "flow.swimlane", "group": "flow", "label": "担当別フロー", "aliases": ["たんとう", "分担", "スイムレーン"], "description": "担当ごとの帯", "numbers": "none", "assets": "none", "fields": [
@@ -418,7 +436,9 @@
       {"key": "items", "label": "声", "type": "rows", "columns": [{"key": "voice", "label": "声", "type": "longText"}, {"key": "who", "label": "話した人", "type": "text"}, {"key": "photo", "label": "写真", "type": "image"}]}]},
     {"id": "company.client-logos", "group": "company", "label": "取引先ロゴ", "aliases": ["ロゴ", "取引先", "顧客"], "description": "ロゴの格子。名前からロゴを描かない", "numbers": "none", "assets": "required", "ready": true, "guide": "取引先のロゴを、同じ大きさの枠の格子に並べる。画像のないロゴを、名前や図形で描かない。", "tools": {"put_asset": {}, "put_cards": {"from": {"shots": {"body": ["caption"], "image": "image"}}}}, "sketch": [[10, 5, 34, 4, 1], [8, 13, 13, 10, 1], [25, 13, 13, 10, 2], [42, 13, 13, 10, 1], [59, 13, 13, 10, 2], [8, 27, 13, 10, 1], [25, 27, 13, 10, 2], [42, 27, 13, 10, 1], [59, 27, 13, 10, 2]], "fields": [
       {"use": "shots", "label": "ロゴ", "required": true}]},
-    {"id": "company.awards", "group": "company", "label": "実績・受賞歴", "aliases": ["じっせき", "受賞", "表彰"], "description": "年と内容", "numbers": "required", "assets": "optional", "fields": [
+    {"id": "company.awards", "group": "company", "label": "実績・受賞歴", "aliases": ["じっせき", "受賞", "表彰"], "description": "年と内容", "numbers": "required", "assets": "optional", "ready": true, "guide": "年の順に、受賞や実績を並べる。賞の名前と主催は入力のとおりに書き、価値を言い足さない。",
+      "tools": {"put_timeline": {"form": "list", "from": {"events": {"date": "date", "head": "head", "body": "body"}}}}, "sketch": [["M24 6V38", 2], [21, 5, 6, 6, 1], [21, 19, 6, 6, 1], [21, 33, 6, 6, 1], [5, 6, 12, 4, 1], [5, 20, 12, 4, 1], [5, 34, 12, 4, 1], [33, 6, 38, 4, 2], [33, 20, 30, 4, 2], [33, 34, 36, 4, 2]],
+      "fields": [
       {"use": "events", "label": "実績・受賞", "required": true}]},
     {"id": "company.dashboard", "group": "company", "label": "KPI・ダッシュボード", "aliases": ["指標", "KPI", "目標"], "description": "指標のカードと小さなグラフ", "numbers": "required", "assets": "none", "fields": [
       {"key": "items", "label": "指標", "type": "rows", "columns": [{"key": "label", "label": "指標", "type": "text"}, {"key": "value", "label": "値", "type": "number"}, {"key": "unit", "label": "単位", "type": "text"}, {"key": "target", "label": "目標", "type": "number"}, {"key": "previous", "label": "前回", "type": "number"}], "required": true},

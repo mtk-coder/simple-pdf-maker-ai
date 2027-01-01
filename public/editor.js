@@ -191,7 +191,7 @@ stage.classList.toggle('drawing',drawing);
  const openRows=new Set();
  function partEditor(b,box){
   const say=text=>{const p=make('p','hint');p.textContent=text;box.append(p)},names=P.editable(b);
-  say(P.labels[b.part]+'は、位置と大きさを変えられます。棒の長さや合計は、元の数値から計算しています。');
+  say(P.labels[b.part]+'は、位置と大きさを変えられます。棒の長さ、合計、線や矢印の位置は、元の内容から計算しています。');
   // 紙面だけを描き直し、入力中の欄は作り直さない。続けてTabで次の欄へ進めるようにするため。
   const save=(f,again=false)=>{
    const next=M.copy(b.data);let data;
@@ -404,8 +404,8 @@ stage.classList.toggle('drawing',drawing);
  const overflowIds=()=>doc.pages.map(p=>p.locked?[]:tooBig(p,(p.candidate??p).blocks));
  // 表やグラフが切れるページを知らせる。切れたままPDFに出ると、行や数値が抜けるため。
  function notifyCut(before=''){
-  const cut=doc.pages.map(p=>tooBig(p,G.finished(p)).filter(b=>b.type==='part')),pages=cut.flatMap((c,i)=>c.length?[i+1]:[]),all=cut.flat().map(b=>b.part==='cards');
-  const names=[...(all.includes(false)?['表かグラフ']:[]),...(all.includes(true)?['カード']:[])].join('、');
+  const cut=doc.pages.map(p=>tooBig(p,G.finished(p)).filter(b=>b.type==='part')),pages=cut.flatMap((c,i)=>c.length?[i+1]:[]),all=new Set(cut.flat().map(b=>b.part));
+  const names=[...(all.has('table')||all.has('chart')?['表かグラフ']:[]),...['cards','flow','timeline'].filter(k=>all.has(k)).map(k=>P.labels[k])].join('、');
   if(pages.length)notify(`${before}${pages.join('、')}ページ目に、枠に収まらない${names}があります。枠を大きくするか、文字サイズを小さくしてください。`,true);
   return pages.length>0;
  }
@@ -416,7 +416,7 @@ stage.classList.toggle('drawing',drawing);
   const known=new Set(overflowIds().flat().map(b=>b.id));change(f);
   const pages=overflowing(known),messages=[...(pages.length?[overflowMessage(pages)]:[]),...extra(),...frameMessages()];notify(messages.join('\n'),messages.length>0);
  }
- const overflowMessage=pages=>`${pages.join('、')}ページ目に、枠に収まらない文字があります（表、グラフ、カードの中を含む）。「AIによる生成」で整えるか、文字サイズや行間を小さくしてください。`;
+ const overflowMessage=pages=>`${pages.join('、')}ページ目に、枠に収まらない文字があります（表、グラフ、カード、図の中を含む）。「AIによる生成」で整えるか、文字サイズや行間を小さくしてください。`;
 
  // ロゴやヘッダー、フッターと重なるページ、文字が並びきらないページ。
  function frameMessages(only=()=>true){
