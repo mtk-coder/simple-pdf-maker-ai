@@ -6,7 +6,7 @@ const run=require('./browser-helper.cjs');
 const D=require('../public/design.js');
 
 const PIXEL=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
-run('notes stay out of the PDF; page and all-page generation, failure, cancel, revert; shared design persists; Japanese PDF text in every font',async({tab,temp,requests,saved,notice,note,openPage,pen,pdf,setSize,KEY})=>{
+run('notes stay out of the PDF; page and all-page generation, failure, cancel, revert; shared design persists; Japanese PDF text in every font',async({tab,temp,requests,saved,notice,note,openPage,pen,pdf,setSize,raw,put})=>{
   // 何も書いていないページは、AIを呼ばずに案内する。
   await tab.click('#generate');await notice('指示を書いてください');assert.equal(requests.length,0);
 
@@ -14,7 +14,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   await note('秘密の指示です');await tab.click('#addShape');
   await pen([[120,300],[260,360]]);
   await tab.setInputFiles('#image',{name:'pixel.png',mimeType:'image/png',buffer:PIXEL});
-  await tab.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).pages[0].blocks.length===4,KEY);
+  await tab.waitForFunction(()=>document.querySelectorAll('#layers option').length===4);
   assert.deepEqual((await saved()).pages[0].blocks.map(b=>[b.type,b.note===true]),[['text',true],['shape',true],['ink',true],['image',false]]);
   assert.doesNotMatch((await pdf('notes.pdf')).text,/秘密/);
   assert.deepEqual([await tab.locator('#printer .block').count(),await tab.locator('#printer img').count()],[1,1]);

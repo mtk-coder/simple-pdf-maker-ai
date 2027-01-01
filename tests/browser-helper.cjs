@@ -6,7 +6,18 @@ const os=require('node:os');
 const path=require('node:path');
 const {spawn,execFileSync}=require('node:child_process');
 
-const KEY='simple-pdf-maker-project.v1';
+// 自動保存の中身を直接読み書きする。put は版も変えるので、ほかのタブが保存したのと同じになる。
+const db=(tab,json)=>tab.evaluate(json=>new Promise((ok,no)=>{
+ const r=indexedDB.open('simple-pdf-maker',1);r.onupgradeneeded=()=>r.result.createObjectStore('autosave');r.onerror=()=>no(r.error);
+ r.onsuccess=()=>{const d=r.result,t=d.transaction('autosave',json===undefined?'readonly':'readwrite'),s=t.objectStore('autosave'),q=json===undefined?s.get('doc'):s.put(json,'doc');if(json!==undefined)s.put({rev:crypto.randomUUID(),at:Date.now()},'meta');t.oncomplete=()=>{d.close();ok(json===undefined?q.result??null:null)};t.onabort=()=>no(t.error)};
+}),json);
+const ready=tab=>tab.waitForFunction(()=>document.documentElement.dataset.ready==='true');
+// 保存を待ってから読む。止まっているときは、残っている元のデータを返す。
+const settled=tab=>tab.waitForFunction(()=>document.documentElement.dataset.ready==='true'&&document.querySelector('#saveBox').dataset.state!=='saving');
+// 開いた直後と再読込の直後は、復元が終わるまで待つ。
+function waitOnLoad(tab){for(const name of ['goto','reload']){const original=tab[name].bind(tab);tab[name]=async(...args)=>{const r=await original(...args);await ready(tab);return r}}return tab}
+const raw=async tab=>{await settled(tab);return db(tab)};
+const put=async(tab,json)=>{await settled(tab);await db(tab,json)};
 async function run(name,test){
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'pdf-maker-test-'));
  const server=spawn(process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['tests/fake_server.py','--port','0'],{stdio:['ignore','pipe','ignore']});
@@ -14,11 +25,11 @@ async function run(name,test){
  try{
   const url=await new Promise((ok,bad)=>{server.stdout.once('data',s=>ok(s.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]));server.once('exit',bad);server.once('error',bad)});
   browser=await chromium.launch({executablePath:process.env.CHROMIUM});
-  const tab=await browser.newPage({viewport:{width:1440,height:1400}}),errors=[],requests=[];
+  const tab=waitOnLoad(await browser.newPage({viewport:{width:1440,height:1400}})),errors=[],requests=[];
   tab.setDefaultTimeout(8000);
   tab.on('pageerror',e=>errors.push(e.message));
   tab.on('request',r=>{if(r.url().endsWith('/api/ai/page'))requests.push(r.postDataJSON())});
-  const saved=()=>tab.evaluate(k=>JSON.parse(localStorage.getItem(k)),KEY);
+  const saved=()=>raw(tab).then(JSON.parse);
   const notice=text=>tab.locator('#notice').filter({hasText:text}).waitFor();
   const note=async value=>{await tab.click('#addText');await tab.fill('#inspector textarea',value);await tab.press('#inspector textarea','Tab')};
   const openPage=n=>tab.locator('#outline li').nth(n-1).locator('button').first().click();
@@ -44,9 +55,10 @@ async function run(name,test){
    return {text:text.normalize('NFKC').replace(/\s/g,''),pages:text.split('\f').length-1,raw:(await fs.readFile(target)).toString('latin1')};
   };
   await tab.goto(url);
-  await test({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,KEY});
+  await test({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,raw:()=>raw(tab),put:json=>put(tab,json)});
   assert.deepEqual(errors,[]);
   console.log('PASS: '+name);
  }finally{if(browser)await browser.close();server.kill();await fs.rm(temp,{recursive:true,force:true})}
 }
 module.exports=(name,test)=>run(name,test).catch(e=>{console.error(e);process.exitCode=1});
+Object.assign(module.exports,{raw,put,settled,ready,waitOnLoad});

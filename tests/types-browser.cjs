@@ -8,7 +8,7 @@ const run=require('./browser-helper.cjs');
 const shots=process.env.SHOTS;
 const png='iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAAEklEQVR42mNk+M9QzwAFjDAGABXmAf/oSYG9AAAAAElFTkSuQmCC';
 
-run('slide types: picker, generated form, paste, undo, unused input, generation, findings, lock, duplicate, all pages, old data and PDF',async({tab,temp,requests,saved,notice,note,openPage,load,pdf,KEY})=>{
+run('slide types: picker, generated form, paste, undo, unused input, generation, findings, lock, duplicate, all pages, old data and PDF',async({tab,temp,requests,saved,notice,note,openPage,load,pdf,raw,put})=>{
  const shot=async name=>{if(shots)await tab.screenshot({path:path.join(shots,name+'.png')})};
  const page=async(n=1)=>((await saved())?.pages??[{blocks:[]}])[n-1],field=id=>tab.locator(`[data-field="${id}"]`);
  const choose=async id=>{await tab.click('#chooseType');await tab.fill('#typePicker input[type=search]','');const group=id.split('.')[0];
@@ -79,7 +79,7 @@ run('slide types: picker, generated form, paste, undo, unused input, generation,
  await tab.click('#fillType');await pick();await field('content.image').locator('img').waitFor();await save();
  let p=await page(2);const image=p.blocks.find(b=>b.type==='image');assert.equal(p.input.content['visual.photo-text'].image,image.ref);
  await openPage(2);await tab.reload();await openPage(2);await tab.click('#layers option:has-text("作れない")').catch(()=>{});
- await tab.evaluate(k=>{const d=JSON.parse(localStorage.getItem(k));d.pages[1].blocks=d.pages[1].blocks.filter(b=>!b.note);localStorage.setItem(k,JSON.stringify(d))},KEY);await tab.reload();await openPage(2);
+ {const d=await saved();d.pages[1].blocks=d.pages[1].blocks.filter(b=>!b.note);await put(JSON.stringify(d))}await tab.reload();await openPage(2);
  await tab.click('#generate');await notice('2ページ目の修正案ができました');assert.equal(requests.at(-1).input.content.image,1);assert.equal(requests.at(-1).blocks[0].ratio,2);
  const placed=(await page(2)).candidate.blocks.find(b=>b.type==='image');assert.ok(Math.abs(placed.w/placed.h-2)<.05);assert.equal(placed.ref,image.ref);await tab.click('#discard');
 
