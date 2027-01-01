@@ -51,7 +51,7 @@ PLACES = """- **text は、置いた場所も指示の一部です。** 何へ�
 """
 # ペンの絵と図形の指示に説明があるか、何本かの線でできた絵があるときだけ、場所の読み方に足す。
 DRAWINGS = """- pen の strokes は線の並びで、全部で1つの絵です。**shape と pen の description は、利用者がその絵に付けた説明です。** 絵が何を表し、そこをどうしてほしいかの指示として、絵の位置と形と合わせて読みます。
-  - 「ここに右向きの矢印」「ロゴを置く場所」のように物を示す説明なら、その物を、絵の場所に、絵と同じくらいの大きさで作ります。矢印は text の「→」「↓」などで、level は枠に合う大きいものにします。ロゴや写真のように入力にない物は作らず、その場所を空けておきます。
+  - 「ここに右向きの矢印」「ロゴを置く場所」のように物を示す説明なら、その物を、絵の場所に、絵と同じくらいの大きさで作ります。矢印は shape の arrow-right や arrow-down などで作り、枠を絵と同じ大きさ、fill を accent にします。ロゴや写真のように入力にない物は作らず、その場所を空けておきます。
   - 「ここを短く」のように直し方を示す説明なら、絵が囲むか指す部分だけに当てます。
   - **説明の文言は紙面に載せません。** 載せる言葉が「」で示されていれば、その言葉だけを載せます。
 """
@@ -255,6 +255,11 @@ def drawing_rules(request):
     return DRAWINGS * any(isinstance(n, dict) and (n.get("description") or n.get("strokes")) for n in request["notes"])
 
 
+def described(request):
+    """説明の付いた絵があるか。あるときだけ、矢印の図形を使えるようにする。"""
+    return any(isinstance(n, dict) and n.get("description") for n in request["notes"])
+
+
 def theme_rules(design, where):
     theme = design.get("theme") or {}
     if not theme and not design.get("contentArea"):
@@ -456,6 +461,10 @@ def generate(request, cancelled=lambda: False, timeout=None, engine=None):
         prompt, names = build_prompt(request), None
     parts = [] if context else editable_parts(request)
     schema = {**SCHEMA, "required": ["blocks", "edits", "unable"], "properties": {**SCHEMA["properties"], "edits": EDITS, "unable": {"type": "array", "items": {"type": "string"}}}} if parts else SCHEMA
+    if not context and described(request):
+        blocks = schema["properties"]["blocks"]
+        fields = {**_FIELDS, "shape": {"type": "string", "enum": [*_FIELDS["shape"]["enum"], *slide_tools.ARROWS]}}
+        schema = {**schema, "properties": {**schema["properties"], "blocks": {**blocks, "items": {**blocks["items"], "properties": fields}}}}
     drawn = not context and bool(drawn_assets(request))
     if drawn:
         schema = {**schema, "required": [*schema["required"], "removed"], "properties": {**schema["properties"], "removed": {"type": "array", "items": {"type": "integer"}}}}

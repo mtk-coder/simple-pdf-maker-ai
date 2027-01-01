@@ -224,6 +224,8 @@
         add(b,s);
       }else if(s.type==='part'&&Array.isArray(result.missing)){ // 新しい部品を作れるのは、ツールで組み立てたときだけ
         add({id:M.id(),type:'part',...at,...P.normalize(['cards','relation'].includes(s.part)?withImages(s,at):s,'AIの返答の')},s);
+      }else if(s.type==='shape'&&Object.hasOwn(S.arrows,s.shape)){ // 説明付きの絵の指示から作る矢印。図形ペンの矢印と同じものにする
+        const ends=M.copy(S.arrows[s.shape]);add({id:M.id(),type:'ink',...at,points:ends,corners:M.copy(ends),form:'arrow',color:'#17456e',colorTone:fillTone==='highlight'?'highlight':'accent',stroke:4},s);
       }else if(s.type==='shape'&&fillTone){
         add({id:M.id(),type:'shape',...at,shape:['rect','round','ellipse'].includes(s.shape)?s.shape:'rect',fill:'#ffffff',fillTone},s);
       }else if(s.type==='text'&&typeof s.text==='string'&&s.text.trim()){
@@ -233,7 +235,7 @@
         add(b,s);
       }
     }
-    const answered=blocks.some(b=>b.type!=='shape');
+    const answered=blocks.some(b=>!['shape','ink'].includes(b.type));
     for(const [original,data] of edited)if(!used.has(original)){used.add(original);const b={...M.copy(original),id:M.id(),data};blocks.push(b);slots.set(b.id,original)}
     // 図形ペンの図形と手描きの線は完成物。指示で消すと返答に書かれたもののほかは、返答から漏れても元の場所に残す。
     const gone=pending(p).length&&Array.isArray(result?.removed)?result.removed:[];

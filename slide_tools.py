@@ -437,7 +437,7 @@ def context(request, definitions):
         "form": form, "texts": texts, "theme": theme, "english": in_english, "era": era, "contentArea": design.get("contentArea"), "headingInset": design.get("headingInset", 0),
         "highlight": "highlight" in design.get("colors", {}), "common": [str(t) for t in [request.get("documentTitle", ""), *request["outline"]]],
         "assets": [{"ratio": b.get("ratio") or b["w"] / max(1, b["h"]), "kind": b.get("kind"), **({"form": b["form"]} if b.get("form") else {})} for b in assets],
-        "noteCount": len(request["notes"]),
+        "noteCount": len(request["notes"]), "arrows": any(n.get("description") for n in request["notes"]),
         "limits": definitions["partLimits"], "frames": definitions["frames"],
         # アプリに同梱した絵記号の番号と呼び名。使う種類だけに渡す。
         "icons": {o["id"]: o["label"] for f in kind["fields"] for c in f.get("columns", []) if c["key"] == "icon" for o in c["options"]} if kind.get("tools", {}).get("put_cards", {}).get("icons") else {},
@@ -459,6 +459,8 @@ def text_arg(limit, description=""):
 
 
 BOX = {k: {"type": "number"} for k in "xywh"}
+# 矢印の図形。説明の付いた絵の指示があるときだけ使える。名前は public/shapes.js の arrows と同じ。
+ARROWS = [f"arrow-{d}" for d in ("right", "left", "down", "up", "right-down", "right-up", "left-down", "left-up")]
 TONES = ["text", "muted", "accent", "onAccent"]
 
 
@@ -544,7 +546,7 @@ class Page:
             ("put_text", "文章を1つ置く。x、y、w、h は枠（CSSピクセル）。", obj({**BOX, "text": text_arg(16000), "level": {"type": "string", "enum": LEVELS},
                 "bold": {"type": "boolean"}, "color": {"type": "string", "enum": TONES + extra},
                 "fill": {"type": "string", "enum": ["none", *fills]}}, ("bold", "color", "fill"))),
-            ("put_shape", "背景の面や帯を1つ置く。先に置いたものが背面になる。", obj({**BOX, "shape": {"type": "string", "enum": ["rect", "round", "ellipse"]},
+            ("put_shape", "背景の面や帯を1つ置く。先に置いたものが背面になる。" + "arrow- で始まる形は矢印で、枠の端から端まで引く。" * self.data["arrows"], obj({**BOX, "shape": {"type": "string", "enum": ["rect", "round", "ellipse", *ARROWS * self.data["arrows"]]},
                 "fill": {"type": "string", "enum": fills}})),
         ]
         if self.data["assets"]:

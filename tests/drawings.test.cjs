@@ -61,6 +61,14 @@ test('返答から漏れた図形は元の場所に残り、指示があると�
   const part=run([inside,text(),arrow,loop,words],{blocks:[ai({text:'短い',replaces:2})]},'range').candidate.blocks;assert.deepEqual(part.map(b=>b.form??b.text),['line','短い','arrow']);
   assert.deepEqual(run([inside,text(),arrow,loop,words],{blocks:[ai({text:'短い',replaces:2})],removed:[1,2]},'range').candidate.blocks.map(b=>b.form??b.text),['短い','arrow'],'範囲の外は、消すと返されても残る');
 });
+test('AIが置いた矢印は、図形ペンの矢印と同じ完成物になり、次の生成でも残る',()=>{
+  const d=open([text()]),run=blocks=>G.propose({blocks},d,0,'page',heights).candidate.blocks;
+  for(const [name,way] of [['arrow-right','右'],['arrow-left','左'],['arrow-down','下'],['arrow-up','上'],['arrow-right-down','右下'],['arrow-right-up','右上'],['arrow-left-down','左下'],['arrow-left-up','左上']]){
+    const b=run([ai(),ai({type:'shape',shape:name,fill:'accent',x:200,y:300,w:150,h:150})])[1];assert.deepEqual([b.type,b.form,b.colorTone,b.color],['ink','arrow','accent',D.templates.business.colors.accent]);
+    const next=open([b]);assert.deepEqual(strip(next.pages[0].blocks[0]),strip(b));assert.equal(G.request(next,0,'page').blocks[0].direction,way);
+  }
+  assert.throws(()=>run([ai({type:'shape',shape:'arrow-right',fill:'accent'})]),/紙面の内容/);
+});
 test('図形の色は、選ぶまでテーマに従う。取り込んだ線も、テーマの色に合わせられる',()=>{
   const d=open([shape(ARROW)]),b=d.pages[0].blocks[0];d.design.template='pop';D.apply(d);assert.equal(b.color,D.templates.pop.colors.accent);
   D.setColor(b,'color','#008844');d.design.template='natural';D.apply(d);assert.equal(b.color,'#008844');D.resetColors(b,d.design);assert.equal(b.color,D.templates.natural.colors.accent);

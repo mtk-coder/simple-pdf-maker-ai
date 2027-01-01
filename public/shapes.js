@@ -192,11 +192,13 @@
     const a=b.points[0],far=p=>Math.hypot((p[0]-a[0])*b.w,(p[1]-a[1])*b.h);
     return [a,b.points.reduce((z,p)=>far(p)>far(z)?p:z,a)];
   }
+  // AIが置ける矢印の向き。名前は ai.py と slide_tools.py の指定と同じ。値は、枠の中の元と先。
+  const arrows=Object.freeze({'arrow-right':[[0,.5],[1,.5]],'arrow-left':[[1,.5],[0,.5]],'arrow-down':[[.5,0],[.5,1]],'arrow-up':[[.5,1],[.5,0]],'arrow-right-down':[[0,0],[1,1]],'arrow-right-up':[[0,1],[1,0]],'arrow-left-down':[[1,0],[0,1]],'arrow-left-up':[[1,1],[0,0]]});
   // AIに伝える向き。
   function facing(b){
     const [a,z]=ends(b),t=Math.atan2((z[1]-a[1])*b.h,(z[0]-a[0])*b.w)*180/Math.PI;
     return ['右','右下','下','左下','左','左上','上','右上'][(Math.round(t/45)+8)%8];
   }
-  const exports={forms,has,recognize,path,facing,boundsOf};
+  const exports={forms,arrows,has,recognize,path,facing,boundsOf};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfShapes=exports;
 })(globalThis);
