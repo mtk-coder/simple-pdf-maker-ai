@@ -92,10 +92,12 @@
 
   // ---- フォーム ----
   // 保存するなら {input, added, refs}、取り消しなら undefined を返す。入力した画像の追加も、保存するまで資料に入れない。
-  function fill({page,theme,given={},images,readImage,room}){
+  // added は、書きかけから開き直すときの、まだ資料に入れていない画像。
+  let writing=null;
+  function fill({page,theme,given={},images,readImage,room,added:restored}){
     const dialog=$('typeForm'),type=T.find(page.slideType);
     return open(dialog,close=>{
-      const pool=images.map(b=>({block:b,ref:b.ref??null})),added=[],removed=[],watchers=new Map(),editors={},imageViews=[];
+      const added=(restored??[]).map(b=>({block:b,ref:b.ref})),pool=[...images.map(b=>({block:b,ref:b.ref??null})),...added],removed=[],watchers=new Map(),editors={},imageViews=[];
       const message=make('p',{className:'form-error'});message.setAttribute('role','alert');
       const fail=(text,el)=>{message.textContent=text;el?.focus();return false};
       const refOf=item=>item.ref??='img-'+(globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2)).slice(0,13);
@@ -285,7 +287,11 @@
       form.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input:not([type=submit])'))e.preventDefault()});
       (body.querySelector('section:nth-of-type(3) input,section:nth-of-type(3) textarea')??form).dataset.first='';
       dialog.append(form);
-    });
+      // 保存する前の値。誤りがあってもそのまま残し、開いてから変えていなければ null。
+      const now=()=>{const values={common:{},group:{},content:{}};for(const e of Object.values(editors))values[e.layer][e.field.key]=e.get();return T.merge(page.input,type,values,removed)};
+      const first=JSON.stringify(now());
+      writing=()=>{const input=now();return restored||added.length||JSON.stringify(input)!==first?{input,added:added.map(p=>({...p.block,ref:refOf(p)}))}:null};
+    }).finally(()=>{writing=null});
   }
-  root.PdfTypeDialogs={pick,fill};
+  root.PdfTypeDialogs={pick,fill,draft:()=>writing?.()??null};
 })(globalThis);

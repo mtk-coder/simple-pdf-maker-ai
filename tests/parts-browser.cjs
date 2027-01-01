@@ -11,7 +11,7 @@ const plain=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 const clone=v=>JSON.parse(JSON.stringify(v));
 const shots=process.env.SHOTS;
 
-run('table and chart parts: drawn from data, same in preview, compare and PDF; move, resize, undo, lock, sizes, AI edit, recovery and clipping notice',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,KEY})=>{
+run('table and chart parts: drawn from data, same in preview, compare and PDF; move, resize, undo, lock, sizes, AI edit, recovery and clipping notice',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,raw,put})=>{
  const shot=async name=>{if(shots)await tab.screenshot({path:path.join(shots,name+'.png')})};
  const parts=p=>p.blocks.filter(b=>b.type==='part');
  const markup=root=>tab.evaluate(r=>[...document.querySelectorAll(r+' .part')].map(e=>e.innerHTML),root);
@@ -85,9 +85,9 @@ run('table and chart parts: drawn from data, same in preview, compare and PDF; m
  const before=await saved(),broken=clone(example);broken.pages[0].blocks[1].data.series[0].values=[1];
  await tab.setInputFiles('#open',{name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(broken))});
  await notice('1ページ目の2番目のブロック：1番目の系列の値は、項目と同じ3個にしてください');assert.deepEqual(await saved(),before);
- await tab.evaluate(([k,s])=>localStorage.setItem(k,s),[KEY,JSON.stringify(broken)]);await tab.reload();
+ await put(JSON.stringify(broken));await tab.reload();
  await notice('復元に失敗したため自動保存を停止しました');assert.deepEqual(await saved(),broken);
- await tab.evaluate(k=>localStorage.removeItem(k),KEY);await tab.reload();
+ tab.once('dialog',d=>d.accept());await tab.click('#saveState');await tab.click('#eraseSaved');await notice('保存した内容を消しました');await tab.reload();
  // 文字として入った命令やタグは、そのまま文字で出る。
  const markupText=clone(example);markupText.pages[0].blocks[1].data.categories[0]='<img src=x onerror=alert(1)>';markupText.pages[1].blocks[1].data.rows[0][0]='<b>太字</b>';
  await load(markupText);assert.equal(await tab.locator('#stage img').count(),0);await openPage(2);assert.ok((await tab.locator('#stage table').first().textContent()).includes('<b>太字</b>'));

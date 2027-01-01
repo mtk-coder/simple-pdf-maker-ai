@@ -11,7 +11,7 @@ const clone=v=>JSON.parse(JSON.stringify(v));
 const plain=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 const shots=process.env.SHOTS;
 
-run('cards, computed columns and the right-panel editor: same in preview, compare and PDF; photos stay with their cards',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,KEY})=>{
+run('cards, computed columns and the right-panel editor: same in preview, compare and PDF; photos stay with their cards',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,raw,put})=>{
  const shot=async name=>{if(shots)await tab.screenshot({path:path.join(shots,name+'.png')})};
  const parts=p=>p.blocks.filter(b=>b.type==='part'),images=p=>p.blocks.filter(b=>b.type==='image');
  const markup=root=>tab.evaluate(r=>[...document.querySelectorAll(r+' .part')].map(e=>e.innerHTML),root);

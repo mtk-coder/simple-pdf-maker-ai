@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const { spawn,execFileSync }=require('node:child_process');
 const os=require('node:os');
 const path=require('node:path');
+const {raw,waitOnLoad}=require('./browser-helper.cjs');
 const python=process.env.PYTHON||(process.platform==='win32'?'python':'python3');
 
 (async()=>{
@@ -17,7 +18,7 @@ const python=process.env.PYTHON||(process.platform==='win32'?'python':'python3')
   browser=await chromium.launch({executablePath:process.env.CHROMIUM||(process.platform==='linux'?'/usr/bin/chromium':undefined),args:['--no-sandbox']});
   const tab=await browser.newPage({viewport:{width:1440,height:990}}), js=[];
   tab.on('pageerror',e=>js.push(e.message));
-  const model=()=>tab.evaluate(()=>JSON.parse(localStorage.getItem('simple-pdf-maker-project.v1')));
+  waitOnLoad(tab);const model=()=>raw(tab).then(JSON.parse);
   await tab.addInitScript(()=>{window.print=()=>{window.didPrint=true}});
   await tab.goto(url);
   await tab.click('#addText');

@@ -103,6 +103,44 @@ button[aria-pressed=true] {
     color: #82253a
 }
 
+#saveBox {
+    position: relative;
+    margin-right: auto;
+    color: #52667a;
+    font-size: 12px
+}
+
+#saveBox summary {
+    cursor: pointer
+}
+
+#saveBox:not([data-state=saved], [data-state=saving], [data-state=empty]) summary {
+    color: #82253a;
+    font-weight: 700
+}
+
+#saveBox > div {
+    position: absolute;
+    z-index: 20;
+    top: 100%;
+    left: 0;
+    width: 280px;
+    padding: 10px 12px;
+    border: 1px solid #d1dae4;
+    border-radius: 7px;
+    background: #fff;
+    box-shadow: 0 6px 20px #1b263422
+}
+
+#saveAlert .line,
+#saveOthers .line {
+    margin-top: 6px
+}
+
+.starting[inert] {
+    opacity: 1
+}
+
 main {
     display: grid;
     grid-template-columns: 212px minmax(0, 1fr) 228px;
