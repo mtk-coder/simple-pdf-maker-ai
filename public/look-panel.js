@@ -12,7 +12,7 @@
     return svg;
   }
   // blocks は選んだ完成物。apply(key,value) で1項目を変える。value が undefined なら外す。
-  function render(box,blocks,{apply,reset,scale,fonts,colors}){
+  function render(box,blocks,{apply,reset,scale,fonts,colors,middle}){
     const common=key=>{const all=blocks.map(b=>L.get(b,key));return all.every(v=>v===all[0])?{value:all[0]}:{mixed:true}};
     const can=key=>blocks.every(b=>L.supports(b,key));
     const fallback=f=>f.default==='theme'?'テーマに合わせる':f.kind==='choice'&&f.options[f.default]?`指定なし（${f.options[f.default]}）`:'指定なし';
@@ -42,7 +42,7 @@
       quick.append(row);
     }
     if(can('fit'))quick.append(field('fit'));
-    const pair=make('div','geom');
+    const pair=make('div','duo');
     if(can('stroke'))pair.append(field('stroke'));
     if(can('corner'))pair.append(field('corner'));
     if(can('shadow')){
@@ -52,6 +52,7 @@
     }
     if(pair.children.length)quick.append(pair);
     if(quick.children.length)box.append(quick);
+    middle?.();
     const shown=new Set(['align','fit','stroke','corner','angle']);
     for(const [group,title] of Object.entries(GROUPS)){
       // 1つだけ選んだときの枠線の色は、ほかの色と一緒に「色」の欄に出す。
@@ -63,7 +64,8 @@
         el.addEventListener('change',()=>{const n=Number(el.value);if(el.value.trim()&&n>=10&&n<=1000&&n!==100)scale(n/100);else el.value=100});label.append(el);rows.unshift(label);
       }
       if(!rows.length)continue;
-      const more=make('details','look-more');more.open=open.has(group);more.append(make('summary','',group==='text'&&blocks.every(b=>b.type==='part')?'内側の余白':title),...rows);
+      const more=make('details','look-more');more.open=open.has(group);const head=make('summary','',group==='text'&&blocks.every(b=>b.type==='part')?'内側の余白':title),used=list.filter(f=>blocks.some(b=>L.get(b,f.key)!==undefined)).length;
+      if(used)head.append(make('span','now',`${used}つ設定中`));more.append(head,...rows);
       more.addEventListener('toggle',()=>more.open?open.add(group):open.delete(group));box.append(more);
     }
     const back=make('button','full','見た目をテーマに戻す');back.type='button';back.dataset.setting='reset';back.title='揃え、書体、角、影、枠線、透明度など、このブロックだけの見た目を外します。位置、大きさ、角度は変わりません。';

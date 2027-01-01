@@ -413,7 +413,7 @@ def decode_snapshot(value):
 def codex_command():
     path = shutil.which("codex")
     if not path:
-        raise AIError("unavailable", "Codex CLIが見つかりません。左側の「設定」タブの「AIの接続」で、次にすることを確かめてください。")
+        raise AIError("unavailable", "Codex CLIが見つかりません。「設定」の「AIの接続」で、次にすることを確かめてください。")
     return [path]
 
 
@@ -480,7 +480,7 @@ def explain(output):
     if any(word in text for word in ("unexpected argument", "unknown feature", "unknown configuration field")):
         return AIError("unavailable", "Codex CLIが古いため使えません。Codexを更新してから、もう一度試してください。")
     if "not logged in" in text or "401 unauthorized" in text or "codex login" in text:
-        return AIError("login", "Codexにログインしていません（期限が切れたときも含みます）。左側の「設定」タブの「AIの接続」でログインしてから、もう一度試してください。")
+        return AIError("login", "Codexにログインしていません（期限が切れたときも含みます）。「設定」の「AIの接続」でログインしてから、もう一度試してください。")
     if "usage limit" in text or "rate limit" in text or "429 too many" in text:
         return AIError("limit", "Codexの利用上限に達しました。時間をおいてから、もう一度試してください。")
     return AIError("failed", "AIの処理に失敗しました。通信状態を確認して、もう一度試してください。")

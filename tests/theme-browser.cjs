@@ -51,7 +51,7 @@ run('theme settings: three groups, colours, logo, header and footer, locked page
  await openPage(4);assert.ok((await items()).includes('別の会社'));
 
  // 本文と重なれば知らせる。
- await tab.locator('#layers').selectOption((await saved()).pages[3].blocks[2].id);await tab.locator('#inspector .geom input').nth(1).fill('20');await tab.press('#inspector .geom input >> nth=1','Tab');
+ await tab.locator('#layers').selectOption((await saved()).pages[3].blocks[2].id);await tab.locator('#place summary').click();await tab.locator('#inspector .geom input').nth(1).fill('20');await tab.press('#inspector .geom input >> nth=1','Tab');
  await tab.click('#tabSettings');await tab.click('#setFrame');await pick('date','headerCenter');await notice('4ページ目で、ロゴやヘッダー、フッターが本文と重なっています');await openPageFrom(4);await tab.click('#undo');await tab.click('#undo');
 
  // 文章の設定は、選んでいないページにも、種類を選んだページにも渡る。ページの設定があれば優先する。

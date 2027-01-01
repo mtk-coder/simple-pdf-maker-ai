@@ -142,6 +142,8 @@ if(require.main===module)run.scenes('pptx',{
   await t.load(deck([[heading('失敗の確認')]]));const before=await t.raw();await t.tab.evaluate(()=>{window.original=PdfPptx.write;PdfPptx.write=()=>{throw new Error('試しの失敗')}});
   await t.tab.evaluate(()=>document.querySelector('#savePptx').click());await t.notice('PPTXを保存できませんでした');assert.match(await t.tab.textContent('#notice'),/試しの失敗/);assert.equal(await t.tab.locator('#pptxStage').count(),0);assert.ok(!await t.tab.isDisabled('#savePptx'));assert.equal(await t.raw(),before);
   await t.tab.evaluate(()=>{PdfPptx.write=window.original});const {data}=await save(t);await check(t.tab,data,1);
+  // 上の「ファイル」から押す。押すとメニューは閉じる。
+  await t.tab.click('#fileMenu summary');const wait=t.tab.waitForEvent('download');await t.tab.getByRole('button',{name:'PPTXで保存'}).click();assert.equal((await wait).suggestedFilename(),'架空の資料.pptx');assert.equal(await t.tab.locator('#fileMenu[open]').count(),0);if(process.env.SHOTS){await t.tab.click('#fileMenu summary');await t.shot('pptx-menu')}
  },
  // 書き出したファイルを「PPTXを開く」で読み直す。
  reopen:async t=>{

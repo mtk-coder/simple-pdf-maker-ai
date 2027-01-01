@@ -59,7 +59,7 @@
  }
  async function overwriteOther(){if(confirm('別のタブで保存した内容を、この画面の内容で上書きしますか？'))await store.overwrite()}
  function autosave(){
-  store.changed();
+  store.changed();thumbs.changed();
   if(restoreFailed)notify('自動保存を停止中です。閉じる前に「JSONを保存」を使ってください。',true);
  }
  // 読めなかった資料や、続きとして使えなかった控えを、ファイルに残せるようにする。
@@ -71,13 +71,13 @@
   restoreFailed=true;store.pause();showSave({state:'paused'});
   const link=rescueLink('復元できなかった資料を退避',json),resume=make('button');
   resume.textContent='自動保存を再開';
-  endPause=()=>{restoreFailed=false;URL.revokeObjectURL(link.href);link.remove();resume.remove();endPause=()=>{}};
+  endPause=()=>{restoreFailed=false;URL.revokeObjectURL(link.href);$('savePaused').hidden=true;$('savePaused').replaceChildren();endPause=()=>{}};
   resume.onclick=async()=>{
    if(!confirm('元のJSONを退避しましたか？現在の資料で自動保存を上書きします。'))return;
    if(!await store.resume()){notify('自動保存を再開できません。「JSONを保存」を使ってください。',true);return}
    endPause();notify('自動保存を再開しました。');
   };
-  $('save').after(link,resume);
+  $('savePaused').replaceChildren(link,resume);$('savePaused').hidden=false;
   notify('復元に失敗したため自動保存を停止しました。元のJSONを退避してから再開してください。',true);
  }
  function offerOthers(list){
@@ -108,14 +108,14 @@
   const view=store.view();
   if(view&&typeof view==='object'){
    pi=M.clamp(Math.trunc(M.num(view.page,0)),0,doc.pages.length-1);
-   for(const id of Array.isArray(view.tabs)?view.tabs:[]){const tab=document.getElementById(String(id));if(tab?.matches('aside [role=tab]'))tab.click()}
+   for(const id of Array.isArray(view.tabs)?view.tabs:[]){const tab=document.getElementById(String(id));if(tab?.matches('#tabSettings,#panelSettings [role=tab]'))tab.click()}
   }
  }
  // 入力欄を離れる前の文字も確定してから、閉じる直前の変更を控える。
  function leave(){
   if(!document.documentElement.dataset.ready)return true;
   document.activeElement?.blur?.();
-  store.saveView({page:pi,tabs:[...document.querySelectorAll('aside [role=tab][aria-selected=true]')].map(t=>t.id)});
+  store.saveView({page:pi,tabs:[settingsOpen()?'tabSettings':'tabPage',...[...document.querySelectorAll('#panelSettings [role=tab][aria-selected=true]')].map(t=>t.id)]});
   const form=PdfTypeDialogs.draft(),kept=store.draft(form&&{...form,page:pi,type:page().slideType,title:page().title,before:page().input??null});
   return store.exit()&&kept;
  }
@@ -129,7 +129,7 @@
    pi=i;sel=null;render();fillForm({input:d.input??undefined,added});notify('入力の途中だったフォームを開き直しました。「入力を保存」を押すまで、資料には入りません。');
   }catch{notify('書きかけだったフォームの入力は、元のページが変わったため戻せませんでした。',true)}
  }
- let edits=0;
+ let edits=0;const thumbs=PdfPanels.thumbs($('outline'),(p,w,h)=>thumbImage(p,w,h));
  function remember(){
   writing=null;edits++;undo.push({doc:M.copy(doc),pi,sel,more});if(undo.length>20)undo.shift();redo=[];
  }
@@ -222,26 +222,40 @@
   });
  }
  const sheetEl=(p,blocks,background=p.background)=>{const paper=paperEl(p,blocks,background);paper.append(...frameEls(p,blocks,background));return paper};
+ // 紙面の倍率。「全体」は、n枚を横に並べても、どれも全体が見える大きさ。「幅に合わせる」は、縦だけを動かして見る大きさ。
+ function fitScale(n=1,caption=0){
+  const work=$('work'),mode=$('zoom').value,gaps=40+(n-1)*24;if(!['fit','width'].includes(mode))return Number(mode);
+  const wide=((mode==='width'?work.offsetWidth-18:work.clientWidth)-gaps)/n/doc.width,tall=mode==='width'?1:(work.clientHeight-40-caption)/doc.height;
+  return Math.min(1,Math.max(.1,Math.min(wide,tall)));
+ }
+ // 前に描いたときの倍率。入れ物の大きさが変わっても、倍率が同じなら描き直さない。
+ const fits=()=>fitScale()+','+fitScale(2,26);let fitted='';
  function stageLayout(){
-  scale=$('zoom').value==='fit'?Math.min(1,Math.max(.1,($('work').clientWidth-40)/doc.width)):Number($('zoom').value);
+  scale=fitScale();
   Object.assign($('stageBox').style,{width:px(doc.width*scale),height:px(doc.height*scale)});
   Object.assign(stage.style,{width:px(doc.width),height:px(doc.height),transform:`scale(${scale})`,background:page().background});
   applyType(stage,page());
  }
  // 修正前と修正後を並べる。採用するまで、資料本体は修正前のまま。
  function renderCompare(){
-  const p=page(),c=p.candidate,waiting=doc.pages.filter(q=>q.candidate).length,plan=doc.settingPlan;
-  $('compare').hidden=!c&&!plan;$('stageBox').hidden=Boolean(c||plan);$('dropPlan').hidden=!plan||!waiting;$('plan').hidden=!plan;
+  const p=page(),c=p.candidate,waiting=doc.pages.filter(q=>q.candidate).length,plan=doc.settingPlan,comparing=Boolean(c||plan);
+  document.querySelector('main').classList.toggle('comparing',comparing);
+  for(const id of ['compare','compareTitle','review'])$(id).hidden=!comparing;
+  for(const id of ['stageBox','editTools','ask','blockBox','toolHint'])$(id).hidden=comparing;
+  // 設定の変更案がある間は、ページの操作も使えないので出さない。
+  for(const id of ['pageTools','allTools'])$(id).hidden=Boolean(plan);
+  $('dropPlan').hidden=!plan||!waiting;$('plan').hidden=!plan;
   $('adoptAll').hidden=waiting<2;$('adoptAll').textContent=`すべて採用（${waiting}ページ）`;
-  renderFindings(c);
+  $('reviewHint').textContent='採用するまで、元の内容は変わりません。採用した後でも'+(plan?'、「元に戻す」1回で戻せます。':'「生成前に戻す」で戻せます。');
+  renderFindings(c);renderAsked(c||plan?.pages.includes(pi+1)?p:null);
   if(plan){renderPlan(plan);return}
   if(!c){$('panes').replaceChildren();return}
   $('compareTitle').textContent=`${pi+1}ページ目の修正前と修正後`;
-  $('panes').replaceChildren(pane('修正前',p,p),pane('修正後',p,c));
+  $('panes').replaceChildren(pane('修正前（今のページ）',p,p),pane('修正後（AIの案）',p,c));
  }
  // 見比べる紙面の片方。p がなければ、そのページがないことを書く。
  function pane(name,p,side,empty=''){
-  const room=($('work').clientWidth-60)/2,s=$('zoom').value==='fit'?Math.min(1,Math.max(.2,room/doc.width)):Number($('zoom').value);
+  const s=fitScale(2,26);
   const figure=make('figure'),caption=make('figcaption'),frame=make('div','frame');caption.textContent=name;Object.assign(frame.style,{width:px(doc.width*s),height:px(doc.height*s)});
   if(p){const paper=sheetEl(p,G.finished(side),side.background);paper.style.transform=`scale(${s})`;frame.append(paper)}else{const box=make('div','no-page');box.textContent=empty;frame.append(box)}
   figure.append(caption,frame);return figure;
@@ -256,14 +270,28 @@
   $('compareTitle').textContent=at<0?`${pi+1}ページ目は消します`:old===null?`新しい${at+1}ページ目`:`${old+1}ページ目の変更前と変更後${at===old?'':`（変更後は${at+1}ページ目）`}`;
   $('panes').replaceChildren(pane('変更前',before,before,'新しいページです'),inDoc(next,()=>pane('変更後',after,after?.candidate??after,'このページは消えます')));
  }
+ // 案を見比べるときに、何を頼んだかを横に出す。
+ function renderAsked(p){
+  const notes=p?G.pending(p):[],numbers=noteNumbers(p),seen=new Set();$('asked').hidden=!notes.length;
+  $('asked').querySelector('ol').replaceChildren(...notes.filter(b=>!seen.has(numbers.get(b.id))&&seen.add(numbers.get(b.id))).map(b=>{const li=make('li');li.value=numbers.get(b.id);li.textContent=nameOf(b);return li}));
+ }
+ // まだ送っていない指示の番号。紙面と一覧で同じ番号を出す。続けて書いたペンの線は、最初の線と同じ番号にする。
+ function noteNumbers(p){
+  const numbers=new Map(),lines=[];let n=0;if(!p)return numbers;
+  for(const b of G.pending(p)){
+   const near=b.type==='ink'&&!b.description?lines.find(q=>nearBox(q,b)):null;if(b.type==='ink')lines.push(b);
+   numbers.set(b.id,near?numbers.get(near.id):++n);
+  }
+  return numbers;
+ }
  // 足りない情報と食い違いを、修正案の上に出す。
  function renderFindings(c){
   const box=$('findings'),join=(...parts)=>parts.filter(Boolean).join(' — ');
   const groups=c?[['図や表の変わった中身',c.changed],['足りない情報',c.missing?.map(m=>join(m.what,m.reason,m.handling))],['食い違いがあります',c.conflicts?.map(m=>join(m.field,m.detail))],
    ['入力で確かめられない数値',c.unverified?.length?[`${c.unverified.join('、')}（文章の中の数値です。正しいか確かめてください）`]:null],
    ['使われなかった入力',c.unused?.length?[c.unused.join('、')]:null],
-   ['選んだ色が、テーマの色に戻ったブロック',c.recolored?.length?[`${c.recolored.join('、')}（中身が変わったか、色の指示があるためです。採用した後、右パネルの「色」で選び直せます）`]:null],
-   ['設定が外れたブロック',c.restyled?.length?[...c.restyled,'AIが中身を作り直したか、消したためです。採用した後、右パネルで付け直せます']:null]].filter(([,items])=>items?.length):[];
+   ['選んだ色が、テーマの色に戻ったブロック',c.recolored?.length?[`${c.recolored.join('、')}（中身が変わったか、色の指示があるためです。採用した後、右側の「色」で選び直せます）`]:null],
+   ['設定が外れたブロック',c.restyled?.length?[...c.restyled,'AIが中身を作り直したか、消したためです。採用した後、右側で付け直せます']:null]].filter(([,items])=>items?.length):[];
   box.hidden=!groups.length;
   box.replaceChildren(...groups.flatMap(([title,items])=>{
    const head=make('strong'),list=make('ul');head.textContent=title;
@@ -272,7 +300,7 @@
   if(groups.some(([title])=>!/^(選んだ色|設定が外れた)/.test(title))){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、'+(page().slideType?'「内容を入力」か':'')+'ページ上の指示を直して、もう一度生成します。';box.append(tip)}
  }
  function renderStage(){
-  renderCompare();stageLayout();
+  renderCompare();stageLayout();fitted=fits();
   const images=P.imagesOf(page().blocks),shown=[...P.visible(G.finished(page())),...($('showNotes').checked?page().blocks.filter(b=>b.note&&(!b.done||b.id===sel)):[])];
   stage.replaceChildren(...shown.map(b=>blockEl(b,true,page(),images)),...frameEls(page(),G.finished(page()),page().background));
   // 範囲指定の対象になる要素を示す。
@@ -291,11 +319,11 @@
  // 指示の箱に見出しを付ける。編集画面だけに出し、AIへ渡す画像とPDFには入れない。続けて書いたペンの線は、最初の線にだけ付ける。
  function tagNotes(notes){
   stage.style.setProperty('--tag',px(11/scale));
-  const lines=[];
+  const lines=[],numbers=noteNumbers(page());
   for(const b of notes){
    const follows=b.type==='ink'&&!b.description&&lines.some(q=>nearBox(q,b));if(b.type==='ink')lines.push(b);
    if(follows&&b.id!==sel)continue;
-   const tag=make('span','note-tag');tag.textContent=b.done?'反映済みの指示':'AIへの指示';tag.classList.toggle('inside',b.y*scale<20);
+   const tag=make('span','note-tag');tag.textContent=b.done?'反映済みの指示':'AIへの指示';if(numbers.has(b.id))tag.dataset.n=numbers.get(b.id);tag.classList.toggle('inside',b.y*scale<20);
    [...stage.children].find(el=>el.dataset.id===b.id).append(tag);
   }
  }
@@ -310,20 +338,29 @@
   if(type==='checkbox')el.checked=value;else el.value=value;
   el.addEventListener('change',()=>f(type==='checkbox'?el.checked:el.value));wrapper.append(el);target.append(wrapper);
  }
+ // 一覧に出す名前。
+ const nameOf=q=>(q.done?'［反映済み］':'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):q.note&&q.description?q.description.trim().split('\n')[0].slice(0,24):q.type==='ink'&&!q.note?(tidy(q)?`図形（${S.forms[q.form]}）`:q.hand?`手描き（${(q.starts?.length??0)+1}本）`:'描いた線'):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);
+ let placeOpen=false,shownPick='';
  function renderInspector(){
+  fillInspector();
+  // 紙面で選び直したら、設定の欄を上に出す。一覧で選んでいる間は動かさない。
+  const key=picked().map(b=>b.id).join(),panel=$('blockBox');if(key===shownPick)return;
+  shownPick=key;panel.scrollTop=!key||document.activeElement===$('layers')?0:$('arrange').offsetTop-panel.offsetTop-8;
+ }
+ function fillInspector(){
   const b=selected(),box=$('inspector');box.replaceChildren();
-  const rows={layers:[],noteLayers:[]},all=picked(),ids=all.map(b=>b.id);
+  const rows={layers:[],noteLayers:[]},numbers=noteNumbers(page()),all=picked(),ids=all.map(b=>b.id);
   for(const q of [...page().blocks].reverse()){
-   const o=make('option');o.value=q.id;o.textContent=(q.done?'［反映済み］':'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):q.note&&q.description?q.description.trim().split('\n')[0].slice(0,24):q.type==='ink'&&!q.note?(tidy(q)?`図形（${S.forms[q.form]}）`:q.hand?`手描き（${(q.starts?.length??0)+1}本）`:'描いた線'):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);rows[q.note?'noteLayers':'layers'].push(o);
+   const o=make('option'),n=numbers.get(q.id);o.value=q.id;o.textContent=nameOf(q);if(n)o.label=`${n}  ${o.textContent}`;rows[q.note?'noteLayers':'layers'].push(o);
   }
   // 並びが同じなら作り直さない。Shiftキーや矢印キーで続けて選べるようにするため。
   for(const k of Object.keys(rows)){
-   const now=[...$(k).options];if(now.length!==rows[k].length||now.some((o,i)=>o.value!==rows[k][i].value))$(k).replaceChildren(...rows[k]);else now.forEach((o,i)=>{if(o.textContent!==rows[k][i].textContent)o.textContent=rows[k][i].textContent});
+   const now=[...$(k).options];if(now.length!==rows[k].length||now.some((o,i)=>o.value!==rows[k][i].value))$(k).replaceChildren(...rows[k]);else now.forEach((o,i)=>{const next=rows[k][i];if(o.textContent!==next.textContent)o.textContent=next.textContent;if(next.hasAttribute('label'))o.label=next.label;else o.removeAttribute('label')});
    for(const o of $(k).options)if(o.selected!==ids.includes(o.value))o.selected=ids.includes(o.value);
   }
   $('noteLayers').hidden=!$('noteLayers').options.length;$('noNotes').hidden=!$('noteLayers').hidden;
   renderArrange(all);
-  if(!b){const hint=make('p');hint.textContent='ページ上か一覧で選ぶと、編集と削除ができます。削除はDeleteキーでもできます。';box.append(hint);return}
+  if(!b){const hint=make('p');hint.textContent='紙面か一覧で選ぶと、ここで直せます。Shiftキーを押しながら選ぶか、空いた所から囲むと、複数を選べます。';box.append(hint);return}
   const head=make('strong');head.textContent=all.length>1?`${all.length}個を選択中`:b.note?'選んだ指示':'選んだブロック';box.append(head);
   if(all.length>1){
    if(all.some(q=>q.note)){const hint=make('p');hint.textContent='まとめて動かすか、削除できます。';box.append(hint);if(all.every(q=>q.type==='ink'&&q.note&&!q.done)){const line=make('div','line');press('1つの絵にまとめる',()=>joinNotes(b,all.filter(q=>q!==b)),line);box.append(line)}}else{if(all.every(V.isHand)){const line=make('div','line');press('1つのまとまりにする',()=>joinHand([b,...all.filter(q=>q!==b)]),line).dataset.setting='join';box.append(line)}lookPanel(box,all)}
@@ -331,35 +368,45 @@
   }
   if(b.note&&['ink','shape'].includes(b.type))describer(b,box);
   if(b.type==='ink'&&!b.note)shaper(b,box);
-  if(!b.note)colorEditor(b,box);
-  const set=(k,v)=>change(()=>{b[k]=v;if(k==='font')delete b.level}),g=make('div','geom');box.append(g);
+  const set=(k,v)=>change(()=>{b[k]=v;if(k==='font')delete b.level});
+  if(b.type==='text'){
+   input('テキスト',b.text,'textarea',v=>set('text',v),box,{maxLength:M.limits.text,setting:'text'});const row=make('div','size-line');box.append(row);
+   // 完成物の文字は5段階から選ぶ。指示の文字はPDFに出ないので、数値のままにする。
+   if(b.note)input('文字サイズ',b.font,'number',v=>set('font',M.clamp(M.num(v,b.font),8,180)),row,{min:8,max:180,note:true});
+   else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>b.level=v)},row,{setting:'level',options:[...(b.level?[]:[['',`元の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
+   if(b.note)input('文字色',b.color,'color',v=>set('color',v),row,{note:true});input('太字',b.bold,'checkbox',v=>set('bold',v),row,{setting:'bold'});
+  }
+  if(b.type==='shape')input('形',b.shape,'select',v=>set('shape',v),box,{setting:'shape',options:Object.entries(V.blocks.get('shape').options)});
+  if(!b.note){
+   if(A.outside(b,doc.width,doc.height))say('紙面からはみ出しています。はみ出した部分は、PDFに出ません。',box);
+   if(P.inCard(page().blocks)(b))say('この画像は、カードの中に表示しています。',box);
+   // よく使う設定、色、中身を先に出し、位置と大きさ、細かい設定は折りたたむ。
+   lookPanel(box,[b],()=>{
+    colorEditor(b,box);if(b.type==='part')partEditor(b,box);
+    const more=make('details','look-more'),head=make('summary'),now=make('span','now');head.append('位置と大きさ',now);now.textContent=`横${Math.round(b.x)} 縦${Math.round(b.y)}`;
+    more.id='place';more.open=placeOpen;more.append(head);more.addEventListener('toggle',()=>{placeOpen=more.open});placeEditor(b,more);box.append(more);
+   });
+   return;
+  }
+  if(['shape','text'].includes(b.type)){
+   const row=make('div','size-line');box.append(row);input('塗り',M.hex(b.fill,'#ffffff'),'color',v=>set('fill',v),row,{note:true});
+   if(b.type==='text')input('背景を透明にする',b.fill==='transparent','checkbox',v=>set('fill',v?'transparent':'#ffffff'),row,{note:true});
+  }
+  if(b.type==='ink'){
+   const f=L.fields.stroke,row=make('div','size-line');box.append(row);input('ペンの色',b.color,'color',v=>{set('color',v);keepPen(b)},row,{note:true});input(f.label,b.stroke,'number',v=>{set('stroke',L.value('stroke',M.num(v,b.stroke)));keepPen(b)},row,{min:f.min,max:f.max,note:true});
+  }
+  placeEditor(b,box);
+  input('反映済み（次の生成に使わない）',b.done===true,'checkbox',v=>change(()=>{if(v)b.done=true;else delete b.done}),box,{note:true});
+ }
+ // 位置と大きさ、角度の欄。
+ function placeEditor(b,box){
+  const g=make('div','geom');box.append(g);
   for(const [title,k,min,max] of [['横位置','x',-4800,4800],['縦位置','y',-4800,4800],['幅','w',8,4800],['高さ','h',8,4800]]){
    input(title,Math.round(b[k]),'number',v=>{const n=M.clamp(M.num(v,b[k]),min,max),other=k==='w'?'h':k==='h'?'w':null;change(()=>{if(b.ratio&&other)b[other]=M.clamp(Math.round(b[other]*n/b[k]),8,4800);b[k]=n})},g,{min,max,step:1,setting:k});
    if(b.pin)g.lastChild.lastChild.disabled=true;
   }
   if(!b.note){
    input('角度（°）',b.angle??0,'number',v=>change(()=>L.set(b,'angle',M.num(v,0)||undefined,D.fonts)),g,{min:-180,max:180,step:1,setting:'angle'});if(b.pin)g.lastChild.lastChild.disabled=true;
-   if(A.outside(b,doc.width,doc.height)){const hint=make('p','hint');hint.textContent='紙面からはみ出しています。はみ出した部分は、PDFに出ません。';box.append(hint)}
-  }
-  if(b.type==='text'){
-   input('テキスト',b.text,'textarea',v=>set('text',v),box,{maxLength:M.limits.text,setting:'text'});
-   // 完成物の文字は5段階から選ぶ。指示の文字はPDFに出ないので、数値のままにする。
-   if(b.note)input('文字サイズ',b.font,'number',v=>set('font',M.clamp(M.num(v,b.font),8,180)),box,{min:8,max:180,note:true});
-   else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>b.level=v)},box,{setting:'level',options:[...(b.level?[]:[['',`元の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
-   if(b.note)input('文字色',b.color,'color',v=>set('color',v),box,{note:true});input('太字',b.bold,'checkbox',v=>set('bold',v),box,{setting:'bold'});
-  }
-  if(!b.note)lookPanel(box,[b]);
-  if(b.type==='part')partEditor(b,box);
-  if(P.inCard(page().blocks)(b)){const hint=make('p');hint.textContent='この画像は、カードの中に表示しています。';box.append(hint)}
-  if(b.type==='shape')input('形',b.shape,'select',v=>set('shape',v),box,{setting:'shape',options:Object.entries(V.blocks.get('shape').options)});
-  if(b.note&&['shape','text'].includes(b.type)){
-   input('塗り',M.hex(b.fill,'#ffffff'),'color',v=>set('fill',v),box,{note:true});
-   if(b.type==='text')input('背景を透明にする',b.fill==='transparent','checkbox',v=>set('fill',v?'transparent':'#ffffff'),box,{note:true});
-  }
-  if(b.note)input('反映済み（次の生成に使わない）',b.done===true,'checkbox',v=>change(()=>{if(v)b.done=true;else delete b.done}),box,{note:true});
-  if(b.type==='ink'){
-   // 完成物の線の色は「色」の欄、太さは線の種類と並べて出す。
-   const f=L.fields.stroke;if(b.note){input('ペンの色',b.color,'color',v=>{set('color',v);keepPen(b)},box,{note:true});input(f.label,b.stroke,'number',v=>{set('stroke',L.value('stroke',M.num(v,b.stroke)));keepPen(b)},box,{min:f.min,max:f.max,note:true})}
   }
  }
  const say=(text,box)=>{const p=make('p','hint');p.textContent=text;box.append(p)};
@@ -471,16 +518,19 @@
   if(used.length)change(()=>{page().blocks=[...page().blocks.filter(q=>!used.includes(q)),b];sel=b.id});else put(b);
  }
  // ブロックごとの設定の欄。文字の入る量が変わる項目は、あふれたら知らせる。
- function lookPanel(box,blocks){
+ function lookPanel(box,blocks,middle){
   const run=(keys,f)=>keys.some(k=>L.fields[k]?.flow)?restyle(f):change(f);
-  PdfLookPanel.render(box,blocks,{fonts:D.fonts,colors:D.colorsOf(D.of(doc,page())),scale:k=>change(()=>A.scale(blocks,k)),
+  PdfLookPanel.render(box,blocks,{middle,fonts:D.fonts,colors:D.colorsOf(D.of(doc,page())),scale:k=>change(()=>A.scale(blocks,k)),
    apply:(key,v)=>{run([key],()=>{for(const b of blocks)L.set(b,key,v,D.fonts)});if(key==='stroke'&&blocks.length===1)keepPen(blocks[0])},reset:()=>run(blocks.flatMap(b=>Object.keys(b.look??{})),()=>{for(const b of blocks)delete b.look})});
  }
  // そろえる、重なり、グループ、スタイルのボタン。
- let alignTo=null,style=null;
+ let alignTo=null,style=null,manyNow=false;
  const basis=all=>A.units(all).length>1?alignTo??'each':alignTo==='margin'?'margin':'page';
  function renderArrange(all){
-  const done=all.filter(b=>!b.note),none=!all.length,mixed=done.length!==all.length,units=none?0:A.units(all).length;
+  const done=all.filter(b=>!b.note),none=!all.length,mixed=done.length!==all.length,units=none?0:A.units(all).length,many=all.length>1;
+  // 複数を選んだときは、そろえるとグループを先に、開いて出す。
+  for(const id of ['arrange','arrangeMore'])$(id).hidden=none;$('styleTools').hidden=none||mixed;
+  if(many!==manyNow){manyNow=many;$('arrangeMore').open=many;if(many)$('inspector').before($('arrangeMore'));else $('inspector').after($('arrangeMore'))}
   for(const key of ['back','front','backward','forward','delete','duplicate'])$(key).disabled=none;
   $('alignTo').value=none?'page':basis(all);$('alignTo').options[2].disabled=units<2;
   for(const el of document.querySelectorAll('[data-align]'))el.disabled=none||mixed||all.every(b=>b.pin);
@@ -550,19 +600,39 @@
   renderTheme();
   for(const k of Object.keys(D.levels))sizeInput(k).value=doc.design.sizes[k];
   $('resetSizes').disabled=Object.entries(D.defaultSizes()).every(([k,n])=>doc.design.sizes[k]===n);
-  $('revert').disabled=comparing||locked||!page().before;$('revertAll').disabled=plan||!doc.pages.some(canRevert);
-  $('lock').textContent=locked?'固定を外す':'このページを固定';$('lock').setAttribute('aria-pressed',String(locked));$('lock').disabled=comparing;
+  $('revert').disabled=comparing||locked||!page().before;$('revertAll').hidden=$('revertAll').disabled=plan||!doc.pages.some(canRevert);
+  $('lock').textContent=locked?'固定を外す':'ページを固定';$('lock').setAttribute('aria-pressed',String(locked));$('lock').disabled=comparing;
   for(const k of ['addText','addShape','move','draw','drawHand','drawShape','image','layers','noteLayers','background'])$(k).disabled=comparing;
   $('image').parentElement.classList.toggle('disabled',comparing);
   $('generate').disabled=$('generateRange').disabled=comparing||locked;$('size').disabled=waiting;
-  const kind=page().slideType;
-  $('typeName').textContent=kind?`${T.group(T.find(kind)?.group)?.label??'不明'} / ${T.label(kind)}`:'AIに任せる';
+  $('lockHint').hidden=!locked;$('sentLine').hidden=locked;
+  const kind=page().slideType,group=make('small');group.textContent=kind?`${T.group(T.find(kind)?.group)?.label??'不明'} / `:'';
+  $('typeName').replaceChildren(...(kind?[group]:[]),kind?T.label(kind):'AIに任せる');$('typeSketch').hidden=!T.find(kind)?.sketch;$('typeSketch').replaceChildren(...(T.find(kind)?[PdfTypeDialogs.sketch(T.find(kind))]:[]));
+  $('fillState').textContent=!T.ready(kind)?'種類を選ぶと入力できます':T.hasInput(page())?'入力済み':'未入力';
   $('chooseType').disabled=comparing;$('fillType').disabled=comparing||!T.ready(kind);
-  const outline=$('outline');outline.replaceChildren();
-  doc.pages.forEach((p,i)=>{const li=make('li'),b=make('button',i===pi?'active':'');b.textContent=`${i+1}. ${p.locked?'［固定］':''}${p.candidate?'［未採用］':''}${p.title}`;b.title=p.title;if(p.slideType){const kind=make('small','page-type');kind.textContent=T.label(p.slideType);b.append(kind)}b.addEventListener('click',()=>{pi=i;sel=null;render()}); const ai=make('button','page-ai');ai.textContent='AI生成';ai.disabled=Boolean(plan||p.locked||p.candidate);ai.setAttribute('aria-label',`${i+1}ページ目をAIで生成`);ai.addEventListener('click',()=>{pi=i;sel=null;render();generate([i],'page')});li.append(b,ai);outline.append(li)});
+  renderOutline();
   $('pageUp').disabled=plan||pi===0;$('pageDown').disabled=plan||pi===doc.pages.length-1;$('delPage').disabled=plan||doc.pages.length===1;
   $('addPage').disabled=$('dupPage').disabled=plan||doc.pages.length>=M.limits.pages;
-  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length&&!(current()&&writing.undone.length);for(const [name,id] of Object.entries(tools))$(id).setAttribute('aria-pressed',String(tool===name));renderStage();renderInspector();
+  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length&&!(current()&&writing.undone.length);for(const [name,id] of Object.entries(tools))$(id).setAttribute('aria-pressed',String(tool===name));
+  for(const el of document.querySelectorAll('.pen-options'))el.hidden=el.dataset.tool!==tool;$('toolHint').textContent=toolHints[tool];renderStage();renderInspector();
+ }
+ const toolHints={move:'選ぶ、動かす、大きさを変える道具です。Shiftキーを押しながら選ぶか、空いた所から囲むと、複数を選べます。',pen:'指示ペンで書いたものは、AIへの指示です。PDFには残りません。「移動」かEscキーで終わります。',hand:'手描きペンで描いたものは、描いたままPDFに残ります。続けて書くと、1つのまとまりになります。「移動」かEscキーで終わります。',shape:'図形ペンで描いたものは、PDFに残ります。四角、円、矢印などは形を整えます。「移動」かEscキーで終わります。'};
+ // ページの一覧。縮小図、見出し、種類、状態を並べる。
+ let shownPage=null;
+ function renderOutline(){
+  const outline=$('outline'),pics=thumbs.elements(doc.pages,doc.height/doc.width),at=document.activeElement?.closest?.('#outline button'),kept=at&&[[...outline.children].indexOf(at.closest('li')),at.className.includes('page-ai')];
+  outline.replaceChildren(...doc.pages.map((p,i)=>{
+   const li=make('li',i===pi?'current':''),number=make('span','page-number'),b=make('button',i===pi?'active':''),title=make('span','page-title'),kind=make('small','page-type'),ai=make('button','page-ai');
+   number.textContent=i+1;number.setAttribute('aria-hidden','true');title.textContent=p.title;kind.textContent=p.slideType?T.label(p.slideType):'AIに任せる';b.title=p.title;b.append(title,kind);
+   const notes=new Set(noteNumbers(p).values()).size,states=[...(p.locked?['固定']:[]),...(p.candidate?['未採用の案']:notes?[`指示 ${notes}件`]:[])];
+   if(states.length){const state=make('small','page-state');state.textContent=states.join('、');b.append(state)}
+   b.setAttribute('aria-label',[`${i+1}ページ目`,p.title,kind.textContent,...states].join('、'));if(i===pi)b.setAttribute('aria-current','page');
+   b.addEventListener('click',()=>{pi=i;sel=null;render()});
+   ai.textContent='AI生成';ai.hidden=Boolean(doc.settingPlan||p.candidate);ai.disabled=Boolean(doc.settingPlan||p.locked||p.candidate);ai.setAttribute('aria-label',`${i+1}ページ目をAIで生成`);ai.addEventListener('click',()=>{pi=i;sel=null;render();generate([i],'page')});
+   li.append(number,pics[i],b,ai);return li;
+  }));
+  if(kept)outline.children[kept[0]]?.querySelector(kept[1]?'.page-ai':'button')?.focus({preventScroll:true});
+  if(shownPage!==page()){shownPage=page();outline.children[pi].scrollIntoView({block:'nearest'})}
  }
  // 置いたものは、すぐ動かせるように移動の道具に戻す。ペンの線は、続けて書けるように戻さない。
  function put(b){if(page().blocks.length>=M.limits.blocks){notify('1ページにつき'+M.limits.blocks+'ブロックまでです。',true);return}change(()=>{page().blocks.push(b);sel=b.id;if(b.type!=='ink')tool='move'})}
@@ -673,7 +743,7 @@
  async function startPage(make,{used=[],declined=''}={}){
   const from=document.activeElement,type=await PdfTypeDialogs.pick({used,isNew:true});
   if(type===undefined){if(declined)notify(declined);from?.focus?.();return}
-  if(make||type)change(()=>{make?.();if(type)page().slideType=type;notify(type?`種類を「${T.label(type)}」にしました。種類と内容は、ページの上の「このページの種類」から変えられます。`:'')});
+  if(make||type)change(()=>{make?.();if(type)page().slideType=type;notify(type?`種類を「${T.label(type)}」にしました。種類と内容は、右側の「AIに頼む」で変えられます。`:'')});
   if(type)await fillForm(undefined,true);else from?.focus?.();
  }
  on('addPage',()=>startPage(()=>{doc.pages.splice(pi+1,0,M.freshPage(doc.pages.length+1));pi++;sel=null},{used:doc.pages.map(q=>q.slideType),declined:'ページは追加しませんでした。'}));
@@ -687,8 +757,10 @@
  on('delPage',()=>{if(doc.pages.length>1)change(()=>{doc.pages.splice(pi,1);pi=Math.min(pi,doc.pages.length-1);sel=null})});
  function shiftPage(dir){const to=pi+dir;if(to<0||to>=doc.pages.length)return;change(()=>{const [p]=doc.pages.splice(pi,1);doc.pages.splice(to,0,p);pi=to})}
  on('pageUp',()=>shiftPage(-1));on('pageDown',()=>shiftPage(1));
- on('addText',()=>{$('showNotes').checked=true;put(note({...base('text'),text:'指示を入力',font:20,color:'#7a1733',fill:'transparent',bold:false}))});
- on('addShape',()=>{$('showNotes').checked=true;put(note({...base('shape'),shape:'rect',fill:'#dcecfb'}))});
+ on('addText',e=>{$('showNotes').checked=true;put(note({...base('text'),text:'指示を入力',font:20,color:'#7a1733',fill:'transparent',bold:false}));writeNext(e)});
+ on('addShape',e=>{$('showNotes').checked=true;put(note({...base('shape'),shape:'rect',fill:'#dcecfb'}));writeNext(e)});
+ // キーボードで足したときは、続けて言葉を書けるように、入力欄へ移る。
+ function writeNext(e){if(e.detail===0&&e.isTrusted){const area=$('inspector').querySelector('textarea');area?.focus();area?.select()}}
  $('showNotes').addEventListener('change',()=>{if(selected()?.note)sel=null;render()});
  for(const [name,id] of Object.entries(tools))on(id,()=>setTool(name));
  for(const [k,[color,stroke]] of Object.entries(penFields)){
@@ -719,7 +791,7 @@
  on('eraseSaved',async()=>{
   if(!confirm('このブラウザーに保存した内容をすべて消し、新しい資料にしますか？元に戻せません。必要なら、先に「JSONを保存」を使ってください。'))return;
   try{await store.erase()}catch{notify('保存した内容を消せませんでした。',true);return}
-  endPause();restoreFailed=false;offerOthers([]);doc=M.fresh();pi=0;sel=null;undo=[];redo=[];$('saveBox').open=false;render();notify('保存した内容を消しました。');
+  endPause();restoreFailed=false;offerOthers([]);doc=M.fresh();pi=0;sel=null;undo=[];redo=[];$('saveBox').open=false;thumbs.changed();render();notify('保存した内容を消しました。');
  });
  const fileName=()=>doc.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'layout';
  on('save',()=>{
@@ -728,7 +800,7 @@
  });
  function readFile(k,fn){
   $(k).addEventListener('change',async e=>{
-   const file=e.target.files[0];e.target.value='';if(!file)return;
+   const file=e.target.files[0];e.target.value='';if(!file)return;if(k==='image')e.target.blur();
    try{await ready;await fn(file)}catch(error){notify(error instanceof Error?error.message:'ファイルを読み込めませんでした',true)}
   });
  }
@@ -797,12 +869,19 @@
   label.append(el);$('resetSizes').before(label);
  }
  on('resetSizes',()=>restyle(()=>doc.design.sizes=D.defaultSizes()));
- // 左側のタブ。矢印、Home、End でも切り替える。
- const tabs=[['tabPage','panelPage'],['tabSettings','panelSettings']],showTab=tabList(tabs);
+ // 設定は、左のページ一覧と入れ替えて出す。紙面を見ながら変えられる。
+ const settingsOpen=()=>!$('panelSettings').hidden;
+ function showSettings(open){
+  $('panelSettings').hidden=!open;$('panelPage').hidden=open;$('tabSettings').setAttribute('aria-expanded',String(open));document.querySelector('main').classList.toggle('setting',open);renderStage();
+ }
+ on('tabSettings',()=>{const open=!settingsOpen();showSettings(open);if(open&&document.documentElement.dataset.ready)$('tabPage').focus()});
+ on('tabPage',()=>{showSettings(false);$('tabSettings').focus()});
+ $('panelSettings').addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing&&tool==='move'&&!e.target.matches('select')){e.preventDefault();e.target.blur();$('tabPage').click()}});
+ // 設定の分類のタブ。矢印、Home、End でも切り替える。
  const showSetting=tabList([['setLook','panelLook'],['setText','panelText'],['setFrame','panelFrame'],['setAi','panelAi']]);
  // 状態を調べるのは、見えているときだけ。再読込で同じタブに戻ったときも、ここを通る。
  const connection=PdfConnection($('panelAi'),ai=>{$('sentTo').textContent=ai.chosen==='claude'?'AnthropicのClaudeへ送られ、使った分の料金がかかります。':'OpenAIのCodexへ送られます。'});for(const id of ['tabSettings','setAi'])on(id,()=>{if($('panelAi').checkVisibility())connection.refresh()});
- const guideToConnection=()=>{showTab('tabSettings');showSetting('setAi');$('setAi').focus();connection.refresh()};
+ const guideToConnection=()=>{showSettings(true);showSetting('setAi');$('setAi').focus();connection.refresh()};
  function tabList(tabs){
  function showTab(id){for(const [tab,panel] of tabs){const on=tab===id;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1;$(panel).hidden=!on}}
  tabs.forEach(([id],i)=>{
@@ -931,14 +1010,31 @@
  async function snapshot(p){
   const {width,height}=doc;
   try{
-   const paper=sheetEl(p,[...G.finished(p),...G.pending(p)]);
-   const style=make('style');style.textContent=(await css).split('@media')[0];
-   const rootEl=make('div');rootEl.append(style,paper);
-   const svg=`<svg xmlns="${SVG}" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${new XMLSerializer().serializeToString(rootEl)}</foreignObject></svg>`;
-   const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await img.decode();
-   const canvas=make('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(img,0,0);
+   const canvas=make('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(await picture(sheetEl(p,[...G.finished(p),...G.pending(p)])),0,0);
    return canvas.toDataURL('image/png');
   }catch{return null}
+ }
+ // 紙面を、文字ごと1枚の画像にする。
+ async function picture(paper,width=doc.width,height=doc.height){
+  // 待つ間に doc は元に戻る（inDoc）ので、大きさは先に読む。
+  const {width:w,height:h}=doc,style=make('style');style.textContent=(await css).split('@media')[0];
+  const rootEl=make('div');rootEl.append(style,paper);
+  const svg=`<svg xmlns="${SVG}" width="${width}" height="${height}" viewBox="0 0 ${w} ${h}"><foreignObject width="${w}" height="${h}">${new XMLSerializer().serializeToString(rootEl)}</foreignObject></svg>`;
+  const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await img.decode();return img;
+ }
+ // 縮小図に使う画像。大きな写真は、先に小さくしておく。
+ const smallImages=new Map();
+ async function smallImage(src){
+  if(src.length<40000)return src;
+  if(!smallImages.has(src)){
+   const img=new Image();img.src=src;await img.decode();const k=Math.min(1,160/img.naturalWidth,160/img.naturalHeight),canvas=make('canvas');
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*k));canvas.height=Math.max(1,Math.round(img.naturalHeight*k));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+   if(smallImages.size>=200)smallImages.clear();smallImages.set(src,canvas.toDataURL());
+  }
+  return smallImages.get(src);
+ }
+ async function thumbImage(p,width,height){
+  try{const paper=sheetEl(p,G.finished(p));for(const img of paper.querySelectorAll('img'))img.src=await smallImage(img.src);return await picture(paper,width,height)}catch{return null}
  }
  async function post(place,body,signal,provider,spent){
   let r;
@@ -967,6 +1063,11 @@
   const result=await post('page',body,signal,provider,spent);
   return G.propose(result,base,i,mode,blocks=>inDoc(base,()=>textHeights(blocks,base.pages[i])),applied);
  }
+ // 使っていたボタンが消えたり、押せなくなったりしたときに、次に使う所へ移る。キーボードで続けられるようにするため。
+ function backTo(from){
+  const now=document.activeElement;if(now&&now!==document.body&&now.checkVisibility())return;
+  if(from?.isConnected&&from!==document.body&&!from.disabled&&from.checkVisibility())from.focus();else $(page().candidate||doc.settingPlan?'reviewHead':'askHead').focus({preventScroll:true});
+ }
  function setBusy(next){
   busy=next;$('busy').hidden=!busy;
   for(const el of document.querySelectorAll('header,main'))el.inert=Boolean(busy);
@@ -975,7 +1076,7 @@
  async function generate(targets,mode,redo=false){
   if(busy||drag)return;
   // デザインのない古い資料では、紙面を作れない。言葉の指示があれば、デザインを選ぶ指示かもしれないので、読み分けてから確かめる。
-  const plainDoc=d=>!D.templates[d.design.template].colors,choose='先に、左側の「設定」タブでデザインを選んでください。',toDesign=()=>{showTab('tabSettings');showSetting('setLook');$('designTemplate').focus()};
+  const plainDoc=d=>!D.templates[d.design.template].colors,choose='先に、「設定」でデザインを選んでください。',toDesign=()=>{showSettings(true);showSetting('setLook');$('designTemplate').focus()};
   // 全ページの案のうち1ページだけをやり直すときは、設定の案を残し、その上で紙面だけを作り直す。
   const old=redo?doc.settingPlan:null,keep=old?.mode==='all'&&targets.length===1&&doc.pages[targets[0]].candidate?old:null;
   if(doc.settingPlan&&!redo){notify('先に、設定の変更案を「採用」するか「元のままにする」を選んでください。',true);return}
@@ -988,6 +1089,7 @@
   }
   const work=open.filter(i=>G.hasWork(doc.pages[i])||(mode!=='range'&&doc.pages[i].slideType&&!T.ready(doc.pages[i].slideType)));
   if(!work.length){notify(mode!=='range'&&open.some(i=>doc.pages[i].slideType)?'先に、「内容を入力」で入力するか、ページ上へテキスト・図形の指示・指示ペンで指示を書いてください。':'先に、ページ上へテキスト・図形の指示・指示ペンで指示を書いてください。',true);return}
+  const from=document.activeElement;
   const started=Date.now(),source=doc,controller=new AbortController(),results=new Map(),errors=new Map();
   // 明らかに足りないページは、利用枠を使わずに知らせる。言葉の指示があるページは、設定だけの指示かもしれないので、読み分けてから確かめる。
   const asked=keep?[]:work.filter(i=>G.pending(doc.pages[i]).some(V.spoken)),lacks=(p,i)=>{const short=mode==='range'?null:G.shortage(p);if(short)errors.set(i,short)};
@@ -1028,7 +1130,7 @@
    reading=false;if(extra.length)share=extra[0]/count;if(!cancelled&&!stopped){prepare();if(plainDoc(base)){for(const i of queue)errors.set(i,choose);queue=[]}progress()}
    await Promise.all(Array.from({length:Math.min(3,work.length)},worker));
   }
-  finally{clearInterval(timer);setBusy(null)}
+  finally{clearInterval(timer);setBusy(null);backTo(from)}
   if(cancelled||doc!==source){notify('生成を中止しました。元の内容は変わっていません。'+(provider==='claude'?'中止するまでに使った分の料金は、かかることがあります。':''));return}
   // 足りない情報だけが返ったページ。元の内容は変えない。
   const lacking=new Map([...results].filter(([,r])=>!r.candidate));for(const i of lacking.keys())results.delete(i);
@@ -1038,6 +1140,7 @@
    if(kept)doc.settingPlan=kept;else delete doc.settingPlan;
    for(const [i,r] of results)doc.pages[i].candidate=r.candidate;if(results.size&&!page().candidate&&!kept)pi=Math.min(...results.keys());
   });
+  backTo(from);
   report(mode,plan&&!keep?work.filter(i=>results.has(i)||errors.has(i)||lacking.has(i)):work,results,errors,stopped,lacking,provider==='claude'?{spent,extra,count:results.size+lacking.size}:null,keep?null:plan);
   if(connect)guideToConnection();else if([...errors.values()].includes(choose))toDesign();
  }
@@ -1046,7 +1149,9 @@
   if(plan?.steps.length)messages.push('設定の変更案ができました。'+(results.size?'紙面の修正案と一緒に採用します。':`${plan.layout.length||errors.size?'':'設定だけの指示なので、本文と配置は変えていません。'}見比べて選んでください。採用するまで、元の内容は変わりません。`));
   else if(plan&&!results.size)messages.push('変えられる設定がありませんでした。元の内容は変わっていません。');
   if(plan&&!plan.steps.length)messages.push(...plan.unable.map(u=>'・'+[u.what,u.reason].filter(Boolean).join(' — ')));
-  if(results.size)messages.push((mode==='all'&&work.length>1?`${results.size}ページの修正案ができました。`:`${work[0]+1}ページ目の修正案ができました。`)+'見比べて選んでください。採用するまで、元の内容は変わりません。');
+  if(results.size)messages.push((mode==='all'&&work.length>1?`${results.size}ページの修正案ができました。`:`${work[0]+1}ページ目の修正案ができました。`)+'見比べて選んでください。'+(plan?.steps.length?'':'採用するまで、元の内容は変わりません。'));
+  // 設定と紙面の両方の案は、1行で知らせる。行が増えると、見比べる紙面が小さくなる。
+  if(plan?.steps.length&&results.size)messages.splice(0,2,messages.slice(0,2).join(''));
   if(failed.length)messages.push(`${failed.join('、')}ページ目は${mode==='all'?'修正':'生成'}できませんでした。元の内容は変わっていません。${stopped??[...new Set(errors.values())].join(' ')}`);
   for(const [i,r] of lacking)messages.push(`${i+1}ページ目は、情報が足りないため作りませんでした。元の内容は変わっていません。\n${r.missing.map(m=>`・${[m.what,m.reason].filter(Boolean).join(' — ')}`).join('\n')}`);
   const dropped=[...results].filter(([,r])=>r.dropped).map(([i])=>i+1);
@@ -1078,15 +1183,15 @@
    notifyAdopted(done.length?done:r.affected.map(i=>i+1),`設定の変更${done.length?`と、${done.join('、')}ページ目の修正案`:''}を採用しました。「元に戻す」1回で戻せます。`);
   });
  }
- on('adopt',()=>{if(doc.settingPlan){adoptPlan(false);return}if(page().candidate)change(()=>{const n=pi+1;G.adopt(page());nextWaiting();notifyAdopted([n],`${n}ページ目の修正案を採用しました。`)})});
- on('dropPlan',()=>change(()=>{delete doc.settingPlan;notify('設定の変更だけをやめました。紙面の修正案は残っています。')}));
- on('adoptAll',()=>{if(doc.settingPlan)adoptPlan(true);else change(()=>{const waiting=doc.pages.flatMap((p,i)=>p.candidate?[i+1]:[]);waiting.forEach(n=>G.adopt(doc.pages[n-1]));notifyAdopted(waiting,`${waiting.length}ページの修正案を採用しました。`)})});
+ on('adopt',()=>{if(doc.settingPlan)adoptPlan(false);else if(page().candidate)change(()=>{const n=pi+1;G.adopt(page());nextWaiting();notifyAdopted([n],`${n}ページ目の修正案を採用しました。`)});backTo()});
+ on('dropPlan',()=>{change(()=>{delete doc.settingPlan;notify('設定の変更だけをやめました。紙面の修正案は残っています。')});backTo()});
+ on('adoptAll',()=>{if(doc.settingPlan)adoptPlan(true);else change(()=>{const waiting=doc.pages.flatMap((p,i)=>p.candidate?[i+1]:[]);waiting.forEach(n=>G.adopt(doc.pages[n-1]));notifyAdopted(waiting,`${waiting.length}ページの修正案を採用しました。`)});backTo()});
  on('redoAi',()=>{const plan=doc.settingPlan;if(plan&&!(plan.mode==='all'&&page().candidate))generate(plan.mode==='all'?doc.pages.map((_,i)=>i):[plan.page],plan.mode,true);else if(page().candidate)generate([pi],page().candidate.mode,true)});
  // 設定の案は、紙面の案を残したまま「設定の変更だけやめる」でもやめられる。
  on('discard',()=>{
   const plan=doc.settingPlan;
-  if(plan&&(plan.mode!=='all'||!page().candidate||doc.pages.filter(p=>p.candidate).length<2)){change(()=>{delete doc.settingPlan;if(plan.mode!=='all')delete doc.pages[plan.page]?.candidate;delete page().candidate;notify('設定の変更をやめ、元のままにしました。')});return}
-  if(page().candidate)change(()=>{const n=pi+1;delete page().candidate;nextWaiting();notify(`${n}ページ目は元のままにしました。`)})});
+  if(plan&&(plan.mode!=='all'||!page().candidate||doc.pages.filter(p=>p.candidate).length<2)){change(()=>{delete doc.settingPlan;if(plan.mode!=='all')delete doc.pages[plan.page]?.candidate;delete page().candidate;notify('設定の変更をやめ、元のままにしました。')});backTo();return}
+  if(page().candidate)change(()=>{const n=pi+1;delete page().candidate;nextWaiting();notify(`${n}ページ目は元のままにしました。`)});backTo()});
  on('lock',()=>{if(!page().candidate)change(()=>{const p=page();if(p.locked){D.unlock(p);notify('固定を外しました。共通デザインが、このページにも反映されます。')}else{D.lock(doc,p);notify('ページを固定しました。AIの修正と共通デザインの変更は、このページに反映されません。')}})});
  const canRevert=p=>p.before&&!p.locked&&!p.candidate&&!doc.settingPlan;
  on('revert',()=>{if(canRevert(page()))change(()=>{G.revert(page());sel=null;notify('このページを生成前に戻しました。')})});
@@ -1112,15 +1217,17 @@
   finally{exporting=false;$('savePptx').disabled=false}
  });
  on('print',()=>{if(doc.settingPlan||doc.pages.some(p=>p.candidate))notify('まだ採用していない修正案があります。そのページは、修正前の内容がPDFに出ます。',true);else if(!notifyCut()){const clash=frameMessages();if(clash.length)notify(clash.join('\n'),true)}buildPrinter();window.print()});window.addEventListener('beforeprint',buildPrinter);
- window.addEventListener('resize',()=>{if(!drag)renderStage()});window.addEventListener('keydown',e=>{
+ // 窓の大きさ、知らせの行、左右の幅が変わったら、紙面を合わせ直す。
+ new ResizeObserver(()=>{if(!drag&&fitted!==fits())renderStage()}).observe($('work'));
+ window.addEventListener('keydown',e=>{
   // 文字の入力中、日本語の変換中、フォームやダイアログの操作中は、資料を変えない。
   const at=e.target,list=at.matches('#layers,#noteLayers');
   // Escキーは移動に戻す。書きかけの線は捨てる。文字の入力中だけは、入力を優先する。
   if(e.key==='Escape'&&tool!=='move'&&!e.isComposing&&!busy&&!document.querySelector('dialog[open]')&&!at.matches('textarea,input:not([type=color],[type=checkbox])')){if(drag)end({pointerId:drag.pointer},true);setTool('move');return}
   if((at.matches('input,select,textarea')&&!list)||e.isComposing||drag||busy||document.querySelector('dialog[open]'))return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?stepForward():stepBack()}
-  if(e.key==='Delete'&&selected()&&(list||at===document.body||at.closest('#work,#toolbar,#arrange,#inspector'))){e.preventDefault();$('delete').click()}
-  if(!selected()||!(at===document.body||at.closest('#work,#toolbar,#arrange')))return;
+  if(e.key==='Delete'&&selected()&&(list||at===document.body||at.closest('#work,#toolbar,#noteTools,#arrange,#arrangeMore,#styleTools,#inspector'))){e.preventDefault();$('delete').click()}
+  if(!selected()||!(at===document.body||at.closest('#work,#toolbar,#noteTools,#arrange,#arrangeMore,#styleTools')))return;
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();return}
   const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(step&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!page().candidate){e.preventDefault();nudge(...step.map(n=>n*(e.shiftKey?10:1)))}
@@ -1139,7 +1246,7 @@
  document.addEventListener('visibilitychange',()=>{if(document.hidden)store.flush();else store.check()});
  // 復元が終わるまでは操作を受け付けず、空の資料を見せない。
  const parts=document.querySelectorAll('header,main');for(const el of parts){el.inert=true;el.classList.add('starting')}
- buildTheme();connection.load();
+ PdfPanels.menus();buildTheme();connection.load();
  const ready=restore().catch(()=>{restoreFailed=true;store.pause();notify('自動保存を利用できません。閉じる前に「JSONを保存」を使ってください。',true)}).then(()=>{
   for(const el of parts){el.inert=false;el.classList.remove('starting')}
   render();reopenDraft();document.documentElement.dataset.ready='true';

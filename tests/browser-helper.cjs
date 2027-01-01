@@ -15,10 +15,29 @@ const db=(tab,json)=>tab.evaluate(json=>new Promise((ok,no)=>{
 const ready=tab=>tab.waitForFunction(()=>document.documentElement.dataset.ready==='true');
 // 保存を待ってから読む。止まっているときは、残っている元のデータを返す。
 const settled=tab=>tab.waitForFunction(()=>document.documentElement.dataset.ready==='true'&&document.querySelector('#saveBox').dataset.state!=='saving');
+// メニューや折りたたみの中の部品は、使う人と同じように、見出しを押して開いてから使う。開いたままのメニューは、外のものを使う前に閉じる。
+async function reach(tab,selector){
+ const at=tab.locator(selector).first();if(!await at.count())return;
+ const mark=(mine,name)=>at.evaluate((el,[mine,name])=>{
+  const inside=e=>mine===e.contains(el);document.querySelectorAll('[data-reach]').forEach(e=>delete e.dataset.reach);
+  const found=[...document.querySelectorAll(name)].find(d=>inside(d)&&d.open!==mine&&!(mine&&d.querySelector('summary').contains(el))&&d.checkVisibility());
+  if(found)found.querySelector('summary').dataset.reach='';return Boolean(found);
+ },[mine,name]);
+ if(await mark(false,'details.menu'))await tab.locator('[data-reach]').click();
+ if(await mark(true,'details.menu,#arrangeMore,#place'))await tab.locator('[data-reach]').click();
+}
+function withMenus(tab){
+ for(const name of ['click','fill','selectOption']){const original=tab[name].bind(tab);tab[name]=async(selector,...args)=>{
+  // 「設定」と「設定を閉じる」。テストでは、もうその状態なら何もしない。
+  const wanted={'#tabSettings':'true','#tabPage':'false'}[selector];if(name==='click'&&wanted&&await tab.getAttribute('#tabSettings','aria-expanded')===wanted)return;
+  await reach(tab,selector);return original(selector,...args);
+ }}
+ return tab;
+}
 // 開いた直後と再読込の直後は、復元が終わるまで待つ。
 // 初めて開いたときの種類の選択は、page-start-browser.cjs だけで確かめる。ほかのテストは、使ったことのあるブラウザーとして始める。
 // 1つの操作や表示を待つ上限は、進み具合が止まったと見なす時間と同じにする。
-function waitOnLoad(tab){tab.setDefaultTimeout(STALL);tab.addInitScript(()=>{try{localStorage.setItem('simple-pdf-maker-welcomed','1')}catch{}});for(const name of ['goto','reload']){const original=tab[name].bind(tab);tab[name]=async(...args)=>{const r=await original(...args);await ready(tab);return r}}return tab}
+function waitOnLoad(tab){tab.setDefaultTimeout(STALL);tab.addInitScript(()=>{try{localStorage.setItem('simple-pdf-maker-welcomed','1')}catch{}});for(const name of ['goto','reload']){const original=tab[name].bind(tab);tab[name]=async(...args)=>{const r=await original(...args);await ready(tab);return r}}return withMenus(tab)}
 const raw=async tab=>{await settled(tab);return db(tab)};
 const put=async(tab,json)=>{await settled(tab);await db(tab,json)};
 // 生成の終わりとお知らせは、進み具合（「n / mページ」など）が動いている間は待ち、止まったら失敗にする。
@@ -75,4 +94,4 @@ module.exports=(name,test)=>run(name,test).catch(e=>{console.error(e);process.ex
 module.exports.scenes=async(title,scenes)=>{
  for(const name of pick(Object.keys(scenes),process.argv[2]))await module.exports(`${title}: ${name}`,t=>scenes[name]({...t,shot:n=>process.env.SHOTS&&t.tab.screenshot({path:path.join(process.env.SHOTS,n+'.png')})}));
 };
-Object.assign(module.exports,{notice,pick,raw,put,settled,ready,waitOnLoad});
+Object.assign(module.exports,{reach,notice,pick,raw,put,settled,ready,waitOnLoad});

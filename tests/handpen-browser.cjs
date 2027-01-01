@@ -49,8 +49,8 @@ const scenes={
   await load(doc());assert.deepEqual(await tab.locator('#move,#draw,#drawHand,#drawShape').allTextContents(),['移動','指示ペン','手描きペン','図形ペン']);
   const made=tab.getByRole('group',{name:'PDFに残るもの'});assert.equal(await made.locator('#drawHand,#drawShape').count(),2);assert.equal(await made.locator('#draw').count(),0);
   const looks=[];for(const id of ['draw','drawHand','drawShape']){await tab.click('#'+id);assert.deepEqual(await pressed(),[id]);const q=await at([100,80]);await tab.mouse.move(...q);looks.push(await tab.evaluate(([x,y,id])=>getComputedStyle(document.elementFromPoint(x,y)).cursor+getComputedStyle(document.getElementById(id)).backgroundColor,[...q,id]))}assert.equal(new Set(looks).size,3);
-  // 書く前の色と太さ。ペンごとに別で、再読込の後も覚えている。
-  const set=async(id,v)=>{await tab.fill('#'+id,String(v));await tab.locator('#'+id).blur()};await set('handColor','#aa3300');await set('handStroke',9);await set('shapeStroke',2);await set('inkStroke',6);
+  // 書く前の色と太さ。そのペンを選んでいる間だけ出る。ペンごとに別で、再読込の後も覚えている。
+  const set=async(id,v)=>{await tab.click({hand:'#drawHand',shap:'#drawShape',inkC:'#draw',inkS:'#draw'}[id.slice(0,4)]);await tab.fill('#'+id,String(v));await tab.locator('#'+id).blur()};await set('handColor','#aa3300');await set('handStroke',9);await set('shapeStroke',2);await set('inkStroke',6);
   await tab.click('#drawHand');await stroke([[450,300],[600,340]]);let b=(await drawn())[0];assert.deepEqual([b.color,b.stroke,b.own],['#aa3300',9,{color:'text'}]);
   await tab.click('#drawShape');await stroke([[450,500],[600,500]]);b=(await drawn())[1];assert.deepEqual([b.stroke,b.form,b.colorTone],[2,'line','accent']);await tab.click('#draw');await stroke([[100,500],[200,560]]);assert.deepEqual((await saved()).pages[0].blocks.filter(q=>q.note).map(q=>[q.color,q.stroke]),[['#ce2545',6]]);
   const values=()=>tab.evaluate(()=>['inkColor','inkStroke','handColor','handStroke','shapeStroke'].map(id=>document.getElementById(id).value));assert.deepEqual(await values(),['#ce2545','6','#aa3300','9','2']);await tab.reload();assert.deepEqual(await values(),['#ce2545','6','#aa3300','9','2']);
