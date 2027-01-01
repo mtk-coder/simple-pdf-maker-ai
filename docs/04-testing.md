@@ -29,6 +29,8 @@
 | JSONの読込と自動保存の復旧の画面操作 | `node tests/json-import.cjs`、`node tests/recovery-browser.cjs`（Codexは模擬） | 実装済み |
 | 残りの文章、表、カード、素材の46種類の生成、採用、PDF、テーマ | `node tests/stage2-browser.cjs`（Codexは模擬。見本の入力は `tests/type-samples.json`） | 実装済み |
 | 段階3の種類の生成、採用、PDF、手直し | `node tests/stage3-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
+| 段階4の種類の生成、採用、PDF、手直し、固定 | `node tests/stage4-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
+| 分析用のグラフの計算と配置、目標と前回との比、折り返し | `node --test tests/analytics.test.cjs` | 実装済み |
 | カード、計算する列、右パネルでの手直し | `node tests/cards-browser.cjs`（Codexは模擬）。`SHOTS` にフォルダーを指定すると、画像とPDFを残す | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 

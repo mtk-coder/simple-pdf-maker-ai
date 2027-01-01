@@ -26,7 +26,7 @@ test('知らない項目は取り込まず、指示にもならない',()=>{
 test('不正な部品は、場所を付けて断る',()=>{
   const bad=[
     [part('pie',chart()),/未対応の部品/],[part('__proto__',chart()),/未対応の部品/],[part(undefined,chart()),/未対応の部品/],[part('chart',null),/元データ/],[part('table',[]),/元データ/],
-    [part('chart',chart({kind:'radar'})),/グラフの種類/],[part('chart',chart({direction:'up'})),/棒の向き/],[part('chart',chart({categories:[]})),/項目がありません/],
+    [part('chart',chart({kind:'treemap'})),/グラフの種類/],[part('chart',chart({direction:'up'})),/棒の向き/],[part('chart',chart({categories:[]})),/項目がありません/],
     [part('chart',chart({categories:['4月',' ','6月']})),/2番目の項目名/],[part('chart',chart({series:[]})),/系列がありません/],[part('chart',chart({series:[{name:'a',values:[1]}]})),/項目と同じ3個/],
     ...['900',true,1e13,''].map(v=>[part('chart',chart({series:[{name:'a',values:[1,2,v]}]})),/1番目の系列の3番目の値/]),
     [part('chart',chart({series:[{name:'a',values:[1,2,3]},{values:[1,2,3]}]})),/2番目の系列の名前/],[part('chart',chart({emphasis:[3]})),/強調/],[part('chart',chart({emphasis:[1,1]})),/強調/],[part('chart',chart({title:5})),/題は文字列/],[part('chart',chart({source:5})),/出典は文字列/],[part('chart',chart({showValues:1})),/数値の表示/],[part('chart',chart({series:[{name:'a',values:[null,null,null]}]})),/数値が1つもありません/],[part('table',table({title:5})),/題は文字列/],

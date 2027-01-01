@@ -2,6 +2,7 @@
 // 計算の道具（kit）は parts.js から受け取り、描くのも parts.js の chartEl にまかせる。
 (function(root){
   "use strict";
+  const analytics=typeof module!=="undefined"?require('./analytics.js'):root.PdfAnalytics;
   const make=({wrap,textWidth,scale,lineOf,words,formatNumber,head})=>{
     const sum=a=>a.reduce((x,y)=>x+y,0),round1=v=>Math.round(v*10)/10;
     const overlaps=(a,b)=>a.x0<b.x1&&b.x0<a.x1&&a.y0<b.y1&&b.y0<a.y1;
@@ -144,21 +145,57 @@
       return {...base,...h,needed:base.needed,fits:base.fits&&h.fits,texts:[...h.texts,...texts],shapes,stacks:all,notes:[...(partial?[t.partial]:[]),...(hidden?[t.thin]:[])]};
     }
     // 棒は左の軸、線は右の軸。目盛りの線は左右でそろえ、どちらも0を含む。
-    function combo(data,width,height,sizes,digits){
-      const t=words(data),f=n=>formatNumber(n,digits),small=sizes.h5,isLine=data.series.map((_,i)=>data.lineSeries.includes(i)),of=on=>data.series.flatMap((s,i)=>isLine[i]===on?s.values:[]).filter(v=>v!==null);
+    // 線の数値が棒に重なるときは、左の軸に余裕を持たせて棒を低くする。share はパレート図で、右の軸を0から100%にする。
+    function combo(data,width,height,sizes,digits,{share=false,mark}={}){
+      const room=data.showValues?[1,1.3,1.7,2.3]:[1];let best=null;
+      for(const extra of room){const l=comboAt(data,width,height,sizes,digits,{share,mark,extra});if(!best||l.lost<best.lost)best=l;if(!l.lost)break}
+      return best;
+    }
+    function comboAt(data,width,height,sizes,digits,{share,mark,extra}){
+      const t=words(data),f=n=>formatNumber(n,digits),rate=n=>f(round1(n))+(share?'%':''),small=sizes.h5,isLine=data.series.map((_,i)=>data.lineSeries.includes(i)),of=on=>data.series.flatMap((s,i)=>isLine[i]===on?s.values:[]).filter(v=>v!==null);
       const unit=[[t.left,data.unit],[t.right,data.lineUnit]].map(([side,u])=>side+(u?': '+u:'')).join('　');
       const h=head({...data,unit:'',series:data.series.map((s,i)=>({...s,name:s.name+(data.lang==='en'?` (${isLine[i]?t.right:t.left})`:`（${isLine[i]?t.right:t.left}）`)}))},width,sizes,{lines:isLine,caption:unit});
-      const [a,b]=paired(scale(of(false),4),scale(of(true),4)),v=frame(data,width,height,sizes,h.top,{scale:a,format:f},{scale:b,format:f},false),bars=data.series.map((_,i)=>i).filter(i=>!isLine[i]),thick=Math.min(48,(v.slot*.66-2*(bars.length-1))/bars.length),group=thick*bars.length+2*(bars.length-1),shapes=[],labels=[];
+      const high=of(false).map(v=>v*extra),[a,b]=share?evenly(high):paired(scale(high,4),scale(of(true),4)),v=frame(data,width,height,sizes,h.top,{scale:a,format:f},{scale:b,format:share?rate:f},false),bars=data.series.map((_,i)=>i).filter(i=>!isLine[i]),thick=Math.min(48,(v.slot*.66-2*(bars.length-1))/bars.length),group=thick*bars.length+2*(bars.length-1),shapes=[],labels=[],texts=[...h.texts,...v.texts],zero=v.atLeft(0);
+      let dropped=0;
       bars.forEach((i,k)=>data.series[i].values.forEach((n,j)=>{
-        const x=v.center(j)-group/2+k*(thick+2);
-        if(n!==null)shapes.push({kind:'bar',series:i,category:j,value:n,x,w:Math.max(1,thick),y:Math.min(v.atLeft(0),v.atLeft(n)),h:Math.abs(v.atLeft(n)-v.atLeft(0))});
+        if(n===null)return;const x=v.center(j)-group/2+k*(thick+2),bar={kind:'bar',series:i,category:j,value:n,x,w:Math.max(1,thick),y:Math.min(zero,v.atLeft(n)),h:Math.abs(v.atLeft(n)-zero)};shapes.push(bar);
       }));
-      data.lineSeries.forEach(i=>{
-        const points=data.series[i].values.map((n,j)=>n===null?null:[v.center(j),v.atRight(n)]);shapes.push(...drawLine(points,i,data.emphasis));
-        if(data.showValues)points.forEach((p,j)=>p&&labels.push({x:p[0],y:p[1]-small*.6-6,below:p[1]+small*.6+6,text:f(data.series[i].values[j]),size:small,anchor:'middle',bold:true,category:j,value:true}));
-      });
-      const missing=data.series.some(s=>s.values.includes(null));
-      return {...v,...h,needed:v.needed,fits:v.fits&&h.fits&&thick>=3,axis:a,rightAxis:b,texts:[...h.texts,...v.texts,...pointLabels(labels,data.emphasis,width,v.texts,shapes)],shapes,notes:missing?[t.gap]:[]};
+      const lines=data.lineSeries.map(i=>({i,points:data.series[i].values.map((n,j)=>n===null?null:[v.center(j),v.atRight(n)])}));
+      const segments=lines.flatMap(l=>l.points.slice(1).flatMap((p,k)=>p&&l.points[k]?[[l.points[k],p]]:[])),boxes=shapes.map(s=>({x0:s.x,x1:s.x+s.w,y0:s.y,y1:s.y+s.h}));
+      for(const l of lines)shapes.push(...drawLine(l.points,l.i,data.emphasis));
+      if(mark!==undefined){const y=v.atRight(mark);shapes.push({kind:'rule',d:`M${n2(v.plot.x)} ${n2(y)}H${n2(v.plot.x+v.plot.w)}`,value:mark})}
+      if(data.showValues){
+        // 棒の数値は、棒の根元の中に置く。入らないものは、線の数値を置いてから決める。
+        const dots=shapes.filter(s=>s.kind==='dot').map(s=>({x0:s.x-s.r,x1:s.x+s.r,y0:s.y-s.r,y1:s.y+s.r})),inside=[],outside=[];
+        for(const s of shapes.filter(s=>s.kind==='bar')){
+          const text=f(s.value),l={x:s.x+s.w/2,y:s.value<0?zero+small*.9:zero-small*.9,text,size:small,anchor:'middle',on:s.series,category:s.category,value:true,bar:true},box=boxOf(l);
+          if(textWidth(text,small)<=s.w-2&&s.h>=small*1.7&&!dots.some(d=>overlaps(box,d))&&!segments.some(g=>crosses(box,g)))inside.push(l);else outside.push({...l,on:undefined,y:s.value<0?s.y+s.h+small*.8:s.y-small*.8});
+        }
+        // 線の数値は、点の上か下の、棒にも線にも重ならない所に置く。
+        const taken=[...v.texts.map(boxOf),...inside.map(boxOf),...dots,...boxes];let missed=0;
+        for(const l of lines)l.points.forEach((p,j)=>{
+          if(!p)return;const text=rate(data.series[l.i].values[j]),w=textWidth(text,small)/2,x=Math.max(w,Math.min(width-w,p[0]));
+          const at=[small*-1.2,small*1.2,small*-1.9,small*1.9].map(d=>({x,y:p[1]+d,text,size:small,anchor:'middle',bold:true,category:j,value:true,halo:true})).find(o=>{const box=boxOf(o);return box.y0>=h.top-2&&taken.every(b=>!overlaps(box,b))&&!segments.some(g=>crosses(box,g))});
+          if(at){labels.push(at);taken.push(boxOf(at))}else missed++;
+        });
+        // 棒の中に入らない数値は、空いていれば棒の先に置く。
+        for(const l of outside){const box=boxOf(l);if(box.y0>=h.top-2&&box.x0>=v.plot.x&&taken.every(b=>!overlaps(box,b))&&!segments.some(g=>crosses(box,g))){labels.push(l);taken.push(box)}else dropped++}
+        texts.push(...inside,...labels);
+        const notes=[dropped?t.noBars(dropped===of(false).length):'',missed?t.noLine(missed===of(true).length):''].filter(Boolean);
+        return finish(missed,notes);
+      }
+      return finish(0,[]);
+      function finish(lost,notes){return {...v,...h,needed:v.needed,fits:v.fits&&h.fits&&thick>=3,axis:a,rightAxis:b,texts,shapes,lost,notes:[...(data.series.some(s=>s.values.includes(null))?[t.gap]:[]),...notes]}}
+    }
+    // パレート図の目盛り。右は0から100%、左は同じ5段に分ける。
+    function evenly(values){
+      const max=Math.max(0,...values)/5||1,power=10**Math.floor(Math.log10(max)),step=[1,2,2.5,5,10].map(m=>Number((m*power).toPrecision(12))).find(s=>s>=max*(1-1e-9)),row=s=>({min:0,max:Number((s*5).toPrecision(12)),ticks:Array.from({length:6},(_,i)=>Number((s*i).toPrecision(12)))});
+      return [row(step),row(20)];
+    }
+    // 線分が、文字の箱を通るか。
+    function crosses(box,[[x1,y1],[x2,y2]]){
+      let a=0,b=1;for(const [p,d,lo,hi] of [[x1,x2-x1,box.x0,box.x1],[y1,y2-y1,box.y0,box.y1]]){if(!d){if(p<lo||p>hi)return false;continue}const u=(lo-p)/d,v=(hi-p)/d;a=Math.max(a,Math.min(u,v));b=Math.min(b,Math.max(u,v))}
+      return a<b;
     }
     function pie(data,width,height,sizes,digits){
       const t=words(data),f=n=>formatNumber(n,digits),small=sizes.h5,line=lineOf(sizes.h4),h=head({...data,series:data.series.slice(0,1)},width,sizes),{total,slices:parts,folded,empty}=slices(data),donut=data.kind==='donut';
@@ -194,14 +231,16 @@
       const notes=[...(folded.length?[t.folded(folded.map(s=>s.name))]:[]),...(empty.length?[t.noValue]:[]),...(Math.abs(sum(percents)-100)>.05?[t.rounded]:[])];
       return {...h,needed:Math.ceil(side?h.top+blockHeight:h.top+size+16+listHeight),fits:h.fits&&space>=100&&names.every(n=>n.every(s=>textWidth(s,sizes.h4)<=nameWidth+1)),texts,shapes,legend,ticks:[],slices:parts,total,notes,center:[cx,cy]};
     }
+    const more=analytics({wrap,textWidth,scale,lineOf,words,formatNumber,head,fitted,frame,combo,overlaps,boxOf,trace});
     const layout=(data,...size)=>{
+      if(more.layouts[data.kind])return more.layouts[data.kind](data,...size);
       if(['pie','donut'].includes(data.kind))return pie(data,...size);
       if(data.kind==='combo')return combo(data,...size);
       if(data.kind==='area'&&data.stack)return stackedArea(data,...size);
       if(['line','area'].includes(data.kind))return lines(data,...size);
       return stackedBars(data,...size);
     };
-    return {layout,ranked,stacks,slices,fitted,paired};
+    return {layout,ranked,stacks,slices,fitted,paired,bins:more.bins,steps:more.steps,pareto:more.pareto,stages:more.stages};
   };
   if(typeof module!=="undefined")module.exports=make;else root.PdfCharts=make;
 })(globalThis);

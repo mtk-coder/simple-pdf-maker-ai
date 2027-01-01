@@ -30,19 +30,19 @@
     return {from:s=>{const p=pieces(s);return utc(year(p),p.m,p.d)},to:s=>{const p=pieces(s),y=year(p);return p.d?utc(y,p.m,p.d)+1:p.m?utc(y,p.m+1,1):utc(y+1)}};
   }
 
-  const make=({textWidth,lineOf,words})=>{
+  const make=({textWidth,lineOf,words,tidy=rows=>rows})=>{
     // 折り返し。英単語を切らず、句読点や閉じかっこを行の頭に置かない。
-    function fold(text,size,width){
+    function fold(text,size,width,single=false){
       const lines=[];
       for(const part of text.split('\n')){
         const tokens=(part.match(/[A-Za-z0-9][\w.,:%'’/+-]*|\s+|[^]/gu)??[]).reduce((out,t)=>{if(out.length&&/^[、。，．,.）」』】〕）)\]！？!?ー…・ぁぃぅぇぉっゃゅょァィゥェォッャュョ%％々]$/u.test(t)||out.length&&/^[（「『【〔(［]$/u.test(out.at(-1)))out[out.length-1]+=t;else out.push(t);return out},[]);
-        let line='';
+        const rows=[];let line='';
         for(let t of tokens){
-          if(line&&textWidth(line+t.trimEnd(),size)>width){lines.push(line.trimEnd());line='';t=t.trimStart()}
-          if(textWidth(t,size)>width)for(const c of t){if(line&&textWidth(line+c,size)>width){lines.push(line);line=''}line+=c}
+          if(line&&textWidth(line+t.trimEnd(),size)>width){rows.push(line.trimEnd());line='';t=t.trimStart()}
+          if(textWidth(t,size)>width)for(const c of t){if(line&&textWidth(line+c,size)>width){rows.push(line);line=''}line+=c}
           else line+=t;
         }
-        lines.push(line.trimEnd());
+        rows.push(line.trimEnd());lines.push(...(single?rows:tidy(rows,width,size,(t,w)=>fold(t,size,w,true))));
       }
       return lines;
     }
