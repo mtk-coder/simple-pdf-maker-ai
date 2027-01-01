@@ -218,9 +218,11 @@
     {"id": "compare.features", "group": "compare", "label": "機能一覧", "aliases": ["きのう", "機能", "対応表", "比べる", "くらべる"], "description": "機能×対応の有無", "numbers": "optional", "assets": "none", "ready": true, "guide": "機能を行に、対象を列にした表で、対応の有無を見せる。入力にない欄を「なし」と決めつけない。", "tools": {"put_table": {"marks": true}}, "sketch": [[10, 5, 34, 4, 1], [8, 12, 28, 6, 1], [37, 12, 16, 6, 1], [54, 12, 16, 6, 1], [8, 20, 28, 6, 2], [37, 20, 16, 6, 2], [54, 20, 16, 6, 2], [8, 28, 28, 6, 2], [37, 28, 16, 6, 2], [54, 28, 16, 6, 2], [8, 36, 28, 6, 2], [37, 36, 16, 6, 2], [54, 36, 16, 6, 2]], "fields": [
       {"key": "table", "label": "機能と対応", "type": "table", "hint": "1列目が機能"},
       {"key": "emphasisColumns", "label": "強調する列", "type": "multi", "from": {"field": "table", "axis": "columns"}}]},
-    {"id": "compare.ranking", "group": "compare", "label": "ランキング", "aliases": ["じゅんい", "順位", "上位", "トップ", "比べる", "くらべる"], "description": "横棒。並び順はアプリが決める", "numbers": "required", "assets": "none", "fields": [
+    {"id": "compare.ranking", "group": "compare", "label": "ランキング", "aliases": ["じゅんい", "順位", "上位", "トップ", "比べる", "くらべる"], "description": "横棒。並び順はアプリが決める", "numbers": "required", "assets": "none", "ready": true, "guide": "大きい順に並べた横棒で、上位を見せる。並べ替えと順位はアプリが決めるので、文章で順位を書き直さない。1位か、最も伝えたい項目を強調する。",
+      "tools": {"put_chart": {"kind": ["bar"], "sort": "desc", "options": ["top"]}}, "sketch": [[8, 4, 1, 38, 1], [11, 6, 56, 7, 1], [11, 17, 42, 7, 2], [11, 28, 26, 7, 2]],
+      "fields": [
       {"use": "data", "label": "項目と数値", "required": true},
-      {"key": "top", "label": "上から何件", "type": "number"}]},
+      {"key": "top", "label": "上から何件", "type": "number", "shown": false}]},
     {"id": "compare.scorecard", "group": "compare", "label": "評価表", "aliases": ["ひょうか", "点数", "採点", "比べる", "くらべる"], "description": "対象×項目の点。合計はアプリが計算", "numbers": "required", "assets": "none", "ready": true, "guide": "対象ごとの点を表にする。合計はアプリが計算する。満点があれば、表の近くに小さく書く。合計の点を、表題や文章に書かない。", "tools": {"put_table": {"from": {"data": {"calculate": "rest", "total": "showTotal"}}, "computed": "sum"}}, "sketch": [[10, 5, 34, 4, 1], [8, 12, 20, 6, 1], [29, 12, 10, 6, 1], [40, 12, 10, 6, 1], [51, 12, 10, 6, 1], [8, 20, 20, 6, 2], [29, 20, 10, 6, 2], [40, 20, 10, 6, 2], [51, 20, 10, 6, 2], [8, 28, 20, 6, 2], [29, 28, 10, 6, 2], [40, 28, 10, 6, 2], [51, 28, 10, 6, 2], [8, 36, 20, 6, 2], [29, 36, 10, 6, 2], [40, 36, 10, 6, 2], [51, 36, 10, 6, 2], [62, 20, 10, 6, 1], [62, 28, 10, 6, 1], [62, 36, 10, 6, 1], [62, 12, 10, 6, 1]], "fields": [
       {"use": "data", "label": "対象と項目の点", "required": true},
       {"key": "maxScore", "label": "満点", "type": "number"},
@@ -289,25 +291,37 @@
       {"use": "data", "label": "分類と数値", "required": true},
       {"use": "emphasis", "label": "強調する項目"},
       {"key": "direction", "label": "棒の向き", "type": "choice", "options": [{"id": "vertical", "label": "縦"}, {"id": "horizontal", "label": "横"}]}]},
-    {"id": "chart.stacked-bar", "group": "chart", "label": "積み上げ棒", "aliases": ["つみあげ", "内訳", "構成", "棒グラフ"], "description": "実数か割合", "numbers": "required", "assets": "none", "fields": [
+    {"id": "chart.stacked-bar", "group": "chart", "label": "積み上げ棒", "aliases": ["つみあげ", "内訳", "構成", "棒グラフ"], "description": "実数か割合", "numbers": "required", "assets": "none", "ready": true, "guide": "内訳の数値をそろえて積み上げる。合計の大きさも見せるなら実数、構成の違いを見せるなら割合にする。表題には、数値から言えることを書く。",
+      "tools": {"put_chart": {"kind": ["bar"], "stack": "bar", "options": ["stack"]}}, "sketch": [[8, 4, 1, 36, 1], [8, 40, 64, 1, 1], [16, 26, 11, 14, 1], [16, 16, 11, 9, 2], [35, 20, 11, 20, 1], [35, 8, 11, 11, 2], [54, 29, 11, 11, 1], [54, 22, 11, 6, 2]],
+      "fields": [
       {"use": "data", "label": "分類と数値", "required": true},
       {"key": "mode", "label": "積み方", "type": "choice", "options": [{"id": "value", "label": "実数"}, {"id": "share", "label": "割合"}]},
       {"key": "direction", "label": "棒の向き", "type": "choice", "options": [{"id": "vertical", "label": "縦"}, {"id": "horizontal", "label": "横"}]}]},
-    {"id": "chart.line", "group": "chart", "label": "折れ線", "aliases": ["おれせん", "推移", "変化", "折れ線グラフ"], "description": "系列ごとの線", "numbers": "required", "assets": "none", "fields": [
+    {"id": "chart.line", "group": "chart", "label": "折れ線", "aliases": ["おれせん", "推移", "変化", "折れ線グラフ"], "description": "系列ごとの線", "numbers": "required", "assets": "none", "ready": true, "guide": "時期の順に並べ、変化を見せる。値のない時期は null のまま残し、つながない。軸を0から始めないのは、小さな変化を見せるときだけにする。",
+      "tools": {"put_chart": {"kind": ["line"], "options": ["from_zero"]}}, "sketch": [[8, 4, 1, 36, 1], [8, 40, 64, 1, 1], ["M14 24L28 30L42 20L56 24L68 18", 2], ["M14 32L28 22L42 26L56 12L68 8", 1]],
+      "fields": [
       {"use": "data", "label": "時期と数値", "required": true},
       {"use": "emphasis", "label": "強調する時期"},
       {"key": "fromZero", "label": "軸を0から始める", "type": "boolean"}]},
-    {"id": "chart.pie", "group": "chart", "label": "円", "aliases": ["えん", "割合", "円グラフ", "内訳"], "description": "角度はアプリが計算", "numbers": "required", "assets": "none", "fields": [
+    {"id": "chart.pie", "group": "chart", "label": "円", "aliases": ["えん", "割合", "円グラフ", "内訳"], "description": "角度はアプリが計算", "numbers": "required", "assets": "none", "ready": true, "guide": "全体に対する割合を見せる。項目は6つまでが読みやすい。割合はアプリが計算して添えるので、文章で割合を書かない。",
+      "tools": {"put_chart": {"kind": ["pie"]}}, "sketch": [["M26 5A17 17 0 1 1 9 22L26 22Z", 1, true], ["M24 3A17 17 0 0 0 7 20L24 20Z", 2, true], [50, 12, 20, 3, 2], [50, 21, 16, 3, 2], [50, 30, 18, 3, 2]],
+      "fields": [
       {"use": "data", "label": "項目と数値", "required": true},
       {"use": "emphasis", "label": "強調する項目"}]},
-    {"id": "chart.donut", "group": "chart", "label": "ドーナツ", "aliases": ["割合", "内訳", "輪"], "description": "円と、中央の合計", "numbers": "required", "assets": "none", "fields": [
+    {"id": "chart.donut", "group": "chart", "label": "ドーナツ", "aliases": ["割合", "内訳", "輪"], "description": "円と、中央の合計", "numbers": "required", "assets": "none", "ready": true, "guide": "全体に対する割合と合計を見せる。割合と合計はアプリが計算するので、文章で書かない。",
+      "tools": {"put_chart": {"kind": ["donut"], "options": ["center"]}}, "sketch": [["M26 9A13 13 0 1 1 13 22", 1, false, 7], ["M13 19A13 13 0 0 1 23 9", 2, false, 7], [50, 12, 20, 3, 2], [50, 21, 16, 3, 2], [50, 30, 18, 3, 2]],
+      "fields": [
       {"use": "data", "label": "項目と数値", "required": true},
       {"use": "emphasis", "label": "強調する項目"},
       {"key": "center", "label": "中央に出すもの", "type": "choice", "options": [{"id": "total", "label": "合計"}, {"id": "none", "label": "なし"}]}]},
-    {"id": "chart.area", "group": "chart", "label": "面", "aliases": ["めん", "推移", "面グラフ"], "description": "重ねか積み上げ", "numbers": "required", "assets": "none", "fields": [
+    {"id": "chart.area", "group": "chart", "label": "面", "aliases": ["めん", "推移", "面グラフ"], "description": "重ねか積み上げ", "numbers": "required", "assets": "none", "ready": true, "guide": "時期の順に並べ、量の変化を見せる。系列を足した量に意味があるときだけ積み上げ、そうでなければ重ねる。",
+      "tools": {"put_chart": {"kind": ["area"], "stack": "area", "options": ["stack"]}}, "sketch": [[8, 4, 1, 36, 1], [8, 40, 64, 1, 1], ["M12 30L30 18L48 22L68 8V39H12Z", 2, true], ["M12 35L30 28L48 31L68 22V39H12Z", 1, true]],
+      "fields": [
       {"use": "data", "label": "時期と数値", "required": true},
       {"key": "mode", "label": "重ね方", "type": "choice", "options": [{"id": "overlap", "label": "重ねる"}, {"id": "stack", "label": "積み上げる"}]}]},
-    {"id": "chart.combo", "group": "chart", "label": "複合（棒＋折れ線）", "aliases": ["ふくごう", "棒と線", "2軸"], "description": "左右2つの軸", "numbers": "required", "assets": "none", "fields": [
+    {"id": "chart.combo", "group": "chart", "label": "複合（棒＋折れ線）", "aliases": ["ふくごう", "棒と線", "2軸"], "description": "左右2つの軸", "numbers": "required", "assets": "none", "ready": true, "guide": "単位の違う2つの数値を、同じ分類で見比べる。棒は量、折れ線は率や単価に向く。2つの線の交わりや高さの差には意味がないので、それを根拠に書かない。",
+      "tools": {"put_chart": {"kind": ["combo"], "options": ["line_series", "line_unit"]}}, "sketch": [[8, 4, 1, 36, 1], [8, 40, 64, 1, 1], [71, 4, 1, 36, 1], [16, 24, 10, 16, 2], [35, 18, 10, 22, 2], [54, 28, 10, 12, 2], ["M21 20L40 10L59 14", 1]],
+      "fields": [
       {"use": "data", "label": "分類と数値", "required": true},
       {"key": "lineSeries", "label": "折れ線にする系列", "type": "multi", "from": {"field": "data", "axis": "columns"}},
       {"key": "lineUnit", "label": "折れ線の単位", "type": "text"}]},

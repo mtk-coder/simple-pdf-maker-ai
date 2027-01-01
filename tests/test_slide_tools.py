@@ -78,7 +78,7 @@ class DefinitionTest(unittest.TestCase):
                         self.assertTrue(c["type"] != "choice" or c["options"])
                 if t.get("ready"):
                     self.assertTrue(t["guide"] and t["sketch"])
-        self.assertEqual(58, len(READY))
+        self.assertEqual(65, len(READY))
 
     def test_mappings_name_existing_fields(self):
         for t in TYPES["types"]:
@@ -139,7 +139,7 @@ class InputTest(unittest.TestCase):
         self.assertIn("{layout}{task}", ai.build_tool_prompt(r, tools.context(r, TYPES)))
 
     def test_bad_shapes_are_rejected(self):
-        for bad in (request("no.such"), request("chart.line"), request(slideType=3), {**request(), "design": {}}, request(blocks=[{"type": "asset"}])):
+        for bad in (request("no.such"), request("relation.venn"), request(slideType=3), {**request(), "design": {}}, request(blocks=[{"type": "asset"}])):
             with self.assertRaises(ValueError), mock.patch.object(ai, "codex_command", lambda: FAKE):
                 ai.generate(bad)
 
@@ -440,7 +440,7 @@ class EveryTypeTest(unittest.TestCase):
                             self.assertTrue(reply["ok"] or re.search("以上の高さ|高すぎ|ページの中に", reply["error"]), reply)
                         names = next(t for t in TYPES["types"] if t["id"] == kind).get("tools", {})
                         made = {b.get("part") for b in p.parts}
-                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table")) if tool in names})
+                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table"), ("put_chart", "chart")) if tool in names})
                         if form:
                             self.assertEqual([], p.missing)
                             self.assertEqual(len(planner.sample(kind)["blocks"]), len(p.placed))
@@ -522,6 +522,73 @@ class CardTest(unittest.TestCase):
         self.refuses(p, "桁の単位が違い", "put_cards", **box, words=[{"card": 1, "head": "Sales", "unit": "yen"}])
         data = self.cards(p, data_ref="f1", words=[{"card": 1, "head": "Sales", "unit": "x 10,000 yen", "body": "10 million yen last year"}])
         self.assertEqual(("en", "1,200"), (data["lang"], data["cards"][0]["value"]))
+
+
+class ChartTest(unittest.TestCase):
+    refuses = CardTest.refuses
+
+    def chart(self, kind, rows, columns=("項目", "値"), content=None, **args):
+        p = page(kind, content={"data": {"columns": list(columns), "rows": rows}, **(content or {})})
+        shape = p.data["tools"]["put_chart"]["kind"][0]
+        p.call("put_chart", {**BOX, "h": 400, "kind": shape, "title": "", "data_ref": "f1", **args})
+        return p.parts[-1]["data"], p
+
+    def test_form_choices_win_and_are_kept_as_settings(self):
+        rows = [["4月", "3", "1"], ["5月", "2", ""]]
+        names = ("月", "昼", "夜")
+        self.assertEqual("share", self.chart("chart.stacked-bar", rows, names, {"mode": "share"}, stack="value")[0]["stack"])
+        self.assertEqual("value", self.chart("chart.stacked-bar", rows, names)[0]["stack"])
+        self.assertNotIn("stack", self.chart("chart.area", rows, names, {"mode": "overlap"}, stack=True)[0])
+        self.assertEqual("value", self.chart("chart.area", rows, names, stack=True)[0]["stack"])
+        self.assertIs(False, self.chart("chart.line", rows, names, {"fromZero": False})[0]["fromZero"])
+        self.assertNotIn("fromZero", self.chart("chart.line", rows, names, {"fromZero": True}, from_zero=False)[0])
+        self.assertEqual([3, None], [s["values"][1] if i else s["values"][0] for i, s in enumerate(self.chart("chart.line", rows, names)[0]["series"])])
+        combo = self.chart("chart.combo", rows, names, {"lineSeries": ["夜"], "lineUnit": "円"}, line_series=["昼"])[0]
+        self.assertEqual(([1], "円"), (combo["lineSeries"], combo["lineUnit"]))
+        self.assertEqual("none", self.chart("chart.donut", rows, names, {"center": "none"})[0]["center"])
+
+    def test_ranking_is_ordered_by_the_app(self):
+        rows = [["A", "1"], ["B", "3"], ["C", "2"]]
+        data, _ = self.chart("compare.ranking", rows, content={"top": "2"}, top=1)
+        self.assertEqual(("desc", 2, "horizontal", ["A", "B", "C"]), (data["sort"], data["top"], data["direction"], data["categories"]))
+        self.assertNotIn("top", self.chart("compare.ranking", rows, content={"top": "9"})[0])
+        data, p = self.chart("compare.ranking", rows, content={"top": "1.5"})
+        self.assertNotIn("top", data)
+        self.assertEqual("上から何件", p.missing[0]["what"])
+
+    def test_impossible_charts_are_refused_or_reported(self):
+        data, p = self.chart("chart.pie", [["A", "1", "5"], ["B", "2", "6"]], ("項目", "今年", "昨年"))
+        self.assertEqual(["今年"], [s["name"] for s in data["series"]])
+        self.assertEqual("昨年", p.missing[0]["what"])
+        for kind, rows, content, reason in (("chart.pie", [["A", "-1"]], {}, "円にできません"), ("chart.donut", [["A", "0"]], {}, "円にできません"), ("chart.combo", [["A", "1"]], {}, "系列が2つ以上"),
+                                            ("chart.stacked-bar", [["A", "-1"]], {"mode": "share"}, "割合にできません"), ("chart.area", [["A", "-1"]], {"mode": "stack"}, "積み上げられません")):
+            with self.subTest(kind), self.assertRaisesRegex(tools.Refused, reason + ".*report_missing"):
+                self.chart(kind, rows, content=content)
+        with self.assertRaisesRegex(tools.Refused, "line_series: .*昼、夜"):
+            self.chart("chart.combo", [["4月", "1", "2"]], ("月", "昼", "夜"))
+
+    def test_both_axes_need_numbers_from_the_notes(self):
+        p = page("chart.combo", note="4月は来客1100人、客単価1180円")
+        args = dict(BOX, kind="combo", title="", categories=["4月"], unit="人", line_unit="円", line_series=["客単価"], sources=["n1"])
+        self.refuses(p, "1200 は n1 にありません", "put_chart", **args, series=[{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1200]}])
+        p.call("put_chart", {**args, "series": [{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1180]}]})
+        self.refuses(p, "「ドル」は入力にありません", "put_chart", **{**args, "line_unit": "ドル"}, series=[{"name": "来客", "values": [1100]}, {"name": "客単価", "values": [1180]}])
+
+
+class CommaTest(unittest.TestCase):
+    def test_new_tables_and_cards_ask_for_commas_unless_the_theme_decides(self):
+        content = {"items": [{"name": "内装", "quantity": "1", "unitPrice": "1200000"}]}
+        for notation, mark in (({}, "comma"), ({"digits": "付けない"}, None), ({"digits": "付ける"}, None)):
+            design = {**DESIGN, "theme": {"notation": notation}} if notation else DESIGN
+            p = page("proposal.cost", content=content, design=design)
+            p.call("put_table", {**BOX, "title": "", "data_ref": "f1"})
+            self.assertEqual(mark, p.parts[-1]["data"].get("digits"))
+            self.assertEqual("1200000", p.parts[-1]["data"]["rows"][0][2])
+            q = request("proposal.cost", content=content, design=design)
+            self.assertEqual(mark is not None, ai.DIGITS in ai.build_tool_prompt(q, tools.context(q, TYPES)))
+        p = page("chart.bar", content={"data": TABLE})
+        p.call("put_chart", {**BOX, "kind": "bar", "title": "", "data_ref": "f1"})
+        self.assertNotIn("digits", p.parts[-1]["data"])
 
 
 class MappedTableTest(unittest.TestCase):

@@ -24,6 +24,7 @@ HAS_MARKS = {"○×": ("○", "×"), "✓": ("✓", "—"), "言葉": ("対応",
 YES, NO = {"○", "〇", "◯", "✓", "✔", "☑", "はい", "あり", "有", "対応"}, {"×", "✕", "✗", "いいえ", "なし", "無", "非対応", "未対応"}
 # カードの配置。public/parts.js の CARD と同じ。
 CARD = {"gap": 16, "arrow": 34, "pad": 14, "least": 150}
+COMMA = "comma"  # 新しく作る表とカードの、桁区切りの既定
 BUNDLE = "cards"  # 1つずつの入力項目（メリットとデメリットなど）を、まとめてカードにするときの data_ref
 LARGE = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9, "trillion": 10 ** 12}
 
@@ -462,16 +463,27 @@ class Page:
         if "put_cards" in self.data["tools"]:
             tools.append(self.cards_tool(sourced))
         if "put_chart" in self.data["tools"]:
-            style = {**BOX, "kind": {"type": "string", "enum": self.data["tools"]["put_chart"]["kind"]}, "title": text_arg(lim["title"]),
-                     "direction": {"type": "string", "enum": ["vertical", "horizontal"]},
+            rule = self.data["tools"]["put_chart"]
+            style = {**BOX, "kind": {"type": "string", "enum": rule["kind"]}, "title": text_arg(lim["title"]),
+                     **({"direction": {"type": "string", "enum": ["vertical", "horizontal"]}} if "bar" in rule["kind"] and "sort" not in rule else {}),
                      "emphasis": {"type": "array", "items": {"type": "string"}, "maxItems": lim["categories"], "description": "強調する項目の名前"},
                      "unit": text_arg(lim["unit"], "入力にある単位"), "source": text_arg(lim["source"], "出典。入力にあるときだけ")}
+            names = {"type": "array", "items": {"type": "string"}, "maxItems": lim["series"]}
+            options = {key: schema for key, schema in {
+                "stack": {"type": "string", "enum": ["value", "share"], "description": "value は実数、share は合計に対する割合。割合はアプリが計算する"} if rule.get("stack") == "bar" else
+                         {"type": "boolean", "description": "true は積み上げ、false は重ねる。合計に意味があるときだけ積み上げる"},
+                "from_zero": {"type": "boolean", "description": "縦軸を0から始めるか。省くと0から。false は、小さな変化を見せるときだけ"},
+                "center": {"type": "string", "enum": ["total", "none"], "description": "中央に合計を出すか。合計はアプリが計算する"},
+                "top": {"type": "integer", "description": "上位の何件を出すか。省くと全部。並べ替えはアプリがする"},
+                "line_series": {**names, "description": "折れ線にする系列の名前。残りが棒になる"},
+                "line_unit": text_arg(lim["unit"], "折れ線の単位。入力にあるときだけ。unit は棒の単位")}.items() if key in rule.get("options", [])}
+            style.update(options)
             own = {"data_ref": {"type": "string", "enum": self.chart_refs}} if self.chart_refs else {
                 "categories": {"type": "array", "items": text_arg(lim["label"]), "minItems": 1, "maxItems": lim["categories"]},
                 "series": {"type": "array", "minItems": 1, "maxItems": lim["series"], "items": obj({"name": text_arg(lim["label"]), "values": {
                     "type": "array", "items": {"type": ["number", "null"]}, "maxItems": lim["categories"]}})}, **sourced}
             tools.append(("put_chart", "グラフを1つ置く。" + ("数値は data_ref の入力から、アプリがそのまま写す。" if self.chart_refs else number_note + "値がないところは null。"),
-                          obj({**style, **own, **english_labels}, ("direction", "emphasis", "unit", "source", "labels"))))
+                          obj({**style, **own, **english_labels}, ("direction", "emphasis", "unit", "source", "labels", *options))))
         tools.append(("report_missing", "紙面に必要なのに入力にない情報を、利用者に知らせる。", obj({
             "what": text_arg(200, "足りないもの"), "reason": text_arg(300, "なぜ必要か"), "handling": text_arg(300, "紙面でどう扱ったか")})))
         notes = [r for r in refs if r.startswith("n")]
@@ -636,6 +648,8 @@ class Page:
             data = {**(data if kind == "cards" else self.translate(kind, data, args.get("labels", []))), "lang": "en"}
         elif args.get("labels"):
             data = self.translate(kind, data, args["labels"])
+        if kind != "chart" and not self.data["theme"].get("notation", {}).get("digits"):
+            data = {**data, "digits": COMMA}  # テーマに設定がないとき。テーマであとから選んだ設定は、これより優先する
         if kind == "table":
             need = self.table_height(data, box["w"])
         elif kind == "cards":
@@ -644,7 +658,7 @@ class Page:
                 self.tight.add(("wide", args["title"]))
                 raise Refused(f"h: 中身に対して枠が高すぎ、大きな空白ができます。{need} から {math.ceil(most * 1.25)} くらいにし、余りはほかの部品に使うか、余白として残してください")
         else:
-            need = 160
+            need = self.chart_height(data, box["w"])
         key = json.dumps(data, ensure_ascii=False)
         if need > box["h"] and key not in self.tight:
             self.tight.add(key)
@@ -680,6 +694,21 @@ class Page:
         line = size * self.data["lineHeight"]
         return math.ceil(sum(n * line + 13 for n in lines) + (line + 14) * total + self.notes_height(data))
 
+    def chart_height(self, data, width):
+        """グラフに必要な高さの目安。数は public/charts.js に合わせる。"""
+        small, big = (self.data["sizes"][k] * 1.4 for k in ("h5", "h4"))
+        count = min(len(data["categories"]), data.get("top", len(data["categories"])))
+        if data["kind"] in ("pie", "donut"):
+            rows = count * (big + 8)
+            body = max(140, rows) if width >= 420 else 156 + rows
+        elif data.get("sort") or data.get("stack") and data["direction"] == "horizontal":
+            body = count * (small + 8) + small + 4
+        elif data["kind"] == "bar" and not data.get("stack"):
+            return 160
+        else:
+            body = 80 + small * 3
+        return max(160, math.ceil(body + self.notes_height(data) + (small + 4) * bool(data["unit"]) + (small + 6) * (len(data["series"]) > 1)))
+
     def cards_height(self, data, width):
         """カードに必要な高さと、画像をいちばん大きくしたときの高さ。数は public/parts.js の cardLayout と photoHeight に合わせる。"""
         sizes, count = self.data["sizes"], len(data["cards"])
@@ -712,14 +741,14 @@ class Page:
         """表とグラフの言葉だけを英語にする。数値は、アプリが写したまま変えない。"""
         table = kind == "table"
         same = same_numbers if self.data["english"] else keeps_numbers
-        heads = [*(c["label"] for c in data["columns"]), data.get("computed", {}).get("unit", "")] if table else [*data["categories"], *(s["name"] for s in data["series"]), data["unit"]]
+        heads = [*(c["label"] for c in data["columns"]), data.get("computed", {}).get("unit", "")] if table else [*data["categories"], *(s["name"] for s in data["series"]), data["unit"], data.get("lineUnit", "")]
         cells = [c for row in data["rows"] for c in row] if table else []
         words = {}
         for i, pair in enumerate(labels):
             before, after = pair["from"], pair["to"].strip()
             if before not in [*heads, *cells, data["source"]] or not before.strip():
                 raise Refused(f"labels[{i}].from: 「{before}」がありません。元の言葉をそのまま書いてください")
-            limit = self.limits["unit"] if not table and before == data["unit"] else self.limits["label"] if before in heads else self.limits["cell"]
+            limit = self.limits["unit"] if not table and before in (data["unit"], data.get("lineUnit")) else self.limits["label"] if before in heads else self.limits["cell"]
             if not after or len(after) > limit:
                 raise Refused(f"labels[{i}].to: 1文字から{limit}文字までにしてください")
             if cell_number(before) is not None or not same(before, after):
@@ -734,7 +763,7 @@ class Page:
             return {**data, "source": to(data["source"]), "columns": [{**c, "label": to(c["label"])} for c in data["columns"]],
                     "rows": [[to(c) for c in row] for row in data["rows"]],
                     **({"computed": {**data["computed"], "unit": to(data["computed"]["unit"])}} if "computed" in data else {})}
-        return {**data, "unit": to(data["unit"]), "source": to(data["source"]), "categories": [to(c) for c in data["categories"]],
+        return {**data, "unit": to(data["unit"]), **({"lineUnit": to(data["lineUnit"])} if "lineUnit" in data else {}), "source": to(data["source"]), "categories": [to(c) for c in data["categories"]],
                 "series": [{**s, "name": to(s["name"])} for s in data["series"]]}
 
     def check_numbers(self, values, args, unit="", other=""):
@@ -982,13 +1011,59 @@ class Page:
             values = [v for s in series for v in s["values"] if v is not None]
             if not values:
                 raise Refused("series: 数値が1つもありません。report_missing で知らせてください")
-            self.check_numbers(values, args, unit)
+            self.check_numbers(values, args, unit, args.get("line_unit", ""))
+        series, options = self.chart_options(args, categories, series)
         marked = [c for c in self.content_value("emphasis") or [] if c in categories]
         show = next((f["raw"] for f in self.form.values() if f["layer"] == "group" and f["key"] == "showValues"), True)
-        return self.add_part("chart", args, {"kind": args["kind"], "direction": self.content_value("direction") or args.get("direction", "vertical"),
+        return self.add_part("chart", args, {"kind": args["kind"], "direction": options.pop("direction", None) or self.content_value("direction") or args.get("direction", "vertical"),
                                       "title": args["title"], "unit": unit, "source": self.group_value("source") or self.quoted(args.get("source", ""), "source"),
                                       "showValues": show, "categories": categories, "series": series,
-                                      "emphasis": self.named(marked or args.get("emphasis", []), categories, "emphasis")})
+                                      "emphasis": self.named(marked or args.get("emphasis", []), categories, "emphasis"), **options})
+
+    def chart_options(self, args, categories, series):
+        """種類ごとの設定。フォームの値を先に使う。描けない数値は、理由を付けて断る。"""
+        kind, allowed, out = args["kind"], self.data["tools"]["put_chart"].get("options", []), {}
+        values = [v for s in series for v in s["values"] if v is not None]
+        instead = "。report_missing で利用者に知らせ、グラフなしで構成してください"
+        if kind in ("pie", "donut"):
+            if len(series) > 1:
+                self.note_missing("、".join(s["name"] for s in series[1:]), "円は1つの系列だけを描くため", f"「{series[0]['name']}」だけを使いました")
+                series = series[:1]
+                values = [v for v in series[0]["values"] if v is not None]
+            if any(v < 0 for v in values) or not any(v > 0 for v in values):
+                raise Refused(f"負の値か、0だけの数値は、円にできません{instead}")
+        if "center" in allowed:
+            out["center"] = self.content_value("center") or args.get("center", "total")
+        if "from_zero" in allowed and (self.content_value("fromZero") is False or self.content_value("fromZero") is None and args.get("from_zero") is False):
+            out["fromZero"] = False
+        if "stack" in allowed:
+            bar, mode = kind == "bar", self.content_value("mode")
+            stack = mode or args.get("stack", "value") if bar else "value" if mode == "stack" or mode is None and args.get("stack") else None
+            if stack and (stack == "share" or not bar) and any(v < 0 for v in values):
+                raise Refused(f"負の値があるので、{'割合にできません' if bar else '面を積み上げられません'}" + (instead if mode else "。stack を変えてください"))
+            out.update({"stack": stack} if stack else {})
+        if "line_series" in allowed:
+            names = [s["name"] for s in series]
+            if len(series) < 2:
+                raise Refused(f"棒と折れ線には、系列が2つ以上要ります{instead}")
+            chosen = [n for n in self.content_value("lineSeries") or [] if n in names]
+            lines = self.named(chosen or args.get("line_series", []), names, "line_series")
+            if not lines or len(lines) == len(names):
+                if len(chosen) == len(names):
+                    raise Refused(f"すべての系列が折れ線に指定されています{instead}")
+                raise Refused(f"line_series: 折れ線にする系列を、{'、'.join(names)} から選んでください。棒も1つ以上残します")
+            out.update(lineSeries=lines, lineUnit=self.content_value("lineUnit") or self.quoted(args.get("line_unit", ""), "line_unit"))
+        if "top" in allowed:
+            top = self.content_value("top")
+            top = cell_number(top) if top else args.get("top")
+            if top is not None and (not float(top).is_integer() or top < 1):
+                if self.content_value("top"):
+                    self.note_missing("上から何件", "1以上の整数ではないため", "すべての項目を出しました")
+                    top = None
+                else:
+                    raise Refused("top: 1以上の整数にしてください")
+            out.update(sort="desc", direction="horizontal", **({"top": int(top)} if top and top < len(categories) else {}))
+        return series, out
 
 
 def number_cells(text):

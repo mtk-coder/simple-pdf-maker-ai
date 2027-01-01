@@ -1,11 +1,12 @@
 // 表とグラフの部品。元データを検証し、長さ、目盛り、合計を計算して描く。描いた結果は保存しない（docs/05-slide-types.md）。
 (function(root){
   "use strict";
-  const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign,T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme;
+  const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign,T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme,makeCharts=typeof module!=="undefined"?require('./charts.js'):root.PdfCharts;
   const limits=Object.freeze((typeof module!=="undefined"?require('./slide-types.json'):root.SlideTypes).partLimits);
   const labels={table:'表',chart:'グラフ',cards:'カード'};
   // アプリが添える言葉。英語で作った部品だけを英語にする。
-  const words=data=>data.lang==='en'?{unit:'Unit',source:'Source',total:'Total',amount:'Amount'}:{unit:'単位',source:'出典',total:'合計',amount:'金額'};
+  const words=data=>data.lang==='en'?{unit:'Unit',source:'Source',total:'Total',amount:'Amount',other:'Other',left:'left axis',right:'right axis',gap:'Gaps mean no data.',offZero:'The vertical axis does not start at zero.',partial:'* Calculated without the series that have no data.',thin:'Values of thin segments are omitted.',noValue:'— means no data; not included in the shares.',rounded:'Shares may not add up to 100% because of rounding.',top:(n,all)=>`Top ${n} of ${all}`,folded:names=>`Other: ${names.join(', ')}`}
+    :{unit:'単位',source:'出典',total:'合計',amount:'金額',other:'その他',left:'左軸',right:'右軸',gap:'途切れた所は、値がありません。',offZero:'縦軸は0から始まっていません。',partial:'* は、値のない系列を除いて計算しています。',thin:'細い部分の数値は省いています。',noValue:'「—」は値がなく、割合に含めていません。',rounded:'四捨五入のため、割合の合計が100%にならないことがあります。',top:(n,all)=>`全${all}件のうち、上位${n}件`,folded:names=>`その他: ${names.join('、')}`};
   const lineOf=size=>Math.ceil(size*1.4);
 
   // ---- 検証 ----
@@ -83,7 +84,7 @@
       ...flag('numbered','番号の指定'),...flag('arrow','矢印の指定'),...(d.photo===undefined?{}:{photo:choice(d.photo,'画像の位置（photo）',photoPlaces,where)}),...(d.fit==='cover'?{fit:'cover'}:{})};
   }
   function chart(d,where){
-    const kind=choice(d.kind,'グラフの種類（kind）',['bar'],where);
+    const kind=choice(d.kind,'グラフの種類（kind）',['bar','line','area','combo','pie','donut'],where);
     const categories=list(d.categories,'グラフの項目',limits.categories,where).map((c,i)=>string(c,(i+1)+'番目の項目名',limits.label,where,true));
     const series=list(d.series,'グラフの系列',limits.series,where).map((s,i)=>{
       const name=(i+1)+'番目の系列';
@@ -94,15 +95,40 @@
     });
     if(series.every(s=>s.values.every(v=>v===null)))throw new Error(where+'グラフの数値が1つもありません。');
     if(d.showValues!==undefined&&typeof d.showValues!=='boolean')throw new Error(where+'数値の表示（showValues）が不正です。');
+    const more=chartOptions(d,kind,categories,series,where);
     return {kind,direction:choice(d.direction,'棒の向き（direction）',['vertical','horizontal'],where,'vertical'),title:string(d.title,'グラフの題',limits.title,where),
-      unit:string(d.unit,'単位',limits.unit,where),source:string(d.source,'グラフの出典',limits.source,where),showValues:d.showValues!==false,categories,series,emphasis:emphasis(d.emphasis,categories.length,where)};
+      unit:string(d.unit,'単位',limits.unit,where),source:string(d.source,'グラフの出典',limits.source,where),showValues:d.showValues!==false,categories,series,emphasis:emphasis(d.emphasis,categories.length,where),...more};
+  }
+  // 種類ごとの設定。その種類で使わない設定は残さない。
+  function chartOptions(d,kind,categories,series,where){
+    const values=series.flatMap(s=>s.values).filter(v=>v!==null),negative=values.some(v=>v<0),out={};
+    if(['pie','donut'].includes(kind)){
+      if(series.length>1)throw new Error(where+'円とドーナツは、1つの系列だけで作ります。');
+      if(negative||!values.some(v=>v>0))throw new Error(where+'円とドーナツの数値は、0以上にし、1つは0より大きくしてください。');
+      if(kind==='donut'&&d.center!==undefined)out.center=choice(d.center,'中央に出すもの（center）',['total','none'],where);
+    }
+    if(d.stack!==undefined&&['bar','area'].includes(kind)){
+      out.stack=choice(d.stack,'積み方（stack）',kind==='bar'?['value','share']:['value'],where);
+      if(negative&&(kind==='area'||out.stack==='share'))throw new Error(where+'負の値があるので、'+(kind==='area'?'面を積み上げ':'割合にで')+'きません。');
+    }
+    if(kind==='line'&&d.fromZero!==undefined){if(typeof d.fromZero!=='boolean')throw new Error(where+'軸を0から始める指定（fromZero）が不正です。');if(!d.fromZero)out.fromZero=false}
+    if(kind==='combo'){
+      out.lineSeries=emphasis(d.lineSeries,series.length,where);out.lineUnit=string(d.lineUnit,'折れ線の単位',limits.unit,where);
+      if(!out.lineSeries.length||out.lineSeries.length===series.length)throw new Error(where+'複合グラフは、棒にする系列と、折れ線にする系列（lineSeries）が1つずつ以上要ります。');
+      for(const line of [true,false])if(series.every((s,i)=>out.lineSeries.includes(i)!==line||s.values.every(v=>v===null)))throw new Error(where+'複合グラフの棒か折れ線に、数値が1つもありません。');
+    }
+    if(kind==='bar'&&!out.stack&&d.sort!==undefined){
+      out.sort=choice(d.sort,'並べ方（sort）',['desc'],where);
+      if(d.top!==undefined){if(!(Number.isInteger(d.top)&&d.top>=1&&d.top<=limits.categories))throw new Error(where+'上位の件数（top）は1から'+limits.categories+'までにしてください。');out.top=d.top}
+    }
+    return out;
   }
   const kinds={table,chart,cards};
   // 保存データの部品を検証する。不正なら、場所を付けて知らせる。
   function normalize(source,where=''){
     if(typeof source.part!=='string'||!Object.hasOwn(kinds,source.part))throw new Error(where+'未対応の部品です。');
     if(!isObject(source.data))throw new Error(where+labels[source.part]+'の元データ（data）がありません。');
-    return {part:source.part,data:{...kinds[source.part](source.data,where),...(source.data.lang==='en'?{lang:'en'}:{})}};
+    return {part:source.part,data:{...kinds[source.part](source.data,where),...(source.data.lang==='en'?{lang:'en'}:{}),...(source.data.digits==='comma'&&source.part!=='chart'?{digits:'comma'}:{})}};
   }
 
   // ---- 右パネルで直す欄の一覧。画面に依存しない ----
@@ -118,7 +144,7 @@
         ...data.rows.map((r,i)=>({key:'r'+i,label:d=>`${i+1}行目 ${short(d.rows[i][0])}`,fields:data.columns.map((c,j)=>field('c'+j,c.label||`${j+1}列目`,limits.cell,d=>d.rows[i][j],(d,v)=>{d.rows[i][j]=v},/\n/.test(r[j])||r[j].length>24)),remove:{label:'この行を削除',run:d=>{d.rows.splice(i,1)}}}))],
       add:{label:'行を追加',key:d=>'r'+d.rows.length,run:d=>{d.rows.push(d.columns.map(()=>''))}}};
     if(part==='chart')return {
-      sections:[{key:'head',label:()=>'題、単位、系列の名前',fields:[...common,own('unit','単位',limits.unit),...data.series.map((s,i)=>field('s'+i,`${i+1}番目の系列の名前`,limits.label,d=>d.series[i].name,(d,v)=>{d.series[i].name=v}))]},
+      sections:[{key:'head',label:()=>'題、単位、系列の名前',fields:[...common,own('unit','単位',limits.unit),...(data.kind==='combo'?[own('lineUnit','折れ線の単位',limits.unit)]:[]),...data.series.map((s,i)=>field('s'+i,`${i+1}番目の系列の名前`,limits.label,d=>d.series[i].name,(d,v)=>{d.series[i].name=v}))]},
         ...data.categories.map((c,j)=>({key:'r'+j,label:d=>`${j+1} ${short(d.categories[j])}`,fields:[field('name','項目名',limits.label,d=>d.categories[j],(d,v)=>{d.categories[j]=v}),
           ...data.series.map((s,i)=>field('v'+i,s.name||'数値',40,d=>d.series[i].values[j]===null?'':formatNumber(d.series[i].values[j]),(d,v)=>{
             const n=cellNumber(v);if(v.trim()&&n===null)throw new Error(`「${short(v)}」は数値ではありません。`);d.series[i].values[j]=v.trim()?Number(n):null;
@@ -202,27 +228,33 @@
   // 棒グラフの配置。棒の長さは、0の線からの距離を数値から計算する。needed は、収めるのに必要な高さ。
   function barLayout(data,width,height,sizes,digits){
     // 出典は、下端に置く。
-    const notes=data.source?wrap(sourceText(data),sizes.h5,width):[],foot=notes.length?notes.length*lineOf(sizes.h5)+6:0;
-    const out=bars(data,width,height-foot,sizes,digits),from=out.needed+6;
+    const own=data.sort?charts.ranked(data):data,plain=data.kind==='bar'&&!data.stack,draw=foot=>plain?bars(own,width,height-foot,sizes,digits):charts.layout(own,width,height-foot,sizes,digits);
+    const first=draw(0),notes=[...(first.notes??own.notes??[]),...(data.source?[sourceText(data)]:[])].flatMap(t=>wrap(t,sizes.h5,width)),foot=notes.length?notes.length*lineOf(sizes.h5)+6:0;
+    const out=foot?draw(foot):first,from=out.needed+6;
     notes.forEach((text,i)=>out.texts.push({x:0,y:from+lineOf(sizes.h5)*(i+.5),text,size:sizes.h5,tone:'muted',anchor:'start'}));
     return {...out,needed:out.needed+foot};
   }
   const sourceText=data=>words(data).source+': '+data.source;
+  // 題、単位、凡例。caption は、単位の代わりに出す文字。
+  function head(data,width,sizes,{lines=[],caption}={}){
+    const small=sizes.h5,line=lineOf(small),texts=[],legend=[],about=caption??(data.unit?`${words(data).unit}: ${data.unit}`:'');let top=0,fits=true;
+    if(data.title){const h=lineOf(sizes.h4);for(const t of wrap(data.title,sizes.h4,width)){texts.push({x:0,y:top+h/2,text:t,size:sizes.h4,bold:true,anchor:'start'});top+=h}top+=4}
+    if(about){texts.push({x:0,y:top+line/2,text:about,size:small,tone:'muted',anchor:'start'});top+=line+4}
+    if(data.series.length>1){
+      let x=0;
+      data.series.forEach((s,i)=>{const w=18+textWidth(s.name,small);if(x&&x+w>width){x=0;top+=line}if(w>width)fits=false;legend.push({x,y:top+line/2-5,series:i,...(lines[i]?{line:true}:{})});texts.push({x:x+16,y:top+line/2,text:s.name,size:small,anchor:'start'});x+=w+14});
+      top+=line+6;
+    }
+    return {top,texts,legend,fits};
+  }
+  const charts=makeCharts({wrap,textWidth,scale,lineOf,words,formatNumber,head});
   function bars(data,width,height,sizes,digits){
     const format=n=>formatNumber(n,digits);
     // 値がない棒は描かず、0と見分けられるよう「—」を出す。
     const shown=v=>v===null?'—':format(v);
     const small=sizes.h5,line=lineOf(small),many=data.series.length>1,values=data.series.flatMap(s=>s.values).filter(v=>v!==null),horizontal=data.direction==='horizontal';
-    const n=data.categories.length,m=data.series.length,texts=[],valueWidth=Math.max(...values.map(v=>textWidth(format(v),small)));
-    let top=0,fits=true;
-    if(data.title){const h=lineOf(sizes.h4);for(const t of wrap(data.title,sizes.h4,width)){texts.push({x:0,y:top+h/2,text:t,size:sizes.h4,bold:true,anchor:'start'});top+=h}top+=4}
-    if(data.unit){texts.push({x:0,y:top+line/2,text:`${words(data).unit}: ${data.unit}`,size:small,tone:'muted',anchor:'start'});top+=line+4}
-    const legend=[];
-    if(many){
-      let x=0;
-      data.series.forEach((s,i)=>{const w=18+textWidth(s.name,small);if(x&&x+w>width){x=0;top+=line}if(w>width)fits=false;legend.push({x,y:top+line/2-5,series:i});texts.push({x:x+16,y:top+line/2,text:s.name,size:small,anchor:'start'});x+=w+14});
-      top+=line+6;
-    }
+    const n=data.categories.length,m=data.series.length,valueWidth=Math.max(...values.map(v=>textWidth(format(v),small)));
+    const {top,texts,legend,...start}=head(data,width,sizes);let fits=start.fits;
     // 目盛りの数は、数字どうしが重ならない範囲で決める。
     const tickWidth=s=>Math.max(...s.ticks.map(t=>textWidth(format(t),small)));
     const marks=[],ticks=[],gap=2;
@@ -269,7 +301,7 @@
   const px=n=>n+'px';
   function tableEl(source,width,design,colors){
     // 右端の罫線が枠で切れないよう、格子のときは線の分だけ狭くする。
-    const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(withComputed(source),design.theme),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
+    const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(withComputed(source),design.theme,source.digits),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits??source.digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
     for(const w of widths)group.append(html('col',{width:px(w)}));
     const row=(cells,tag,style)=>{
       const tr=html('tr',style);
@@ -297,8 +329,8 @@
     return {el:box,fits};
   }
   // 0の線の側は角のまま、値の側だけを丸めた棒。
-  function barPath({x,y,w,h,value},horizontal){
-    const r=Math.min(4,w/2,h/2),z=n=>Math.round(n*100)/100;
+  function barPath({x,y,w,h,value,flat},horizontal){
+    const r=flat?0:Math.min(4,w/2,h/2),z=n=>Math.round(n*100)/100;
     const [a,b,c,d]=horizontal?(value<0?[r,0,0,r]:[0,r,r,0]):(value<0?[0,0,r,r]:[r,r,0,0]);
     return `M${z(x+a)} ${z(y)}H${z(x+w-b)}${b?`a${b} ${b} 0 0 1 ${b} ${b}`:''}V${z(y+h-c)}${c?`a${c} ${c} 0 0 1 ${-c} ${c}`:''}H${z(x+d)}${d?`a${d} ${d} 0 0 1 ${-d} ${-d}`:''}V${z(y+a)}${a?`a${a} ${a} 0 0 1 ${a} ${-a}`:''}Z`;
   }
@@ -309,16 +341,28 @@
     const many=data.series.length>1,horizontal=data.direction==='horizontal';
     // 選んだ背景の上で見えにくい色の棒には、輪郭を付ける。
     const edge=fill=>T.contrast(fill,colors.bg)<3?{stroke:colors.text,'stroke-width':1}:{};
-    for(const t of l.ticks)if(rules!=='less'||t.value===0)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,stroke:colors.muted,'stroke-opacity':t.value===0?1:rules==='more'?.6:.25,'stroke-width':1}));
+    for(const t of l.ticks)if(rules!=='less'||t.value===0||t.base)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,stroke:colors.muted,'stroke-opacity':t.value===0||t.base?1:rules==='more'?.6:.25,'stroke-width':1}));
     // 1系列で強調があるときは、ほかの棒を控えめな色にする。
-    for(const b of l.bars){
+    const paint=i=>i<0?D.restColor(colors):many||l.slices?series[i%series.length]:colors.highlight??colors.accent;
+    // 塗り、線、点の順に重ねる。点と、隣り合う面の境には、背景色の縁を付ける。
+    for(const s of l.shapes??[]){
+      const color=paint(s.series);
+      if(s.kind==='bar')out.append(svg('path',{class:'bar','data-series':s.series,d:barPath({...s,...(data.stack?{flat:true}:{})},horizontal&&Boolean(data.stack)),fill:color,...edge(color)}));
+      else if(s.kind==='slice')out.append(svg('path',{class:'slice',d:s.d,fill:color,...(s.gap?{stroke:colors.bg,'stroke-width':2}:edge(color))}));
+      else if(s.kind==='area')out.append(svg('path',{class:'area',d:s.d,fill:color,'fill-opacity':s.opacity,...(s.gap?{stroke:colors.bg,'stroke-width':1.5}:{})}));
+      else if(s.kind==='line')out.append(svg('path',{class:'line',d:s.d,fill:'none',stroke:color,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'}));
+      else out.append(svg('circle',{class:'dot',cx:s.x,cy:s.y,r:s.r,fill:color,stroke:colors.bg,'stroke-width':2}));
+    }
+    for(const b of l.bars??[]){
       if(b.value===null)continue;
       const rest=!many&&data.emphasis.length>0&&!data.emphasis.includes(b.category);
       const fill=many?series[b.series]:rest?D.restColor(colors):colors.highlight??colors.accent;
       out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill,...(rest?{}:edge(fill))}));
     }
-    for(const k of l.legend)out.append(svg('rect',{x:k.x,y:k.y,width:11,height:11,rx:2,fill:series[k.series],...edge(series[k.series])}));
-    for(const t of l.texts)out.append(svg('text',{x:t.x,y:t.y,'font-size':t.size,'font-weight':t.bold?700:400,'text-anchor':t.anchor,'dominant-baseline':'central',fill:t.tone==='muted'?colors.muted:colors.text},t.text));
+    for(const k of l.legend)out.append(svg('rect',{x:k.x,y:k.line?k.y+4:k.y,width:k.line?13:11,height:k.line?3:11,rx:k.line?1:2,fill:paint(k.series),...edge(paint(k.series))}));
+    // 線や棒に重なる数字の下には、背景色の面を敷く。文字に縁を付けると、PDFで文字として取り出せなくなる。
+    for(const t of l.texts.filter(t=>t.halo)){const w=textWidth(t.text,t.size)+4;out.append(svg('rect',{class:'halo',x:t.x-w/2,y:t.y-t.size*.55,width:w,height:t.size*1.1,rx:2,fill:colors.bg,'fill-opacity':.85}))}
+    for(const t of l.texts)out.append(svg('text',{x:t.x,y:t.y,'font-size':t.size,'font-weight':t.bold?700:400,'text-anchor':t.anchor,'dominant-baseline':'central',fill:t.on!==undefined?T.pick(['#ffffff',colors.text,'#000000'],[paint(t.on)]):t.tone==='muted'?colors.muted:colors.text},t.text));
     return {el:out,fits:l.fits};
   }
   // ---- カード ----
@@ -358,11 +402,11 @@
         words.append(head);
       }
       if(c.value){
-        const value=html('div',{lineHeight:'1.2',fontWeight:'700',fontSize:px(sizes.h1),color:ink},T.digits(c.value,t.digits));
+        const value=html('div',{lineHeight:'1.2',fontWeight:'700',fontSize:px(sizes.h1),color:ink},t.digits||!data.digits?T.digits(c.value,t.digits):T.cardValue(c));
         if(c.unit)value.append(html('span',{fontSize:px(sizes.h4),marginLeft:'4px',color:colors.text},c.unit));
         words.append(value);
       }
-      if(c.body)words.append(html('div',{whiteSpace:'pre-wrap',lineHeight:'var(--line, 1.18)'},T.years(c.body,t.era)));
+      if(c.body)words.append(html('div',{whiteSpace:'pre-wrap',lineHeight:'var(--line, 1.18)'},T.years(t.digits||!data.digits?c.body:T.amounts(c.body),t.era)));
       let photo=null;
       if(image){
         // 横に並べるときは、小さい正方形の枠にする。
@@ -393,6 +437,6 @@
     out.append(el);if(!fits)out.dataset.fits='false';
     return out;
   }
-  const exports={limits,labels,normalize,editable,cellNumber,totals,withComputed,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,wrap,textWidth,element};
+  const exports={limits,labels,normalize,editable,cellNumber,totals,withComputed,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,wrap,textWidth,element};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfParts=exports;
 })(globalThis);

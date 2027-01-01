@@ -20,8 +20,8 @@ run('slide types: picker, generated form, paste, undo, unused input, generation,
  // 選択画面。検索、矢印キー、Enter、Esc、フォーカス。まだ作っていない種類は出ない。
  assert.equal(await tab.textContent('#typeName'),'AIに任せる');assert.ok(await tab.isDisabled('#fillType'));
  await tab.click('#chooseType');assert.equal(await tab.locator('.picker-groups button').count(),10);await shot('picker');
- await tab.keyboard.type('くらべる');assert.deepEqual(await tab.locator('.picker-type').evaluateAll(a=>a.map(b=>b.dataset.type)),['proposal.before-after','compare.comparison','compare.two-options','compare.pros-cons','compare.features','compare.scorecard','chart.bar']);
- await tab.keyboard.press('ArrowDown');for(let i=0;i<6;i++)await tab.keyboard.press('ArrowRight');assert.equal(await tab.evaluate(()=>document.activeElement.dataset.type),'chart.bar');
+ await tab.keyboard.type('くらべる');assert.deepEqual(await tab.locator('.picker-type').evaluateAll(a=>a.map(b=>b.dataset.type)),['proposal.before-after','compare.comparison','compare.two-options','compare.pros-cons','compare.features','compare.ranking','compare.scorecard','chart.bar']);
+ await tab.keyboard.press('ArrowDown');for(let i=0;i<7;i++)await tab.keyboard.press('ArrowRight');assert.equal(await tab.evaluate(()=>document.activeElement.dataset.type),'chart.bar');
  await tab.keyboard.press('Escape');assert.ok(!('slideType' in await page()));assert.equal(await tab.evaluate(()=>document.activeElement.id),'chooseType');
  await tab.keyboard.press('Enter');await tab.keyboard.type('ぼう');await tab.keyboard.press('ArrowDown');await tab.keyboard.press('Enter');
  await tab.locator('#typeName',{hasText:'グラフ / 棒'}).waitFor();assert.equal(await tab.evaluate(()=>document.activeElement.id),'chooseType');

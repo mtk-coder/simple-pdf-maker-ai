@@ -10,7 +10,8 @@ const shots=process.env.SHOTS;
 process.env.FAKE_PLANNER='1'; // 模擬のCodexに、どの種類も tests/planner.py で組み立てさせる
 
 const first=['structure.cover','structure.agenda','structure.section','structure.summary','message.overview','message.explanation','message.conclusion','message.bullets','compare.table','compare.comparison','chart.bar','visual.photo-text'];
-const kinds=T.available.map(t=>t.id).filter(id=>!first.includes(id));
+const later=/^(structure\.progress|flow\.(flowchart|steps|phases|schedule|gantt|history|roadmap|cycle)|compare\.ranking|chart\..*|company\.awards)$/; // stage3-browser.cjs で確かめる
+const kinds=T.available.map(t=>t.id).filter(id=>!first.includes(id)&&!later.test(id));
 // 見本の入力の画像は番号なので、ページの画像の番号（ref）に直す。
 function page(id,src){
  const s=samples[id],type=T.find(id),fields=T.layers(type)[2].fields,content={};
@@ -45,7 +46,7 @@ run('46 types: chosen, filled in, generated, adopted and printed with cards, com
  const out=await pdf('all.pdf');assert.equal(out.pages,46);
  assert.doesNotMatch(await tab.locator('#notice').textContent(),/収まらない|重なって/);
  const cut=await tab.evaluate(()=>[...document.querySelectorAll('#printer .part')].filter(e=>e.dataset.fits==='false'||e.offsetHeight>e.parentElement.offsetHeight+2).length);assert.equal(cut,0);
- for(const w of ['1,350','2180000','金額(円・税抜)','45000','☑','✓','導入後','みなと水筒(架空)'])assert.ok(out.text.includes(w.normalize('NFKC'))||out.text.includes(w),w);
+ for(const w of ['1,350','2,180,000','金額(円・税抜)','45,000','☑','✓','導入後','みなと水筒(架空)'])assert.ok(out.text.includes(w.normalize('NFKC'))||out.text.includes(w),w);
  if(shots)await fs.copyFile(path.join(temp,'all.pdf'),path.join(shots,'stage2.pdf'));
 
  // 画像はカードの中に1回だけ出る。カードを残した作り直しでも、画像は消えない。

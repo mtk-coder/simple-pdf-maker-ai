@@ -112,6 +112,8 @@ THEME_LABELS = """- 表とグラフのツールでは、title は英語で書き
 """
 
 
+# テーマに桁区切りの設定がないときだけ足す。表とカードの中は、アプリがそろえる。
+DIGITS = "- 文章に書く金額や数量は、4桁以上なら3桁ごとにカンマを付けます（30,000円、1,200人）。年、番号、型番、電話番号、郵便番号には付けません。\n"
 # put_cards を使える種類だけに足す。
 CARD_RULES = """- カードの中身も、文章でもう一度並べません。カードの色、数字の大きさ、格子はアプリが決めます。put_shape でカードの下に面を敷きません。
 - put_ のツールが返す height は、必要な高さの目安です。次の部品は、置いた枠の下から16以上空けて置きます。
@@ -149,7 +151,7 @@ TOOL_PROMPT = """あなたは日本語資料の編集デザイナーです。利
 - 表とグラフの中身を、文章でもう一度並べません。
 - 置いた表とグラフは、あとからアプリが計算して描きます。blocks にある表やグラフを、新しい表やグラフに替えるときは、古いほうを put_asset で置きません。
 - 画像と手描きは、指示がない限り残します。
-
+{digits}
 {layout}## 今回の作業
 {task}
 
@@ -219,6 +221,7 @@ def build_tool_prompt(request, context):
         "{tools}": "、".join(f"mcp__slide__{name}" for name in names),
         "{first}": f"- 最初に {slide_tools.READ} を呼び、利用者がフォームに入れた内容{'とテーマ' if context['theme'] else ''}を読みます。値には番号が付きます。empty は、あなたに任された項目です。\n" if slide_tools.READ in names else "",
         "{kind}": f"{group} の「{kind['label']}」（{kind['description']}）\n- {kind['guide']}\n{CARD_RULES * ('put_cards' in names)}".rstrip("\n"),
+        "{digits}": DIGITS * (not context["theme"].get("notation", {}).get("digits")),
         "{layout}": LAYOUT + theme_rules(request["design"], f"{slide_tools.READ} が返す theme "), "{task}": TOOL_TASKS[request["mode"]], "{data}": page_data(data)}
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], TOOL_PROMPT)
 

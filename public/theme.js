@@ -125,8 +125,33 @@
     const plain=m[2].replace(/[,，]/g,'');
     return m[1]+(rule==='comma'?plain.replace(/[\d０-９](?=(?:[\d０-９]{3})+$)/g,'$&,'):plain)+m[3];
   }
-  // 表の見せ方。年や番号の列には、桁区切りを付けない。
-  function tableText(data,{era,digits:rule}={}){
+  // 桁区切りの既定。新しく作った表とカード（digits が comma のもの）で、テーマの設定がないときに使う。
+  // 数量だと分かるものだけに付け、年、番号、電話番号などは入力のまま残す。
+  const codeName=/番号|番地|コード|型番|型式|品番|電話|携帯|内線|郵便|〒|口座|ロット|シリアル|製番|会員|号室|パスワード|暗証|^\s*(?:no|id|tel|fax|phone|url|sku|code|zip|isbn|jan)\b|(?:number|code)\s*$/i;
+  const yearName=/年$|年度|西暦|設立|創業|創立|開業|開店|year|founded|since/i;
+  const amountName=/金額|価格|単価|費用|料金|売上|利益|予算|原価|合計|数量|人数|件数|個数|来客|数$|額$|[（(](?:円|人|名|件|個|台|本|枚|社|kg|km|m)|price|amount|cost|sales|total|quantity|count/i;
+  const counted='千円|百万円|万円|億円|円|ドル|人|名|件|個|台|本|枚|社|店|席|組|部|回|冊|箱|袋|点|食|杯|kg|km|yen|people|customers|visitors|units|dollars';
+  // 文章の中の「30000円」のように、数える言葉が続く数だけにそろえる。
+  const amounts=text=>text.replace(new RegExp(`(?<![\\d０-９A-Za-z.,．，:/#_\\-－第])([1-9１-９][\\d０-９]{3,})(?=(?:[.．][\\d０-９]+)?\\s*(?:${counted})(?![A-Za-z]))`,'g'),s=>digits(s,'comma'));
+  const cardValue=({head='',value,unit=''})=>codeName.test(half(head))||/^\s*(年|号|番|版)/.test(unit)||(isYear(value)&&(yearName.test(half(head))||!unit&&!amountName.test(half(head))))?value:digits(value,'comma');
+  function commaTable(data){
+    const quantity=data.columns.map((c,j)=>{
+      const name=half(c.label),filled=data.rows.map(r=>r[j]).filter(t=>t.trim()),numeric=filled.length>0&&filled.every(t=>amount.test(t)||/^[\s\-–—ー―]*$/.test(t));
+      if(c.total||data.computed&&(j===data.columns.length-1||data.computed.columns.includes(j)))return 'yes';
+      if(codeName.test(name)||yearName.test(name)&&filled.some(isYear))return 'no';
+      return amountName.test(name)?'yes':numeric&&!filled.every(isYear)?'yes':'maybe';
+    });
+    // 「項目と内容」の表では、行の見出しで見分ける。
+    const show=(text,j,row)=>{
+      const name=half(row[0]);
+      if(quantity[j]==='no'||j>0&&(codeName.test(name)||isYear(text)&&yearName.test(name)))return text;
+      return quantity[j]==='yes'||amount.test(text)&&!isYear(text)&&j>0&&/[^\d０-９,，.．\s]/.test(text)?digits(text,'comma'):amounts(text);
+    };
+    return {...data,rows:data.rows.map(r=>r.map((t,j)=>show(t,j,r)))};
+  }
+  // 表の見せ方。年や番号の列には、桁区切りを付けない。standard は、その表に残した桁区切りの既定。
+  function tableText(data,{era,digits:rule}={},standard){
+    if(!rule&&standard==='comma')return tableText(commaTable(data),{era});
     if(!era&&!rule)return data;
     const asIs=data.columns.map((c,j)=>{
       const filled=data.rows.map(r=>r[j]).filter(t=>amount.test(t));
@@ -178,6 +203,6 @@
     if(frame)out.drawnByApp=frame.items.map(i=>i.kind==='logo'?'ロゴ':i.text);
     return Object.keys(out).length?out:null;
   }
-  const exports={fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
+  const exports={fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,amounts,cardValue,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfTheme=exports;
 })(globalThis);
