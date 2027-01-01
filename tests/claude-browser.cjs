@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'fake-claude-')),place=path.join(home,'claude');
-process.env.SIMPLE_PDF_MAKER_HOME=home;process.env.FAKE_LOGIN_TIMEOUT='20';
+process.env.SIMPLE_PDF_MAKER_HOME=home;
 const run=require('./browser-helper.cjs');
 fs.mkdirSync(place);
 const put=(name,text)=>fs.writeFileSync(path.join(place,name),text),read=name=>{try{return fs.readFileSync(path.join(place,name),'utf8')}catch{return ''}};
@@ -12,7 +12,7 @@ const count=name=>read('calls').split(/\r?\n/).filter(l=>l===name).length;
 
 run('Claude: choice, consent, console login, subscription refused, generation, cost, range, all pages, failures, cancel, other tab, kept choice',async({tab,saved,notice,note,pen,requests})=>{
  const panel=tab.locator('[data-provider=claude]'),button=key=>panel.locator(`[data-action=${key}]`),pick=id=>tab.locator(`input[name=aiProvider][value=${id}]`);
- const auth=text=>panel.locator('dd').nth(2).filter({hasText:text}).waitFor(),says=text=>panel.locator('[role=status]').filter({hasText:text}).waitFor({timeout:20000});
+ const auth=text=>panel.locator('dd').nth(2).filter({hasText:text}).waitFor(),says=text=>panel.locator('[role=status]').filter({hasText:text}).waitFor();
  const shot=async name=>{if(process.env.SHOTS)await tab.screenshot({path:path.join(process.env.SHOTS,`claude-${name}.png`),clip:{x:0,y:0,width:1100,height:1250}})};
  let asked='';const answer=ok=>tab.once('dialog',d=>{asked=d.message();return ok?d.accept():d.dismiss()});
  const settings=async()=>{await tab.click('#tabSettings');await tab.click('#setAi');await panel.waitFor()};

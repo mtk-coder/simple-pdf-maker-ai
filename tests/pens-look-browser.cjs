@@ -101,5 +101,4 @@ const scenes={
   assert.deepEqual(await ask('図形を消して'),[]);assert.deepEqual((await saved()).pages[0].candidate.restyled.filter(s=>!s.startsWith('文字')),[]);
  },
 };
-const only=process.argv[2];
-(async()=>{for(const [name,scene] of Object.entries(scenes))if(!only||only===name)await run('pens and block settings together: '+name,t=>scene({...t,shot:n=>process.env.SHOTS&&t.tab.screenshot({path:path.join(process.env.SHOTS,n+'.png')})}))})();
+run.scenes('pens and block settings together',scenes);

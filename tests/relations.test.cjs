@@ -57,7 +57,8 @@ test('つながりがない要素も、格子に並べて残す',()=>{
 test('要素が多くても、箱と線は重ならない',()=>{
   const n=40,tree=range(n-1).map(i=>({from:Math.floor(i/3),to:i+1}));
   for(const w of [667,888]){const l=layout(graph(n,tree),w,900);clean(l,w,'40個');assert.ok(l.fits);assert.ok(overlap(l)<=3)}
-  const t=Date.now();layout(graph(partLimits.nodes,some(partLimits.nodes,partLimits.links,true)),888,900);assert.ok(Date.now()-t<4000,`${Date.now()-t}ミリ秒`);
+  // 画面が止まらない重さか。ほかの作業の待ち時間が入らないように、使ったCPUの時間で見る。
+  const start=process.cpuUsage();layout(graph(partLimits.nodes,some(partLimits.nodes,partLimits.links,true)),888,900);const {user,system}=process.cpuUsage(start),used=(user+system)/1000;assert.ok(used<4000,`${used}ミリ秒`);
 });
 test('担当の帯では、箱が自分の帯に入る',()=>{
   const owners=['受付','調理','接客とても長い担当の名前',''];

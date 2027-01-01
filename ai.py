@@ -377,13 +377,14 @@ def build_tool_prompt(request, context):
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], TOOL_PROMPT)
 
 
-def build_setting_prompt(request, context):
+def build_setting_prompt(request, context, names=None):
     if request.get("for") not in SETTING_TASKS:
         raise ValueError("invalid request")
     data = {k: request.get(k) for k in ("width", "height", "margin", "colors", "document", "pages")} | {"today": context["today"]}
     # フォームの中身は、read_settings で要るときだけ読ませる。
     data["pages"] = [{k: v for k, v in p.items() if k != "input"} for p in data["pages"]]
-    parts = {"{tools}": "、".join(f"mcp__slide__{name}" for name, _, _ in setting_tools.Settings(context).definitions()), "{task}": SETTING_TASKS[request["for"]],
+    names = names or [name for name, _, _ in setting_tools.Settings(context).definitions()]
+    parts = {"{tools}": "、".join(f"mcp__slide__{name}" for name in names), "{task}": SETTING_TASKS[request["for"]],
              "{range}": SETTING_RANGE * (request["for"] == "range"), "{data}": page_data(data)}
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], SETTING_PROMPT)
 
@@ -400,6 +401,9 @@ def codex_command():
     return [path]
 
 
+FEATURES_TIMEOUT = 15
+
+
 def disabled_features(command, folder):
     """外す機能のうち、今のCodexにあるもの。知らない名前を渡すと、Codexは起動せずに止まる。
 
@@ -408,7 +412,7 @@ def disabled_features(command, folder):
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
         done = subprocess.run(command + ["features", "list"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, cwd=folder, timeout=15, **options)
+                              stderr=subprocess.DEVNULL, cwd=folder, timeout=FEATURES_TIMEOUT, **options)
     except (OSError, subprocess.TimeoutExpired):
         return list(UNRELATED)
     known = {line.split()[0] for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()}
@@ -592,7 +596,7 @@ def change_settings(request, cancelled, timeout, engine):
     try:
         context = setting_tools.context(request)
         names = [name for name, _, _ in setting_tools.Settings(context).definitions()]
-        prompt = build_setting_prompt(request, context)
+        prompt = build_setting_prompt(request, context, names)
     except (KeyError, TypeError, AttributeError):
         raise ValueError("invalid request") from None
     engine.server = setting_tools.__file__

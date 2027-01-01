@@ -103,5 +103,4 @@ const scenes={
   assert.deepEqual([...stray],[]);assert.deepEqual([...settings.keys()].filter(k=>!seen.has(k)),[]);
  },
 };
-const only=process.argv[2]?.split(',');
-(async()=>{for(const [name,scene] of Object.entries(scenes))if(!only||only.includes(name))await run('settings: '+name,t=>scene({...t,shot:n=>process.env.SHOTS&&t.tab.screenshot({path:path.join(process.env.SHOTS,n+'.png')})}))})();
+run.scenes('settings',scenes);

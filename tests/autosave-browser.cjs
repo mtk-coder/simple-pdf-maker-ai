@@ -5,7 +5,7 @@ const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
-const {raw,put,settled,ready,waitOnLoad}=require('./browser-helper.cjs');
+const {raw,put,settled,waitOnLoad,notice,pick}=require('./browser-helper.cjs');
 const LEGACY='simple-pdf-maker-project.v1';
 const text=(value,more={})=>({type:'text',x:64,y:100,w:400,h:60,text:value,font:20,...more});
 const page=(title,...blocks)=>({title,background:'#ffffff',tone:'bg',blocks});
@@ -131,8 +131,7 @@ const scenarios={
  },
 };
 const errors=[];
-async function open(context,url){const tab=waitOnLoad(await context.newPage());tab.setDefaultTimeout(8000);tab.on('pageerror',e=>errors.push(e.message));await tab.goto(url);return tab}
-const notice=(tab,value)=>tab.locator('#notice').filter({hasText:value}).waitFor();
+async function open(context,url){const tab=waitOnLoad(await context.newPage());tab.on('pageerror',e=>errors.push(e.message));await tab.goto(url);return tab}
 const state=tab=>tab.textContent('#saveState');
 const plain=json=>JSON.parse(json,(k,v)=>k==='id'?undefined:v);
 const openPage=(tab,n)=>tab.locator('#outline li').nth(n-1).locator('button').first().click();
@@ -150,7 +149,7 @@ async function runOne([name,test]){
  finally{await context?.close();await server.stop();await fs.rm(folder,{recursive:true,force:true,maxRetries:5})}
 }
 (async()=>{
- const queue=Object.entries(scenarios).filter(([name])=>name.includes(process.argv[2]??''));
+ const queue=pick(Object.keys(scenarios),process.argv[2]).map(name=>[name,scenarios[name]]);
  await Promise.all(Array.from({length:4},async()=>{while(queue.length)await runOne(queue.shift())}));
  assert.deepEqual(errors,[]);
 })().catch(e=>{console.error(e);process.exitCode=1});

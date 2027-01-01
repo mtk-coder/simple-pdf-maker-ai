@@ -4,13 +4,15 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'fake-codex-'));
-process.env.FAKE_CODEX_HOME=home;process.env.FAKE_LOGIN_TIMEOUT='6';
+process.env.FAKE_CODEX_HOME=home;
 const run=require('./browser-helper.cjs');
+const {until}=require('./waiting.cjs');
 const put=(name,text)=>fs.writeFileSync(path.join(home,name),text),drop=name=>fs.rmSync(path.join(home,name),{force:true});
 const calls=name=>{try{return fs.readFileSync(path.join(home,'calls'),'utf8').split(/\r?\n/).filter(l=>l===name).length}catch{return 0}};
+const began=n=>until(async()=>({done:calls('login')>=n,step:`${n}回目のログインが始まらない`})); // 画面の表示より、模擬のCodexの起動が遅れることがある
 
 run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retry, success, logout, guidance from generation, tabs',async({tab,temp,saved,notice,note,requests})=>{
- const whole=tab.locator('#panelAi'),panel=whole.locator('[data-provider=codex]'),button=key=>panel.locator(`[data-action=${key}]`),says=text=>panel.locator('[role=status]').filter({hasText:text}).waitFor({timeout:20000});
+ const whole=tab.locator('#panelAi'),panel=whole.locator('[data-provider=codex]'),button=key=>panel.locator(`[data-action=${key}]`),says=text=>panel.locator('[role=status]').filter({hasText:text}).waitFor();
  const auth=async text=>panel.locator('dd').nth(2).filter({hasText:text}).waitFor();
  const shot=async name=>{if(process.env.SHOTS)await tab.screenshot({path:path.join(process.env.SHOTS,`ai-connect-${name}.png`),clip:{x:0,y:0,width:1000,height:760}})};
  const stored=async()=>{await tab.waitForFunction(()=>document.querySelector('#saveBox').dataset.state!=='saving');return tab.locator('#saveBox').getAttribute('data-state')};
@@ -32,7 +34,7 @@ run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retr
 
  // 待っている間に取り消せる。続けて押しても、ログインは1つだけ。
  await button('login').dblclick();await says('ブラウザーで開いた公式の画面');
- assert.deepEqual(await visible(),['cancel']);await tab.waitForTimeout(500);assert.equal(calls('login'),1);await shot('waiting');
+ assert.deepEqual(await visible(),['cancel']);await began(1);await tab.waitForTimeout(500);assert.equal(calls('login'),1);await shot('waiting');
  // 待っている間も編集でき、自動の確認は入力の邪魔をしない。再読込しても、資料と待っている状態が残る。
  const field=tab.locator('#inspector textarea'),texts=async()=>(await saved()).pages[0].blocks.filter(b=>b.type==='text').map(b=>b.text);
  await tab.locator('#noteLayers').selectOption({index:0});await field.fill('表紙を作って。待つ間');
@@ -42,7 +44,7 @@ run('AI connection: missing, logged out, waiting, cancel, timeout, failure, retr
  await button('cancel').click();await says('取り消しました');await auth('未ログイン');
 
  // 時間切れ、失敗、再試行、成功。終わると自動で変わる。
- await button('login').click();await says('時間内に');
+ await button('login').click();await says('ブラウザーで開いた');await began(2);put('expire','');await says('時間内に');drop('expire');
  put('plan','deny');await button('login').click();await says('ログインできませんでした');assert.equal(await button('login').textContent(),'もう一度ログイン');await shot('failed');
  drop('plan');await button('login').click();await says('ブラウザーで開いた');put('plan','finish');
  await auth('ChatGPTでログイン中');await says('ログインしました');assert.deepEqual(await visible(),['logout','status']);await shot('logged-in');

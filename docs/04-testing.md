@@ -39,13 +39,13 @@
 | 余白、見出し、図形、表とグラフ、表記、言語の画面操作とPDF出力 | `node tests/theme-detail-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | JSONの上限と不正な要素、以前の形式 | `node --test tests/model.test.cjs tests/recovery.test.cjs` | 実装済み |
 | JSONの読込と自動保存の復旧の画面操作 | `node tests/json-import.cjs`、`node tests/recovery-browser.cjs`（Codexは模擬） | 実装済み |
-| 残りの文章、表、カード、素材の46種類の生成、採用、PDF、テーマ | `node tests/stage2-browser.cjs`（Codexは模擬。見本の入力は `tests/type-samples.json`） | 実装済み |
-| 段階3の種類の生成、採用、PDF、手直し | `node tests/stage3-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
-| 段階4の種類の生成、採用、PDF、手直し、固定 | `node tests/stage4-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
-| 段階5の種類の生成、採用、PDF、手直し | `node tests/stage5-browser.cjs`（Codexは模擬） | 実装済み |
-| 115種類すべての選択、フォーム、生成、採用、PDF | `node tests/all-types-browser.cjs`（Codexは模擬）。`1/2`、`2/2` を付けると、分けて並行に走らせられる。`SHOTS` も使える | 実装済み |
+| 残りの文章、表、カード、素材の46種類の生成、採用、PDF、テーマ | `node tests/stage2-browser.cjs`（Codexは模擬。見本の入力は `tests/type-samples.json`）。場面は `types-1`〜`types-3`、`picker-theme` | 実装済み |
+| 段階3の種類の生成、採用、PDF、手直し | `node tests/stage3-browser.cjs`（Codexは模擬）。場面は `wide`、`tall`、`edit`、`range`、`digits`。`SHOTS` も使える | 実装済み |
+| 段階4の種類の生成、採用、PDF、手直し、固定 | `node tests/stage4-browser.cjs`（Codexは模擬）。場面は `charts`、`frames`、`relations` のそれぞれに `-tall`、`-wide`、`-edit` と、`lock`。`SHOTS` も使える | 実装済み |
+| 段階5の種類の生成、採用、PDF、手直し | `node tests/stage5-browser.cjs`（Codexは模擬）。場面は `wide`、`tall`、`edit` | 実装済み |
+| 115種類すべての選択、フォーム、生成、採用、PDF | `node tests/all-types-browser.cjs`（Codexは模擬）。`1/4` などで分けられる。`SHOTS` も使える | 実装済み |
 | 自動保存の控えの選び方 | `node --test tests/autosave.test.cjs` | 実装済み |
-| 自動保存の画面操作（再読込、再起動、大きい資料、容量不足、壊れたデータ、2つのタブ、以前の保存） | `node tests/autosave-browser.cjs`（Codexは模擬）。名前の一部を引数に付けると、その場面だけを走らせる | 実装済み |
+| 自動保存の画面操作（再読込、再起動、大きい資料、容量不足、壊れたデータ、2つのタブ、以前の保存） | `node tests/autosave-browser.cjs`（Codexは模擬）。場面の名前の一部か `1/2` などで分けられる | 実装済み |
 | 枠の図とポジショニングマップの配置、検証、手直し | `node --test tests/frames.test.cjs` | 実装済み |
 | 関係図の配置（線が箱と名前を通らない、輪、つながりなし、多い要素、長い名前）、検証、手直し | `node --test tests/relations.test.cjs` | 実装済み |
 | 分析用のグラフの計算と配置、目標と前回との比、折り返し | `node --test tests/analytics.test.cjs` | 実装済み |
@@ -61,9 +61,33 @@
 | 設定の変更案の計算（全項目、全操作、全種類のフォーム、固定、番号のずれ）、一覧と docs の表の一致 | `node --test tests/settings.test.cjs` | 実装済み |
 | 設定を変えるツール（全項目を受け取ること、断ること、引用の照合、Claudeの上限） | `py -3 -m unittest discover -s tests -p test_setting_tools.py`（上の `discover` にも含まれる。Codexは模擬） | 実装済み |
 | 設定の指示から、比較、採用、1回で戻すまでの画面操作と、画面の欄と一覧の対応 | `node tests/settings-browser.cjs`（Codexは模擬）。場面の名前をコンマで区切って付けると、その場面だけを走らせる。`SHOTS` も使える | 実装済み |
+| 画面のテストの待ち方と、場面の選び方 | `node --test tests/waiting.test.cjs` | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 
 画面のテストには、Node.js、Playwright、Chromium、`pdftotext` が必要です。ブラウザーとPythonの場所は、環境変数 `CHROMIUM` と `PYTHON` で指定できます。
+
+### 1.1 画面のテストを分けて走らせる
+
+場面のある組（`all-types`、`stage2`〜`stage5`、`autosave`、`look`、`pens-look`、`settings`）は、引数で分けられます。引数がなければ、全部を確かめます。
+
+| 引数 | 走らせるもの |
+|---|---|
+| なし | 全部 |
+| `1/4` | 場面を4つに分けた1つ目。`1/4` から `4/4` までで全部になる。数は場面の数まで変えられる |
+| `edit,lock` | 名前が合う場面。コンマで区切る。一部だけでもよい |
+
+当たる場面がない引数は、何も確かめずに成功しないように、失敗にします。場面は1つずつ別のサーバーとブラウザーで動くので、順番や組み合わせに左右されません。1台のPCで同時に走らせるのは4つまでにします。
+
+### 1.2 待ち方
+
+生成の終わりとお知らせは、合計の時間ではなく、進み具合で待ちます（`tests/waiting.cjs`）。
+
+- 「n / mページ」などの表示が新しくなる間は、いくらでも待つ。60秒変わらなければ失敗にし、そのときの進み具合とお知らせを出す。
+- 経過した秒数の表示は、止まっていても増えるので、進んだことにしない。前に出た表示に戻っただけのときも同じ。
+- 1ページの生成や、1つの操作は、それぞれ60秒まで待つ。
+- 計算の重さは、ほかの作業に左右される経過時間ではなく、使ったCPUの時間で確かめる。
+
+画面のテストに `waitFor({timeout:…})` で生成を待つ処理を書かず、`notice` か `idle` を使います。
 
 ## 2. 機能ごとの確認項目
 
