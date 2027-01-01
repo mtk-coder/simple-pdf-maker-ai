@@ -2,6 +2,7 @@
   "use strict";
   const D=typeof module!=="undefined"?require('./design.js'):root.PdfDesign;
   const P=typeof module!=="undefined"?require('./parts.js'):root.PdfParts;
+  const T=typeof module!=="undefined"?require('./types.js'):root.PdfTypes;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const num=(x,d)=>Number.isFinite(Number(x))?Number(x):d;
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
@@ -32,6 +33,9 @@
       if(s.type==='image'){
         if(typeof s.src!=='string' || s.src.length>6000000 || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(s.src))throw new Error(where+'埋め込み画像の形式または容量を確認してください。');
         b.src=s.src;
+        // ref は、フォームから画像を指す変わらない番号。fit は、枠いっぱいに切り抜くとき。
+        if(typeof s.ref==='string'&&/^[\w-]{1,40}$/.test(s.ref))b.ref=s.ref;
+        if(s.fit==='cover')b.fit='cover';
       }
       if(s.type==='ink'){
         if(!Array.isArray(s.points)||!s.points.length)throw new Error(where+'手描きの座標がありません。');
@@ -54,7 +58,13 @@
     const out={...pageBody(p.candidate,page+'の修正案',title,design),mode:['page','all','range'].includes(p.candidate.mode)?p.candidate.mode:'page'};
     const plain=b=>JSON.stringify({...b,id:''}),kept=new Set(out.mode==='range'?blocks.map(plain):[]);
     p.candidate.blocks.forEach((s,i)=>{const b=out.blocks[i],level=D.legacyLevel(s,design);if(level&&!b.note&&!kept.has(plain(b))){b.level=level;b.font=D.normalize(design).sizes[level]}});
-    return out;
+    return {...out,...findings(p.candidate)};
+  }
+  // AIが知らせた、足りない情報、食い違い、確かめられない数値、使われなかった入力。修正案と一緒に残す。
+  function findings(s){
+    const list=(v,keys)=>(Array.isArray(v)?v:[]).slice(0,20).flatMap(x=>keys?(x&&typeof x==='object'?[Object.fromEntries(keys.map(k=>[k,str(x[k],'',300)]))]:[]):typeof x==='string'?[x.slice(0,300)]:[]);
+    const out={missing:list(s?.missing,['what','reason','handling']),conflicts:list(s?.conflicts,['field','detail']),unverified:list(s?.unverified),unused:list(s?.unused)};
+    return Object.fromEntries(Object.entries(out).filter(([,v])=>v.length));
   }
   function pageExtras(p,page,title,design,blocks){
     const out=p.locked===true?{locked:true,design:D.normalize(design)}:{};
@@ -68,13 +78,13 @@
     return {version:1,design:D.normalize(m.design),title:checkedString(m.title,'無題の資料',limits.title,'資料名'),width:clamp(num(m.width,794),120,2400),height:clamp(num(m.height,1123),120,2400),pages:m.pages.map((p,i)=>{
       const page=`${i+1}ページ目`,title=`ページ ${i+1}`;
       const design=p?.locked===true?p.design??m.design:m.design,body=pageBody(p,page,title,design);
-      return {...body,...pageExtras(p,page,title,design,body.blocks)};
+      return {...body,...T.normalizePage(p,page),...pageExtras(p,page,title,design,body.blocks)};
     })};
   }
   function fromStroke(points,color){
     const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);const x=Math.min(...xs)-4,y=Math.min(...ys)-4,w=Math.max(8,Math.max(...xs)-x+4),h=Math.max(8,Math.max(...ys)-y+4);
     return {id:id(),type:'ink',x,y,w,h,color,stroke:4,points:points.map(p=>[(p[0]-x)/w,(p[1]-y)/h])};
   }
-  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,fromStroke,hex};
+  const exports={clamp,num,str,id,freshPage,fresh,copy,limits,normalize,findings,fromStroke,hex};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfModel=exports;
 })(globalThis);

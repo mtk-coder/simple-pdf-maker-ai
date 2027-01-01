@@ -1,5 +1,5 @@
 """Stands in for the Codex CLI: same arguments, fixed answers chosen by the note text."""
-import json, re, sys, time
+import json, re, subprocess, sys, time
 from pathlib import Path
 
 
@@ -12,6 +12,79 @@ def block(**values):
 # 本物と同じく、知らない機能名を渡されたら起動せずに止まる。image_generation のない版を模擬する。
 FEATURES = ["apps", "browser_use", "browser_use_external", "code_mode_host", "computer_use", "goals", "hooks", "in_app_browser",
             "plugins", "shell_tool", "skill_mcp_dependency_install", "sleep_tool", "tool_suggest", "view_image"]
+
+
+class Tools:
+    """渡された指定どおりに本物の slide_tools.py を起動し、Codexと同じ順で話す。"""
+    def __init__(self, settings):
+        read = lambda key: json.loads(settings["mcp_servers.slide." + key])
+        self.process = subprocess.Popen([read("command"), *read("args")], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.count = 0
+        assert "error" in self.ask("server/discover")
+        self.ask("initialize", protocolVersion="2025-06-18")
+        self.names = [t["name"] for t in self.ask("tools/list")["result"]["tools"]]
+        assert self.names == read("enabled_tools")
+
+    def ask(self, method, **params):
+        self.count += 1
+        line = json.dumps({"jsonrpc": "2.0", "id": self.count, "method": method, "params": params})
+        self.process.stdin.write(line.encode() + b"\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+    def __call__(self, name, **arguments):
+        reply = self.ask("tools/call", name=name, arguments=arguments)["result"]
+        return json.loads(reply["content"][0]["text"])
+
+
+def assemble(settings, data, notes):
+    """種類を選んだページ。フォームの入力を読み、置けるものを上から順に置く。"""
+    tools = Tools(settings)
+    form = tools("get_page_input") if "get_page_input" in tools.names else {}
+    values = {**form.get("common", {}), **form.get("group", {}).get("values", {}), **form.get("content", {}).get("values", {})}
+    if "作れない" in notes:
+        tools("report_missing", what="対象の期間", reason="何の記録か分からないため", handling="")
+        tools("finish_page")
+        return
+    y = 64
+
+    def place(name, h, **more):
+        nonlocal y
+        result = tools(name, x=59, y=y, w=676, h=h, **more)
+        y += h + 8 if result["ok"] else 0
+        return result
+    source = re.sub(r"[（(].*?[)）]", "", notes) or "種類の見本"
+    place("put_text", 50, text=values.get("title", {}).get("value") or source[:20], level="h1", bold=True)
+    for key, field in values.items():
+        shown = field.get("value")
+        if key != "title" and isinstance(shown, str) and shown not in ("はい", "いいえ"):
+            place("put_text", 40, text=shown[:60], level="h4")
+        if isinstance(shown, list) and shown and isinstance(shown[0], dict):
+            place("put_text", 30 * len(shown) * 2, text="\n".join("・" + " ".join(str(v) for v in row.values()) for row in shown), level="h4")
+    pairs = re.findall(r"(\S+?)=([\d.]+)", notes)
+    for name, kind in (("put_chart", "numberTable"), ("put_table", "table")):
+        ref = next((f["ref"] for f in values.values() if "columns" in f), None)
+        if name not in tools.names:
+            continue
+        more = {"kind": "bar"} if name == "put_chart" else {}
+        if ref:
+            place(name, 300, title="入力の内容", data_ref=ref, **more)
+        elif pairs and name == "put_chart":
+            place(name, 300, title="指示の内容", categories=[k for k, _ in pairs], series=[{"name": "", "values": [float(v) for _, v in pairs]}], sources=["n1"], **more)
+        elif pairs:
+            place(name, 300, title="指示の内容", columns=["項目", "値"], rows=[list(p) for p in pairs], sources=["n1"])
+    for i, _ in enumerate(b for b in data["blocks"] if b["type"] == "asset"):
+        place("put_asset", 150, asset=i + 1)
+    if "食い違い" in notes:
+        tools("report_conflict", form_ref=next(iter(values.values()))["ref"], note_ref="n1", detail="5月は、フォームの1,500を使いました（指示では1,600）")
+    if "足りない" in notes:
+        tools("report_missing", what="7月の売上", reason="入力が空のため", handling="空けて描きました")
+    if "未確認" in notes:
+        place("put_text", 40, text="前年比で987%の伸び", level="h3")
+    if "合図なし" in notes:
+        return
+    if not tools("finish_page")["ok"]:
+        tools("finish_page")
 
 
 def main():
@@ -33,6 +106,9 @@ def main():
         sys.exit("stream error at C:/private/path")
     if "遅い" in notes:
         time.sleep(60)
+    settings = dict(v.split("=", 1) for flag, v in zip(args, args[1:]) if flag == "-c")
+    if "mcp_servers.slide.command" in settings:
+        return assemble(settings, data, notes)
     out = Path(args[args.index("--output-last-message") + 1])
     if "壊れた" in notes:
         out.write_text("not json", encoding="utf-8")

@@ -86,7 +86,7 @@
     }
     return doc;
   }
-  function lock(doc,p){p.design={...doc.design,sizes:{...doc.design.sizes}};p.locked=true}
+  function lock(doc,p){p.design=JSON.parse(JSON.stringify(doc.design));p.locked=true}
   function unlock(p){delete p.locked;delete p.design}
   // 個別に直した項目は、共通設定との結び付きを外す。
   function detach(b,key){

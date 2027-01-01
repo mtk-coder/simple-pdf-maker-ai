@@ -1,6 +1,6 @@
 (() => {
  "use strict";
- const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+ const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,T=PdfTypes,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
  const SVG="http://www.w3.org/2000/svg",stage=$('stage'), key='simple-pdf-maker-project.v1';let doc=M.fresh(),pi=0,sel=null,drawing=false,scale=1,drag=null,undo=[],redo=[];
  let restoreFailed=false;
  const notify=(text='',error=false)=>{$('notice').textContent=text;$('notice').dataset.error=String(error)};
@@ -77,7 +77,7 @@
   }else if(b.type==='shape'){
    el.style.background=b.fill;el.classList.add(b.shape)
   }else if(b.type==='image'){
-   const img=make('img');img.src=b.src;img.alt='';img.draggable=false;el.append(img)
+   const img=make('img');img.src=b.src;img.alt='';img.draggable=false;if(b.fit)img.style.objectFit=b.fit;el.append(img)
   }else if(b.type==='ink')el.append(svgLine(b));
   else if(b.type==='part')el.append(P.element(b,design));
   return el;
@@ -99,6 +99,7 @@
   const p=page(),c=p.candidate,waiting=doc.pages.filter(q=>q.candidate).length;
   $('compare').hidden=!c;$('stageBox').hidden=Boolean(c);
   $('adoptAll').hidden=waiting<2;$('adoptAll').textContent=`すべて採用（${waiting}ページ）`;
+  renderFindings(c);
   if(!c){$('panes').replaceChildren();return}
   $('compareTitle').textContent=`${pi+1}ページ目の修正前と修正後`;
   const room=($('work').clientWidth-60)/2,s=$('zoom').value==='fit'?Math.min(1,Math.max(.2,room/doc.width)):Number($('zoom').value);
@@ -107,6 +108,19 @@
    caption.textContent=name;Object.assign(frame.style,{width:px(doc.width*s),height:px(doc.height*s)});
    paper.style.transform=`scale(${s})`;frame.append(paper);figure.append(caption,frame);return figure;
   }));
+ }
+ // 足りない情報と食い違いを、修正案の上に出す。
+ function renderFindings(c){
+  const box=$('findings'),join=(...parts)=>parts.filter(Boolean).join(' — ');
+  const groups=c?[['足りない情報',c.missing?.map(m=>join(m.what,m.reason,m.handling))],['食い違いがあります',c.conflicts?.map(m=>join(m.field,m.detail))],
+   ['入力で確かめられない数値',c.unverified?.length?[`${c.unverified.join('、')}（文章の中の数値です。正しいか確かめてください）`]:null],
+   ['使われなかった入力',c.unused?.length?[c.unused.join('、')]:null]].filter(([,items])=>items?.length):[];
+  box.hidden=!groups.length;
+  box.replaceChildren(...groups.flatMap(([title,items])=>{
+   const head=make('strong'),list=make('ul');head.textContent=title;
+   list.append(...items.map(text=>{const li=make('li');li.textContent=text;return li}));return [head,list];
+  }));
+  if(groups.length){const tip=make('p','hint');tip.textContent='直すときは「元のままにする」を選び、「内容を入力」かページ上の指示を直して、もう一度生成します。';box.append(tip)}
  }
  function renderStage(){
   renderCompare();stageLayout();
@@ -170,8 +184,11 @@ stage.classList.toggle('drawing',drawing);
   for(const k of ['addText','addShape','draw','image','layers','background'])$(k).disabled=comparing;
   $('image').parentElement.classList.toggle('disabled',comparing);
   $('generate').disabled=$('generateRange').disabled=comparing||locked;$('size').disabled=waiting;
+  const kind=page().slideType;
+  $('typeName').textContent=kind?`${T.group(T.find(kind)?.group)?.label??'不明'} / ${T.label(kind)}`:'AIに任せる';
+  $('chooseType').disabled=comparing;$('fillType').disabled=comparing||!T.ready(kind);
   const outline=$('outline');outline.replaceChildren();
-  doc.pages.forEach((p,i)=>{const li=make('li'),b=make('button',i===pi?'active':'');b.textContent=`${i+1}. ${p.locked?'［固定］':''}${p.candidate?'［未採用］':''}${p.title}`;b.title=p.title;b.addEventListener('click',()=>{pi=i;sel=null;render()}); const ai=make('button','page-ai');ai.textContent='AI生成';ai.disabled=Boolean(p.locked||p.candidate);ai.setAttribute('aria-label',`${i+1}ページ目をAIで生成`);ai.addEventListener('click',()=>{pi=i;sel=null;render();generate([i],'page')});li.append(b,ai);outline.append(li)});
+  doc.pages.forEach((p,i)=>{const li=make('li'),b=make('button',i===pi?'active':'');b.textContent=`${i+1}. ${p.locked?'［固定］':''}${p.candidate?'［未採用］':''}${p.title}`;b.title=p.title;if(p.slideType){const kind=make('small','page-type');kind.textContent=T.label(p.slideType);b.append(kind)}b.addEventListener('click',()=>{pi=i;sel=null;render()}); const ai=make('button','page-ai');ai.textContent='AI生成';ai.disabled=Boolean(p.locked||p.candidate);ai.setAttribute('aria-label',`${i+1}ページ目をAIで生成`);ai.addEventListener('click',()=>{pi=i;sel=null;render();generate([i],'page')});li.append(b,ai);outline.append(li)});
   $('pageUp').disabled=pi===0;$('pageDown').disabled=pi===doc.pages.length-1;$('delPage').disabled=doc.pages.length===1;
   $('addPage').disabled=$('dupPage').disabled=doc.pages.length>=M.limits.pages;
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('draw').setAttribute('aria-pressed',String(drawing));renderStage();renderInspector();
@@ -267,11 +284,31 @@ stage.classList.toggle('drawing',drawing);
   const model=M.normalize(result.model);model.title=f.name.replace(/\.pptx$/i,'').slice(0,140);
   change(()=>{doc=model;pi=0;sel=null;notify('PPTXを読み込みました。'+result.warnings.join('。')+'。')});
  });
- readFile('image',async f=>{
+ async function readImage(f){
   if(f.size>4*1024*1024||!['image/png','image/jpeg','image/webp','image/gif'].includes(f.type))throw Error('PNG／JPEG／WebP／GIF（4 MiB以下）を選んでください');
   const src=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=no;reader.readAsDataURL(f)});
   const img=new Image();img.src=src;await img.decode();const b=base('image');
-  b.h=M.clamp(Math.round(b.w*img.naturalHeight/img.naturalWidth),8,doc.height-40);put({...b,src});
+  b.h=M.clamp(Math.round(b.w*img.naturalHeight/img.naturalWidth),8,doc.height-40);return {...b,src};
+ }
+ readFile('image',async f=>put(await readImage(f)));
+ // ページの種類と、フォームの入力。どちらも保存するだけで、紙面は変えない。
+ on('chooseType',async()=>{
+  const p=page(),choice=await PdfTypeDialogs.pick({current:p.slideType,used:doc.pages.map(q=>q.slideType)});
+  if(choice!==undefined&&choice!==(p.slideType??null))change(()=>{if(choice)p.slideType=choice;else delete p.slideType;notify()});
+  $('chooseType').focus();
+ });
+ on('fillType',async()=>{
+  const p=page(),design=D.of(doc,p),images=p.blocks.filter(b=>b.type==='image');
+  const theme=`${D.templates[design.template].label??design.template}、${D.fonts[design.font].label}、行間 ${D.lines[design.line].label??design.line}、${Object.entries(design.sizes).map(([k,n])=>`${k} ${n}px`).join('、')}`;
+  const result=await PdfTypeDialogs.fill({page:p,theme,images,readImage,room:M.limits.blocks-p.blocks.length});
+  if(result&&(result.added.length||JSON.stringify(result.input)!==JSON.stringify(p.input)))change(()=>{
+   // 選んだ画像に、変わらない番号を付ける。生成前の控えにある同じ画像にも付け、戻した後も通じるようにする。
+   for(const [b,ref] of result.refs)for(const same of [b,...(p.before?.blocks??[]).filter(q=>q.type==='image'&&q.src===b.src&&!q.ref)])same.ref=ref;
+   p.blocks.push(...result.added);
+   if(result.input)p.input=result.input;else delete p.input;
+   notify('入力を保存しました。紙面は、次の生成で変わります。');
+  });
+  $('fillType').focus();
  });
  // 共通デザイン設定
  const designFields={template:['designTemplate',D.templates],font:['designFont',D.fonts],line:['designLine',D.lines]};
@@ -339,7 +376,8 @@ stage.classList.toggle('drawing',drawing);
   }catch{return null}
  }
  async function requestPage(i,mode,signal){
-  const body=JSON.stringify({...G.request(doc,i,mode),snapshot:await snapshot(doc.pages[i])});
+  const ratios=new Map(await Promise.all(G.finished(doc.pages[i]).filter(b=>b.type==='image').map(async b=>{const img=new Image();img.src=b.src;try{await img.decode();return [b.id,img.naturalWidth/img.naturalHeight]}catch{return [b.id,b.w/b.h]}})));
+  const body=JSON.stringify({...G.request(doc,i,mode,b=>ratios.get(b.id)||b.w/b.h),snapshot:await snapshot(doc.pages[i])});
   let r;
   try{r=await fetch('/api/ai/page',{method:'POST',headers:{'Content-Type':'application/json'},body,signal})}
   catch(e){if(signal.aborted)throw e;throw Object.assign(Error('アプリのサーバーに接続できません。起動しているか確認してください。'),{stop:true})}
@@ -362,16 +400,20 @@ stage.classList.toggle('drawing',drawing);
    if(!part.outlines){notify('先に、直したい部分をペンか図形の指示で囲んでください。',true);return}
    if(!part.targets.length){notify('囲みの中に、直せる要素がありません。囲みの位置を確かめてください。',true);return}
   }
-  const work=open.filter(i=>G.hasWork(doc.pages[i]));
-  if(!work.length){notify('先に、ページ上へテキスト・図形・ペンで指示を書いてください。',true);return}
-  const started=Date.now(),source=doc,controller=new AbortController(),results=new Map(),errors=new Map();let cancelled=false,stopped=null;
+  const work=open.filter(i=>G.hasWork(doc.pages[i])||(mode!=='range'&&doc.pages[i].slideType&&!T.ready(doc.pages[i].slideType)));
+  if(!work.length){notify(mode!=='range'&&open.some(i=>doc.pages[i].slideType)?'先に、「内容を入力」で入力するか、ページ上へテキスト・図形・ペンで指示を書いてください。':'先に、ページ上へテキスト・図形・ペンで指示を書いてください。',true);return}
+  const started=Date.now(),source=doc,controller=new AbortController(),results=new Map(),errors=new Map();
+  // 明らかに足りないページは、利用枠を使わずに知らせる。
+  if(mode!=='range')for(const i of work){const short=G.shortage(doc.pages[i]);if(short)errors.set(i,short)}
+  if(errors.size===work.length){report(mode,work,results,errors,null);return}
+  let cancelled=false,stopped=null;
   const progress=()=>{
    const where=mode==='all'?`全ページを修正中… ${results.size+errors.size} / ${work.length}ページ`:`${work[0]+1}ページ目${mode==='range'?'の範囲を修正':'を生成'}中…`;
    $('busyText').textContent=`${where}（${Math.floor((Date.now()-started)/1000)}秒）`;
   };
   notify();progress();const timer=setInterval(progress,1000);
   setBusy({cancel(){cancelled=true;controller.abort()}});
-  const queue=[...work];
+  const queue=work.filter(i=>!errors.has(i));
   const worker=async()=>{
    while(queue.length&&!cancelled&&!stopped){
     const i=queue.shift();
@@ -383,17 +425,20 @@ stage.classList.toggle('drawing',drawing);
   try{await Promise.all(Array.from({length:Math.min(3,work.length)},worker))}
   finally{clearInterval(timer);setBusy(null)}
   if(cancelled||doc!==source){notify('生成を中止しました。元の内容は変わっていません。');return}
+  // 足りない情報だけが返ったページ。元の内容は変えない。
+  const lacking=new Map([...results].filter(([,r])=>!r.candidate));for(const i of lacking.keys())results.delete(i);
   if(results.size)change(()=>{sel=null;for(const [i,r] of results)doc.pages[i].candidate=r.candidate;if(!page().candidate)pi=Math.min(...results.keys())});
-  report(mode,work,results,errors,stopped);
+  report(mode,work,results,errors,stopped,lacking);
  }
- function report(mode,work,results,errors,stopped){
-  const messages=[],failed=work.filter(i=>!results.has(i)).map(i=>i+1);
+ function report(mode,work,results,errors,stopped,lacking=new Map()){
+  const messages=[],failed=work.filter(i=>!results.has(i)&&!lacking.has(i)).map(i=>i+1);
   if(results.size)messages.push((mode==='all'&&work.length>1?`${results.size}ページの修正案ができました。`:`${work[0]+1}ページ目の修正案ができました。`)+'見比べて選んでください。採用するまで、元の内容は変わりません。');
   if(failed.length)messages.push(`${failed.join('、')}ページ目は${mode==='all'?'修正':'生成'}できませんでした。元の内容は変わっていません。${stopped??[...new Set(errors.values())].join(' ')}`);
+  for(const [i,r] of lacking)messages.push(`${i+1}ページ目は、情報が足りないため作りませんでした。元の内容は変わっていません。\n${r.missing.map(m=>`・${[m.what,m.reason].filter(Boolean).join(' — ')}`).join('\n')}`);
   const dropped=[...results].filter(([,r])=>r.dropped).map(([i])=>i+1);
   if(dropped.length)messages.push(`${dropped.join('、')}ページ目で、画像、手描き、表、グラフのどれかが外されました。意図と違うときは「やり直し」を使ってください。`);
   const over=overflowing().filter(n=>results.has(n-1));if(over.length)messages.push(overflowMessage(over));
-  notify(messages.join('\n'),failed.length>0);
+  notify(messages.join('\n'),failed.length+lacking.size>0);
  }
  on('generate',()=>generate([pi],'page'));
  on('generateRange',()=>generate([pi],'range'));

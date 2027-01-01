@@ -512,6 +512,274 @@ main[inert] {
     animation: spin 1s linear infinite
 }
 
+#typeName {
+    margin: 4px 0 8px;
+    font-weight: 700
+}
+
+#fillType {
+    margin-top: 6px
+}
+
+#outline li button:first-child:has(.page-type) {
+    display: block
+}
+
+.page-type {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #52667a;
+    font-size: 11px
+}
+
+#findings {
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border: 1px solid #e3c98a;
+    border-radius: 8px;
+    background: #fff8e6;
+    color: #4d380d
+}
+
+#findings ul {
+    margin: 2px 0 8px;
+    padding-left: 20px
+}
+
+/* ページの種類の選択画面と、入力フォーム */
+dialog {
+    border: 1px solid #c3cfdb;
+    border-radius: 12px;
+    padding: 16px 18px;
+    color: #1b2634;
+    box-shadow: 0 12px 48px #22334455
+}
+
+dialog::backdrop {
+    background: #15202c66
+}
+
+.dialog-head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px
+}
+
+.dialog-head h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 18px
+}
+
+dialog input:not([type=checkbox], [type=radio]),
+dialog textarea,
+dialog select {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid #b9c6d3;
+    border-radius: 6px;
+    color: #1b2634;
+    background: #fff
+}
+
+dialog textarea {
+    resize: vertical
+}
+
+#typePicker {
+    width: min(960px, 94vw)
+}
+
+.picker-body {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr);
+    gap: 14px;
+    height: min(460px, 60vh);
+    margin-top: 12px
+}
+
+.picker-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow: auto;
+    padding: 2px
+}
+
+.picker-groups button {
+    justify-content: start;
+    flex: none
+}
+
+.picker-types {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+    gap: 10px;
+    align-content: start;
+    overflow: auto;
+    padding: 2px
+}
+
+.picker-type {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: start;
+    gap: 3px;
+    padding: 8px;
+    text-align: left;
+    white-space: normal
+}
+
+.picker-type svg {
+    width: 100%;
+    border: 1px solid #d8e0e7;
+    border-radius: 4px;
+    background: #fff
+}
+
+.picker-type span {
+    color: #52667a;
+    font-size: 12px
+}
+
+.picker-types [aria-current=true],
+.picker-groups [aria-current=true] {
+    border-color: #175f86;
+    box-shadow: inset 0 0 0 1px #175f86
+}
+
+.tone1 {
+    fill: #175f86
+}
+
+.tone3 {
+    fill: #fff
+}
+
+.tone2 {
+    fill: #c9d6e2
+}
+
+.tone4 {
+    fill: none;
+    stroke: #175f86
+}
+
+#typeForm {
+    width: min(860px, 94vw);
+    max-height: 90vh;
+    padding-top: 0
+}
+
+#typeForm .dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-bottom: 0;
+    padding: 14px 0 10px;
+    background: #fff
+}
+
+.form-body section {
+    border-top: 1px solid #d8e0e7;
+    padding: 4px 0 12px
+}
+
+.form-body h3 {
+    margin: 10px 0 4px;
+    font-size: 15px
+}
+
+.form-body p {
+    margin: 2px 0
+}
+
+.field {
+    display: block;
+    margin-top: 12px
+}
+
+.field-name {
+    display: block;
+    margin-bottom: 3px;
+    font-weight: 600;
+    color: #334b61
+}
+
+.field-name small {
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    background: #fff3d8;
+    color: #654811
+}
+
+.form-error {
+    color: #82253a;
+    font-weight: 600
+}
+
+.form-error:empty {
+    display: none
+}
+
+.grid {
+    overflow-x: auto
+}
+
+.grid table {
+    width: 100%;
+    border-collapse: collapse
+}
+
+.grid th,
+.grid td {
+    padding: 2px;
+    vertical-align: top;
+    text-align: left;
+    min-width: 90px
+}
+
+.grid td:last-child {
+    min-width: 0;
+    width: 36px
+}
+
+.grid th:has(button) {
+    white-space: nowrap
+}
+
+.grid th button {
+    padding: 2px 7px
+}
+
+.grid th input:not(:only-child) {
+    width: calc(100% - 34px)
+}
+
+.checks,
+.image-choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center
+}
+
+.image-choice label:not(.btn) {
+    display: flex;
+    align-items: center;
+    gap: 6px
+}
+
+.image-choice img {
+    width: 72px;
+    height: 54px;
+    object-fit: contain;
+    background: #edf0f4
+}
+
 @keyframes spin {
     to {
         transform: rotate(1turn)
