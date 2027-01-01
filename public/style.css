@@ -240,6 +240,37 @@ main {
     background: #e3f4ff
 }
 
+/* 右パネルの一覧。指示とブロックを別の箱に分ける */
+.list-box {
+    margin-bottom: 12px;
+    padding: 9px;
+    border: 1px solid #9fb2c4;
+    border-radius: 8px;
+    background: #fff
+}
+
+.panel .list-box h2 {
+    margin: 0;
+    font-size: 15px
+}
+
+.list-box p {
+    margin: 2px 0 0
+}
+
+#noteBox {
+    border: 2px dashed #ce2545;
+    background: #fffbea
+}
+
+#noteHead {
+    color: #7a1733
+}
+
+#arrange {
+    margin-bottom: 12px
+}
+
 .geom {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -408,6 +439,39 @@ article {
 
 .block.note.done {
     opacity: .5
+}
+
+/* 編集画面の指示の箱。AIへ渡す画像の見た目を変えないよう、.preview-block にだけ効かせる */
+.preview-block.note {
+    overflow: visible
+}
+
+.preview-block.note .textbody {
+    height: 100%;
+    overflow: hidden
+}
+
+.preview-block.note.selected {
+    outline: 3px solid #ce2545
+}
+
+.note-tag {
+    position: absolute;
+    left: 0;
+    bottom: 100%;
+    padding: 0 .5em;
+    background: #a81c38;
+    color: #fff;
+    font: 700 var(--tag, 11px)/1.6 system-ui, sans-serif;
+    white-space: nowrap;
+    pointer-events: none
+}
+
+.note-tag.inside {
+    bottom: auto;
+    top: 0;
+    left: auto;
+    right: 0
 }
 
 .block.ellipse {

@@ -50,7 +50,7 @@ run('strict import and autosave recovery keep the shared design, notes, pending 
  }
  // 復旧した後も、それぞれの機能が続きから使える。
  assert.match(await tab.locator('#outline').innerText(),/未採用[\s\S]*固定/);
- assert.equal(await tab.locator('#layers option').filter({hasText:'［指示］見出しを大きく'}).count(),1);
+ assert.equal(await tab.locator('#noteLayers option').filter({hasText:'見出しを大きく'}).count(),1);
  await openPage(2);await tab.click('#adopt');await notice('採用しました');
  await openPage(3);assert.ok(await tab.locator('#generate').isDisabled());
  const out=await pdf('recovered.pdf');
