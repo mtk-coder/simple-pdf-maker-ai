@@ -14,7 +14,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
   await note('秘密の指示です');await tab.click('#addShape');
   await pen([[120,300],[260,360]]);
   await tab.setInputFiles('#image',{name:'pixel.png',mimeType:'image/png',buffer:PIXEL});
-  await tab.waitForFunction(()=>document.querySelectorAll('#layers option').length===4);
+  await tab.waitForFunction(()=>document.querySelectorAll('#layers option,#noteLayers option').length===4);
   assert.deepEqual((await saved()).pages[0].blocks.map(b=>[b.type,b.note===true]),[['text',true],['shape',true],['ink',true],['image',false]]);
   assert.doesNotMatch((await pdf('notes.pdf')).text,/秘密/);
   assert.deepEqual([await tab.locator('#printer .block').count(),await tab.locator('#printer img').count()],[1,1]);
@@ -49,7 +49,7 @@ run('notes stay out of the PDF; page and all-page generation, failure, cancel, r
    await note(value);const kept=await saved();
    await tab.click('#generate');await notice(message);assert.deepEqual(await saved(),kept);
    await tab.click('#delete');
-   await tab.locator('#layers').selectOption({index:0});
+   await tab.locator('#noteLayers').selectOption({index:0});
   }
   // 未ログインのときは「AIの接続」へ案内する。
   assert.ok(await tab.locator('#panelAi').isVisible());await tab.click('#tabPage');

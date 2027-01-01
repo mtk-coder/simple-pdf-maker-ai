@@ -202,7 +202,19 @@
   // 範囲指定の対象になる要素を示す。
   const targets=$('showNotes').checked&&!page().locked?G.range(doc,page()).targets:[];
   for(const el of stage.children)if(targets.some(b=>b.id===el.dataset.id))el.classList.add('in-range');
+  tagNotes(shown.filter(b=>b.note));
 stage.classList.toggle('drawing',drawing);
+ }
+ // 指示の箱に見出しを付ける。編集画面だけに出し、AIへ渡す画像とPDFには入れない。続けて書いたペンの線は、最初の線にだけ付ける。
+ function tagNotes(notes){
+  stage.style.setProperty('--tag',px(11/scale));
+  const near=(a,b)=>a.x<b.x+b.w+24&&b.x<a.x+a.w+24&&a.y<b.y+b.h+24&&b.y<a.y+a.h+24,lines=[];
+  for(const b of notes){
+   const follows=b.type==='ink'&&lines.some(q=>near(q,b));if(b.type==='ink')lines.push(b);
+   if(follows&&b.id!==sel)continue;
+   const tag=make('span','note-tag');tag.textContent=b.done?'反映済みの指示':'AIへの指示';tag.classList.toggle('inside',b.y*scale<20);
+   [...stage.children].find(el=>el.dataset.id===b.id).append(tag);
+  }
  }
  function input(label,value,type,f,target,opts={}){
   const wrapper=make('label');wrapper.textContent=label;
@@ -215,13 +227,15 @@ stage.classList.toggle('drawing',drawing);
  }
  function renderInspector(){
   const b=selected(),box=$('inspector');box.replaceChildren();
-  $('layers').replaceChildren();
+  for(const k of ['layers','noteLayers'])$(k).replaceChildren();
   for(const q of [...page().blocks].reverse()){
-   const o=make('option');o.value=q.id;o.textContent=(q.note?(q.done?'［反映済み］':'［指示］'):'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);$('layers').append(o);
+   const o=make('option');o.value=q.id;o.textContent=(q.done?'［反映済み］':'')+(q.type==='text'?(q.text.trim().slice(0,24)||'テキスト'):q.type==='part'?P.labels[q.part]+(q.data.title?'：'+q.data.title.slice(0,20):''):({shape:'図形',ink:'ペン線',image:'画像'})[q.type]);$(q.note?'noteLayers':'layers').append(o);
   }
-  $('layers').value=sel??'';
+  for(const k of ['layers','noteLayers'])$(k).value=sel??'';
+  $('noteLayers').hidden=!$('noteLayers').options.length;$('noNotes').hidden=!$('noteLayers').hidden;
   for(const key of ['back','front','delete'])$(key).disabled=!b;
-  if(!b){const hint=make('p');hint.textContent='ページ上の要素を選んで編集します。';box.append(hint);return}
+  if(!b){const hint=make('p');hint.textContent='ページ上か一覧で選ぶと、編集と削除ができます。削除はDeleteキーでもできます。';box.append(hint);return}
+  const head=make('strong');head.textContent=b.note?'選んだ指示':'選んだブロック';box.append(head);
   const set=(k,v)=>change(()=>{b[k]=v;D.detach(b,k)}),g=make('div','geom');box.append(g);
   for(const [title,k,min,max] of [['横位置','x',-4800,4800],['縦位置','y',-4800,4800],['幅','w',8,4800],['高さ','h',8,4800]]){
    input(title,Math.round(b[k]),'number',v=>set(k,M.clamp(M.num(v,b[k]),min,max)),g,{min,max,step:1});
@@ -291,7 +305,7 @@ stage.classList.toggle('drawing',drawing);
   $('resetSizes').disabled=Object.entries(D.defaultSizes()).every(([k,n])=>doc.design.sizes[k]===n);
   $('revert').disabled=comparing||locked||!page().before;$('revertAll').disabled=!doc.pages.some(canRevert);
   $('lock').textContent=locked?'固定を外す':'このページを固定';$('lock').setAttribute('aria-pressed',String(locked));$('lock').disabled=comparing;
-  for(const k of ['addText','addShape','draw','image','layers','background'])$(k).disabled=comparing;
+  for(const k of ['addText','addShape','draw','image','layers','noteLayers','background'])$(k).disabled=comparing;
   $('image').parentElement.classList.toggle('disabled',comparing);
   $('generate').disabled=$('generateRange').disabled=comparing||locked;$('size').disabled=waiting;
   const kind=page().slideType;
@@ -309,6 +323,8 @@ stage.classList.toggle('drawing',drawing);
  function pos(e){const r=stage.getBoundingClientRect();return [M.clamp((e.clientX-r.left)/scale,0,doc.width),M.clamp((e.clientY-r.top)/scale,0,doc.height)]}
  stage.addEventListener('pointerdown',e=>{
   if(e.button!==0||drag)return;
+  // 入力中の文字を確定し、続けてDeleteキーを使えるように、ボタンや入力欄から離れる。
+  document.activeElement?.blur();
   if(drawing){
    if(page().blocks.length>=M.limits.blocks)return;
    const points=[pos(e)], temp=blockEl(M.fromStroke(points,$('inkColor').value),false);
@@ -352,6 +368,7 @@ stage.classList.toggle('drawing',drawing);
  field('background',v=>change(()=>{page().background=v;delete page().tone}));field('zoom',renderStage);
  field('size',v=>{if(v==='custom')return; const [w,h]=v.split(',').map(Number);change(()=>{const sx=w/doc.width,sy=h/doc.height;for(const p of doc.pages)for(const b of p.blocks){b.x=Math.round(b.x*sx);b.y=Math.round(b.y*sy);b.w=Math.max(8,Math.round(b.w*sx));b.h=Math.max(8,Math.round(b.h*sy));if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}doc.width=w;doc.height=h});notifyCut()});
  field('layers',v=>{sel=v;render()});
+ field('noteLayers',v=>{sel=v;$('showNotes').checked=true;render()});
  on('addPage',()=>change(()=>{doc.pages.splice(pi+1,0,M.freshPage(doc.pages.length+1));pi++;sel=null}));
  on('dupPage',()=>change(()=>{const p=M.copy(page());delete p.candidate;if(p.title.length+'（複製）'.length<=M.limits.title)p.title+='（複製）';for(const b of p.blocks)b.id=M.id();doc.pages.splice(pi+1,0,p);pi++;sel=null}));
  on('delPage',()=>{if(doc.pages.length>1)change(()=>{doc.pages.splice(pi,1);pi=Math.min(pi,doc.pages.length-1);sel=null})});
@@ -678,9 +695,11 @@ stage.classList.toggle('drawing',drawing);
  }
  on('print',()=>{if(doc.pages.some(p=>p.candidate))notify('まだ採用していない修正案があります。そのページは、修正前の内容がPDFに出ます。',true);else if(!notifyCut()){const clash=frameMessages();if(clash.length)notify(clash.join('\n'),true)}buildPrinter();window.print()});window.addEventListener('beforeprint',buildPrinter);
  window.addEventListener('resize',()=>{if(!drag)renderStage()});window.addEventListener('keydown',e=>{
-  if(e.target.matches('input,select,textarea,button')||drag||busy)return;
+  // 文字の入力中、日本語の変換中、フォームやダイアログの操作中は、資料を変えない。
+  const at=e.target,list=at.matches('#layers,#noteLayers');
+  if((at.matches('input,select,textarea')&&!list)||e.isComposing||drag||busy||document.querySelector('dialog[open]'))return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?history(undo,redo):history(redo,undo)}
-  if(e.key==='Delete'&&selected())$('delete').click();
+  if(e.key==='Delete'&&selected()&&(list||at===document.body||at.closest('#work,#toolbar,#arrange'))){e.preventDefault();$('delete').click()}
  });
  window.addEventListener('beforeunload',e=>{if(!leave())e.preventDefault()});
  window.addEventListener('pagehide',leave);
