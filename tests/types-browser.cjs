@@ -78,7 +78,7 @@ run('slide types: picker, generated form, paste, undo, unused input, generation,
  await tab.click('#fillType');await pick();await field('content.image').locator('img').waitFor();await tab.keyboard.press('Escape');assert.ok(!(await page(2)).blocks.some(b=>b.type==='image'));
  await tab.click('#fillType');await pick();await field('content.image').locator('img').waitFor();await save();
  let p=await page(2);const image=p.blocks.find(b=>b.type==='image');assert.equal(p.input.content['visual.photo-text'].image,image.ref);
- await openPage(2);await tab.reload();await openPage(2);await tab.click('#layers option:has-text("作れない")').catch(()=>{});
+ await openPage(2);await tab.reload();await openPage(2);
  {const d=await saved();d.pages[1].blocks=d.pages[1].blocks.filter(b=>!b.note);await put(JSON.stringify(d))}await tab.reload();await openPage(2);
  await tab.click('#generate');await notice('2ページ目の修正案ができました');assert.equal(requests.at(-1).input.content.image,1);assert.equal(requests.at(-1).blocks[0].ratio,2);
  const placed=(await page(2)).candidate.blocks.find(b=>b.type==='image');assert.ok(Math.abs(placed.w/placed.h-2)<.05);assert.equal(placed.ref,image.ref);await tab.click('#discard');

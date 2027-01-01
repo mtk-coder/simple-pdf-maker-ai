@@ -55,7 +55,7 @@ run('Claude: choice, consent, console login, subscription refused, generation, c
 
  // 残高不足と金額の上限は、理由と費用を示して元の内容を残す。
  await note('残高不足');let kept=await saved();await tab.click('#generate');await notice('残高が足りません');assert.deepEqual(await saved(),kept);await shot('credit');
- await tab.locator('#layers').selectOption({index:0});await tab.fill('#inspector textarea','高額');await tab.press('#inspector textarea','Tab');
+ await tab.locator('#noteLayers').selectOption({index:0});await tab.fill('#inspector textarea','高額');await tab.press('#inspector textarea','Tab');
  await tab.click('#generate');await notice('金額の上限');await notice('約0.52ドル');
  await tab.fill('#inspector textarea','遅い処理');await tab.press('#inspector textarea','Tab');kept=await saved();
  await tab.click('#generate');await tab.locator('#busy').waitFor();await tab.waitForTimeout(600);await tab.click('#cancelAi');await notice('料金は、かかることがあります');assert.deepEqual(await saved(),kept);
