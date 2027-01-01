@@ -2,6 +2,7 @@ const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const assert=require('node:assert/strict');
 const {fresh}=require('../public/model.js');
+const {raw,put,waitOnLoad}=require('./browser-helper.cjs');
 
 (async()=>{
   const server=spawn(process.env.PYTHON || (process.platform==='win32'?'python':'python3'),
@@ -16,8 +17,8 @@ const {fresh}=require('../public/model.js');
     browser=await chromium.launch({executablePath:process.env.CHROMIUM});
     const page=await browser.newPage();
     page.setDefaultTimeout(5000);
-    const key='simple-pdf-maker-project.v1';
-    const saved=()=>page.evaluate(k=>localStorage.getItem(k),key);
+    waitOnLoad(page);
+    const saved=()=>raw(page);
     const upload=body=>page.setInputFiles('#open',{name:'test.json',mimeType:'application/json',buffer:Buffer.from(body)});
     await page.goto(url);
     await page.click('#addText');
@@ -34,7 +35,7 @@ const {fresh}=require('../public/model.js');
     await upload('{');
     await page.getByText(/JSONの書式/).waitFor();
     assert.equal(await saved(),before);
-    await page.evaluate(([k,v])=>localStorage.setItem(k,v),[key,bad]);
+    await put(page,bad);
     await page.reload();
     await page.click('#addPage');
     assert.equal(await saved(),bad);

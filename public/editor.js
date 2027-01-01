@@ -1,47 +1,105 @@
 (() => {
  "use strict";
  const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,T=PdfTypes,H=PdfTheme,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
- const SVG="http://www.w3.org/2000/svg",stage=$('stage'), key='simple-pdf-maker-project.v1';let doc=M.fresh(),pi=0,sel=null,drawing=false,scale=1,drag=null,undo=[],redo=[];
+ const SVG="http://www.w3.org/2000/svg",stage=$('stage');let doc=M.fresh(),pi=0,sel=null,drawing=false,scale=1,drag=null,undo=[],redo=[];
  let restoreFailed=false;
  const notify=(text='',error=false)=>{$('notice').textContent=text;$('notice').dataset.error=String(error)};
  // 保存するJSONには、生成前の内容と採用前の修正案を含めない。
  const without=(...keys)=>(k,v)=>keys.includes(k)?undefined:v;
- try{
-  const saved=localStorage.getItem(key);
-  if(saved!==null){
-   try{doc=M.normalize(JSON.parse(saved))}
-   catch{
-    restoreFailed=true;
-    const link=make('a');
-    link.href=URL.createObjectURL(new Blob([saved],{type:'application/json'}));
-    link.download='recovery.json';
-    link.textContent='復元できなかった資料を退避';
-    const resume=make('button');
-    resume.textContent='自動保存を再開';
-    resume.onclick=()=>{
-     if(!confirm('元のJSONを退避しましたか？現在の資料で自動保存を上書きします。'))return;
-     if(!store()){notify('自動保存を再開できません。「JSONを保存」を使ってください。',true);return}
-     restoreFailed=false;
-     URL.revokeObjectURL(link.href);link.remove();resume.remove();
-     notify('自動保存を再開しました。');
-    };
-    $('save').after(link,resume);
-    notify('復元に失敗したため自動保存を停止しました。元のJSONを退避してから再開してください。',true);
-   }
-  }
- }catch{
-  restoreFailed=true;
-  notify('自動保存を利用できません。閉じる前に「JSONを保存」を使ってください。',true);
- }
  const page=()=>doc.pages[pi], selected=()=>page().blocks.find(b=>b.id===sel);
- // 容量を超えるときは、生成前の内容、修正案の順に省き、資料本体を優先する。
- function store(){
-  for(const omitted of [[],['before'],['before','candidate']])try{localStorage.setItem(key,JSON.stringify(doc,without(...omitted)));return true}catch{}
-  return false;
+ // 自動保存。資料の中身はここで、置き場所と順番は autosave.js で扱う。
+ const store=PdfAutosave.create({serialize:omitted=>JSON.stringify(doc,without(...omitted)),show:showSave});
+ let alertKind=null;
+ function showAlert(kind,text='',actions=[]){
+  alertKind=kind;const box=$('saveAlert');box.hidden=!kind;
+  const line=make('div','line');line.append(...actions.map(([label,f])=>{const b=make('button');b.textContent=label;b.onclick=f;return b}));
+  box.replaceChildren(...(kind?[text,...(actions.length?[line]:[])]:[]));
  }
+ function showSave({state,dirty,full,omitted=[],at}){
+  const lost=omitted.length>1?'採用前の修正案と、「生成前に戻す」の控え':'「生成前に戻す」の控え';
+  $('saveState').textContent={saving:'保存中…',saved:at?`保存済み ${String(at.getHours()).padStart(2,'0')}:${String(at.getMinutes()).padStart(2,'0')}`:'保存済み',empty:'保存した内容はありません',conflict:'自動保存を停止中',paused:'自動保存を停止中'}[state]??'保存できません';
+  $('saveBox').dataset.state=state;
+  const json=['JSONを保存',()=>$('save').click()];
+  if(state==='conflict')showAlert(state,'別のタブで保存した内容が変わったため、この画面からの自動保存を止めました。どちらの内容を使うか選んでください。'+(dirty?'この画面の変更は、まだ自動保存していません。':''),[['別のタブの内容を読み込む',useOther],['この画面の内容で上書き',overwriteOther],json]);
+  else if(state==='failed')showAlert(state,(full?'ブラウザーの保存容量を超えたため、自動保存できません。':'自動保存に失敗しました。')+'閉じる前に「JSONを保存」を使ってください。',[json]);
+  else if(state==='saved'&&omitted.length)showAlert(state,`容量が足りないため、${lost}を除いて保存しました。再読込すると、除いたものは消えます。`);
+  else if(state!=='saving'&&alertKind)showAlert(null);
+ }
+ async function useOther(){
+  try{if(!await store.takeOther(json=>{const model=M.normalize(JSON.parse(json));remember();doc=model;pi=Math.min(pi,doc.pages.length-1);sel=null;render();notify('別のタブの内容を読み込みました。「元に戻す」で、この画面の前の内容に戻せます。')}))notify('別のタブで、保存した内容が消されています。続けるときは「この画面の内容で上書き」を選んでください。',true)}
+  catch{notify('別のタブの内容を読み込めませんでした。この画面の内容は変わっていません。',true)}
+ }
+ async function overwriteOther(){if(confirm('別のタブで保存した内容を、この画面の内容で上書きしますか？'))await store.overwrite()}
  function autosave(){
-  if(restoreFailed){notify('自動保存を停止中です。閉じる前に「JSONを保存」を使ってください。',true);return}
-  if(!store())notify('ブラウザーの保存容量を超えました。閉じる前に「JSONを保存」を使ってください。',true);
+  store.changed();
+  if(restoreFailed)notify('自動保存を停止中です。閉じる前に「JSONを保存」を使ってください。',true);
+ }
+ // 読めなかった資料や、続きとして使えなかった控えを、ファイルに残せるようにする。
+ function rescueLink(text,json){
+  const link=make('a');link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));link.download='recovery.json';link.textContent=text;return link;
+ }
+ let endPause=()=>{};
+ function pauseFor(json){
+  restoreFailed=true;store.pause();showSave({state:'paused'});
+  const link=rescueLink('復元できなかった資料を退避',json),resume=make('button');
+  resume.textContent='自動保存を再開';
+  endPause=()=>{restoreFailed=false;URL.revokeObjectURL(link.href);link.remove();resume.remove();endPause=()=>{}};
+  resume.onclick=async()=>{
+   if(!confirm('元のJSONを退避しましたか？現在の資料で自動保存を上書きします。'))return;
+   if(!await store.resume()){notify('自動保存を再開できません。「JSONを保存」を使ってください。',true);return}
+   endPause();notify('自動保存を再開しました。');
+  };
+  $('save').after(link,resume);
+  notify('復元に失敗したため自動保存を停止しました。元のJSONを退避してから再開してください。',true);
+ }
+ function offerOthers(list){
+  const box=$('saveOthers');
+  box.replaceChildren(...list.map(e=>{
+   const row=make('div','line'),link=rescueLink('前に保存しきれなかった変更を退避',e.json),remove=make('button');remove.textContent='この控えを消す';
+   remove.onclick=()=>{if(!confirm('この控えを消しますか？元に戻せません。'))return;store.drop(e.key);URL.revokeObjectURL(link.href);row.remove();box.hidden=!box.children.length};
+   row.append(link,remove);return row;
+  }));
+  if(list.length)box.prepend('今の資料に続けられない控えが残っています。必要ならファイルに退避し、「JSONを開く」で中身を確かめてください。');
+  box.hidden=!list.length;
+ }
+ async function restore(){
+  const {record,error,next,others}=await store.start(),parse=json=>{try{return M.normalize(JSON.parse(json))}catch{return null}};
+  const model=next&&parse(next.json);
+  if(error){
+   restoreFailed=true;showSave({state:'unavailable'});
+   notify('自動保存を利用できません。閉じる前に「JSONを保存」を使ってください。',true);
+  }
+  const saved=record&&parse(record.json);
+  // 保存した資料が読めないときは、続きの控えが読めても、元のデータを上書きしない。
+  if(record&&!saved){if(next)others.push(next);pauseFor(record.json)}
+  else if(model){doc=model;if(!error){store.continueFrom(next.key);store.changed()}}
+  else if(saved){doc=saved;if(next)others.push(next);showSave({state:'saved'})}
+  else if(next){store.consume(next.key);pauseFor(next.json)}
+  else if(!error)showSave({state:'empty'});
+  offerOthers(others);
+  const view=store.view();
+  if(view&&typeof view==='object'){
+   pi=M.clamp(Math.trunc(M.num(view.page,0)),0,doc.pages.length-1);
+   for(const id of Array.isArray(view.tabs)?view.tabs:[]){const tab=document.getElementById(String(id));if(tab?.matches('aside [role=tab]'))tab.click()}
+  }
+ }
+ // 入力欄を離れる前の文字も確定してから、閉じる直前の変更を控える。
+ function leave(){
+  if(!document.documentElement.dataset.ready)return true;
+  document.activeElement?.blur?.();
+  store.saveView({page:pi,tabs:[...document.querySelectorAll('aside [role=tab][aria-selected=true]')].map(t=>t.id)});
+  const form=PdfTypeDialogs.draft(),kept=store.draft(form&&{...form,page:pi,type:page().slideType,title:page().title,before:page().input??null});
+  return store.exit()&&kept;
+ }
+ // 書きかけのフォームを、同じページで開き直す。
+ function reopenDraft(){
+  const d=store.takeDraft();if(!d)return;
+  const same=p=>p&&p.slideType===d.type&&p.title===d.title&&JSON.stringify(p.input??null)===JSON.stringify(d.before)&&!p.candidate,i=same(doc.pages[d.page])?d.page:doc.pages.findIndex(same);
+  try{
+   if(i<0)throw Error();
+   const added=M.normalize({version:1,pages:[{blocks:d.added}]}).pages[0].blocks.filter(b=>b.type==='image'&&b.ref);
+   pi=i;sel=null;render();fillForm({input:d.input??undefined,added});notify('入力の途中だったフォームを開き直しました。「入力を保存」を押すまで、資料には入りません。');
+  }catch{notify('書きかけだったフォームの入力は、元のページが変わったため戻せませんでした。',true)}
  }
  function remember(){
   undo.push({doc:M.copy(doc),pi,sel});if(undo.length>20)undo.shift();redo=[];
@@ -308,6 +366,11 @@ stage.classList.toggle('drawing',drawing);
  function layer(top){const b=selected();if(b)change(()=>{const a=page().blocks;a.splice(a.indexOf(b),1);top?a.push(b):a.unshift(b)})}
  on('back',()=>layer(false));on('front',()=>layer(true));
  on('new',()=>{if(confirm('新規資料を開きますか？現在の資料は先にJSON保存できます。'))change(()=>{doc=M.fresh();pi=0;sel=null;notify()})});
+ on('eraseSaved',async()=>{
+  if(!confirm('このブラウザーに保存した内容をすべて消し、新しい資料にしますか？元に戻せません。必要なら、先に「JSONを保存」を使ってください。'))return;
+  try{await store.erase()}catch{notify('保存した内容を消せませんでした。',true);return}
+  endPause();restoreFailed=false;offerOthers([]);doc=M.fresh();pi=0;sel=null;undo=[];redo=[];$('saveBox').open=false;render();notify('保存した内容を消しました。');
+ });
  on('save',()=>{
   const a=make('a'),url=URL.createObjectURL(new Blob([JSON.stringify(doc,without('before','candidate'),2)],{type:'application/json'}));
   a.href=url;a.download=(doc.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'layout')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
@@ -315,7 +378,7 @@ stage.classList.toggle('drawing',drawing);
  function readFile(k,fn){
   $(k).addEventListener('change',async e=>{
    const file=e.target.files[0];e.target.value='';if(!file)return;
-   try{await fn(file)}catch(error){notify(error instanceof Error?error.message:'ファイルを読み込めませんでした',true)}
+   try{await ready;await fn(file)}catch(error){notify(error instanceof Error?error.message:'ファイルを読み込めませんでした',true)}
   });
  }
  readFile('open',async f=>{
@@ -349,12 +412,13 @@ stage.classList.toggle('drawing',drawing);
   if(choice!==undefined&&choice!==(p.slideType??null))change(()=>{if(choice)p.slideType=choice;else delete p.slideType;notify()});
   $('chooseType').focus();
  });
- on('fillType',async()=>{
+ on('fillType',()=>fillForm());
+ async function fillForm(draft){
   const p=page(),design=D.of(doc,p),images=p.blocks.filter(b=>b.type==='image');
   const theme=`${D.templates[design.template].label??design.template}、${D.fonts[design.font].label}、行間 ${D.lines[design.line].label??design.line}、${Object.entries(design.sizes).map(([k,n])=>`${k} ${n}px`).join('、')}`;
   const given=Object.fromEntries(H.fields.filter(f=>design.theme?.[f.key]!==undefined&&['writing','notation'].includes(f.ai)).map(f=>[f.key,f.type==='choice'?f.options.find(o=>o.id===design.theme[f.key]).label:design.theme[f.key]]));
   const words=H.fields.filter(f=>given[f.key]).map(f=>`${f.label}: ${given[f.key]}`).join('、');
-  const result=await PdfTypeDialogs.fill({page:p,theme:theme+(words?`\n${words}`:''),given,images,readImage,room:M.limits.blocks-p.blocks.length});
+  const result=await PdfTypeDialogs.fill({page:draft?{...p,input:draft.input}:p,added:draft?.added,theme:theme+(words?`\n${words}`:''),given,images,readImage,room:M.limits.blocks-p.blocks.length});
   if(result&&(result.added.length||JSON.stringify(result.input)!==JSON.stringify(p.input)))change(()=>{
    // 選んだ画像に、変わらない番号を付ける。生成前の控えにある同じ画像にも付け、戻した後も通じるようにする。
    for(const [b,ref] of result.refs)for(const same of [b,...(p.before?.blocks??[]).filter(q=>q.type==='image'&&q.src===b.src&&!q.ref)])same.ref=ref;
@@ -363,7 +427,7 @@ stage.classList.toggle('drawing',drawing);
    notify('入力を保存しました。紙面は、次の生成で変わります。');
   });
   $('fillType').focus();
- });
+ }
  // 共通デザイン設定
  const designFields={template:['designTemplate',D.templates],font:['designFont',D.fonts],line:['designLine',D.lines]};
  for(const [k,[fieldId,options]] of Object.entries(designFields)){
@@ -614,5 +678,15 @@ stage.classList.toggle('drawing',drawing);
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?history(undo,redo):history(redo,undo)}
   if(e.key==='Delete'&&selected())$('delete').click();
  });
- buildTheme();render();
+ window.addEventListener('beforeunload',e=>{if(!leave())e.preventDefault()});
+ window.addEventListener('pagehide',leave);
+ window.addEventListener('pageshow',e=>{if(e.persisted)store.check()});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)store.flush();else store.check()});
+ // 復元が終わるまでは操作を受け付けず、空の資料を見せない。
+ const parts=document.querySelectorAll('header,main');for(const el of parts){el.inert=true;el.classList.add('starting')}
+ buildTheme();
+ const ready=restore().catch(()=>{restoreFailed=true;store.pause();notify('自動保存を利用できません。閉じる前に「JSONを保存」を使ってください。',true)}).then(()=>{
+  for(const el of parts){el.inert=false;el.classList.remove('starting')}
+  render();reopenDraft();document.documentElement.dataset.ready='true';
+ });
 })();

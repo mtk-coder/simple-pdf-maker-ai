@@ -9,7 +9,7 @@ const sizes={h1:40,h2:30,h3:22,h4:18,h5:14};
 const page=(n,extra={})=>({title:`章${n}`,background:'#ffffff',tone:'bg',blocks:[...Object.keys(sizes).map((k,i)=>text(60+i*80,k)),text(700)],...extra});
 const doc=(...pages)=>({version:1,title:'架空の資料',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',sizes},pages});
 
-run('tabs by mouse and keyboard; h1-h5 sizes apply everywhere, validate, reset, persist; generated pages and PDF use only five sizes; legacy and PPTX keep their look',async({tab,requests,saved,notice,note,openPage,load,pdf,setSize,KEY})=>{
+run('tabs by mouse and keyboard; h1-h5 sizes apply everywhere, validate, reset, persist; generated pages and PDF use only five sizes; legacy and PPTX keep their look',async({tab,requests,saved,notice,note,openPage,load,pdf,setSize,raw,put})=>{
  const shown=root=>tab.evaluate(r=>[...new Set([...document.querySelectorAll(r+' .block:not(.note) > .textbody')].map(e=>parseFloat(getComputedStyle(e).fontSize)))].sort((a,b)=>b-a),root);
  const fonts=p=>p.blocks.filter(b=>b.type==='text'&&!b.note).map(b=>b.font);
 
@@ -61,7 +61,7 @@ run('tabs by mouse and keyboard; h1-h5 sizes apply everywhere, validate, reset, 
  // 以前のLL〜SSの自動保存は見た目を保ち、大きさを変えても動かない。修正を採用すると5種類にそろい、戻すと元の大きさになる。
  const legacy={version:1,title:'旧',width:794,height:1123,design:{template:'business',font:'gothic',line:'normal',size:'M'},pages:[1,2].map(n=>({title:`旧${n}`,background:'#ffffff',tone:'bg',
   blocks:['title','heading','body','caption'].map((role,i)=>({type:'text',x:64,y:60+i*90,w:600,h:70,text:`${role}${n}`,role,colorTone:'text',font:[38,27,20,16][i]}))}))};
- const restart=async value=>{await tab.evaluate(([k,v])=>localStorage.setItem(k,v),[KEY,JSON.stringify(value)]);await tab.reload()};
+ const restart=async value=>{await put(JSON.stringify(value));await tab.reload()};
  await restart(legacy);assert.deepEqual(await shown('#stage'),[38,27,20,16]);
  await setSize('h1',60);assert.deepEqual((await saved()).pages.map(fonts),[[38,27,20,16],[38,27,20,16]]);
  await tab.reload();assert.deepEqual(await shown('#stage'),[38,27,20,16]);

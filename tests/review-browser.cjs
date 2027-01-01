@@ -10,7 +10,7 @@ const doc=count=>({version:1,title:'架空の資料',width:794,height:1123,desig
 const plain=v=>JSON.parse(JSON.stringify(v,(k,x)=>k==='id'?undefined:x));
 const finished=p=>p.blocks.filter(b=>!b.note);
 
-run('range edit keeps everything else; compare, adopt, redo, discard; 12-page revision; page lock',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,KEY})=>{
+run('range edit keeps everything else; compare, adopt, redo, discard; 12-page revision; page lock',async({tab,temp,requests,saved,notice,note,openPage,pen,load,pdf,setSize,raw,put})=>{
  const looks=()=>tab.evaluate(()=>{
   const el=[...document.querySelectorAll('#stage .textbody')][0],s=getComputedStyle(el);
   return [s.fontFamily,s.fontSize,s.lineHeight,s.color,getComputedStyle(document.querySelector('#stage')).backgroundColor];
