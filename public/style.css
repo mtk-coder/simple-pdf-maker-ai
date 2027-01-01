@@ -271,6 +271,46 @@ main {
     margin-bottom: 12px
 }
 
+#arrange details,
+.look-more {
+    margin-top: 8px;
+    border-top: 1px solid #e3e9f0;
+    padding-top: 6px
+}
+
+#arrange summary,
+.look-more summary {
+    cursor: pointer
+}
+
+#arrange details button {
+    padding: 3px 8px;
+    font-size: 13px
+}
+
+#inspector [data-setting=reset] {
+    margin-top: 12px
+}
+
+.look-align {
+    display: flex;
+    gap: 4px;
+    margin-top: 10px
+}
+
+.look-align button {
+    flex: 1;
+    padding: 4px
+}
+
+.look-align svg {
+    width: 18px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6
+}
+
 .geom {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -338,6 +378,21 @@ article {
     user-select: none
 }
 
+.list-line {
+    padding-left: 1.5em
+}
+
+.list-mark {
+    display: inline-block;
+    width: 1.5em;
+    margin-left: -1.5em;
+    text-indent: 0
+}
+
+.textbody {
+    flex: none
+}
+
 .preview-block.selected {
     outline: 2px solid #298bdd;
     outline-offset: -2px
@@ -354,13 +409,49 @@ article {
     z-index: 2
 }
 
+/* 角度のつまみ、囲んで選ぶ枠、目安線。どれも編集画面だけに出す */
+.turn {
+    position: absolute;
+    z-index: 3;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #298bdd;
+    box-shadow: 0 0 0 1px #298bdd;
+    cursor: grab
+}
+
+.area {
+    position: absolute;
+    border: 1px dashed #298bdd;
+    background: #298bdd1a;
+    pointer-events: none
+}
+
+.guide {
+    position: absolute;
+    z-index: 3;
+    background: #e0218a;
+    pointer-events: none
+}
+
+.guide.x {
+    top: 0;
+    height: 100%
+}
+
+.guide.y {
+    left: 0;
+    width: 100%
+}
+
 /* ペンの道具。箱の上でも線だけを書くので、カーソルを変えず、使えないつまみは出さない */
 #stage[data-tool=pen],
 #stage[data-tool=pen] * {
     cursor: crosshair
 }
 
-#stage[data-tool=pen] .handle {
+#stage[data-tool=pen] .handle,
+#stage[data-tool=pen] .turn {
     display: none
 }
 
@@ -497,8 +588,14 @@ footer {
     display: none
 }
 
-.block.in-range {
-    box-shadow: inset 0 0 0 2px #298bdd;
+/* 影や枠線の設定と重ならないよう、上に重ねて示す */
+.block.in-range::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid #298bdd;
+    border-radius: inherit;
+    pointer-events: none
 }
 
 .btn.disabled {

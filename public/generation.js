@@ -2,7 +2,7 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,T=node?require('./types.js'):root.PdfTypes,P=node?require('./parts.js'):root.PdfParts;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
   // カードに載せた画像は、ツールで組み立てるページだけで渡す。ほかの生成では、カードと一緒に残す。
@@ -62,20 +62,20 @@
   }
   // 囲みに少しでもかかっているか。
   function touches(b,poly){
-    const corners=[[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.h],[b.x,b.y+b.h]];
-    return poly.some(([x,y])=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)||corners.some(c=>inside(c,poly))
+    const corners=A.corners(b);
+    return poly.some(([x,y])=>b.angle?inside([x,y],corners):x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)||corners.some(c=>inside(c,poly))
       ||poly.some((q,i)=>corners.some((c,j)=>crosses(poly.at(i-1),q,corners.at(j-1),c)));
   }
   function range(doc,p){
     const outlines=pending(p).map(outlineOf).filter(Boolean),all=P.visible(finished(p));
     const targets=all.filter(b=>outlines.some(o=>touches(b,o)));
     if(!targets.length)return {outlines:outlines.length,targets};
-    const xs=targets.flatMap(b=>[b.x,b.x+b.w]),ys=targets.flatMap(b=>[b.y,b.y+b.h]);
+    const boxes=targets.map(A.bounds),xs=boxes.flatMap(b=>[b.x,b.x+b.w]),ys=boxes.flatMap(b=>[b.y,b.y+b.h]);
     for(const o of outlines)for(const [x,y] of o){xs.push(x);ys.push(y)}
     const x=M.clamp(Math.floor(Math.min(...xs)),0,doc.width-8),y=M.clamp(Math.floor(Math.min(...ys)),0,doc.height-8);
     const w=M.clamp(Math.ceil(Math.max(...xs)),x+8,doc.width)-x,h=M.clamp(Math.ceil(Math.max(...ys)),y+8,doc.height)-y;
     // 文章が伸びてよい下端。すぐ下にある対象外の要素の手前まで。
-    const below=all.filter(b=>!targets.includes(b)&&b.y>=y+h&&b.x<x+w&&b.x+b.w>x).map(b=>b.y);
+    const below=all.filter(b=>!targets.includes(b)).map(A.bounds).filter(b=>b.y>=y+h&&b.x<x+w&&b.x+b.w>x).map(b=>b.y);
     return {outlines:outlines.length,targets,area:{x,y,w,h},limit:Math.min(doc.height,...below)};
   }
 
@@ -231,7 +231,8 @@
 
   // 内容の左右の端を、共通の余白にそろえる。端まで伸ばした帯や画像と、意図して片側に寄せた配置は動かさない。
   function align(blocks,width,design){
-    const m=D.margin(width,design),bleeds=b=>!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
+    // 傾けたものと、位置を固定したものも動かさない。
+    const m=D.margin(width,design),bleeds=b=>b.angle||b.pin||!['text','part'].includes(b.type)&&(b.x<=4||b.x+b.w>=width-4);
     const pad=b=>b.type==='text'&&!b.fillTone?5:0; // 面のない文字は、枠の内側の余白の分だけ外に出す
     const left=b=>b.x+pad(b),right=b=>b.x+b.w-pad(b),body=blocks.filter(b=>!bleeds(b));
     if(!body.length)return blocks;
@@ -275,7 +276,7 @@
   // 枠からあふれる文字や表の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。
   function reflow(blocks,needed,pageHeight){
     const out=blocks.map(b=>({...b}));
-    const order=out.filter(b=>['text','part'].includes(b.type)).sort((a,b)=>a.y-b.y),done=new Set();
+    const order=out.filter(b=>['text','part'].includes(b.type)&&!b.angle&&!b.pin).sort((a,b)=>a.y-b.y),done=new Set();
     for(const first of order){
       if(done.has(first))continue;
       const row=order.filter(b=>!done.has(b)&&Math.abs(b.y-first.y)<=4);
@@ -285,12 +286,15 @@
       const d=Math.max(...grow.map(([,v])=>v)),top=Math.min(...grow.map(([b])=>b.y)),bottom=Math.min(...grow.map(([b])=>b.y+b.h));
       const grown=new Map(grow);
       for(const b of out){
+        if(b.pin)continue;
         if(grown.has(b))b.h+=grown.get(b);
         else if(b.y>=bottom-1)b.y+=d;
         else if(b.type==='shape'&&b.y<=top&&b.y+b.h>=bottom-1)b.h=b.h>=pageHeight*.9?b.h:b.h+d;
       }
     }
-    return out.some(b=>b.y+b.h>pageHeight)?blocks:out;
+    // 傾けた文章は、ほかを動かさずに枠だけを広げる。
+    for(const b of out)if(b.angle&&!b.pin)b.h=Math.max(b.h,Math.ceil(needed.get(b.id)??0));
+    return out.some(b=>!b.angle&&!b.pin&&b.y+b.h>pageHeight)?blocks:out;
   }
 
   // 修正案を採用する。生成前の内容を before に残し、使った指示は反映済みにする。

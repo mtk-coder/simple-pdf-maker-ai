@@ -115,13 +115,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers(); self.wfile.write(payload)
     def do_GET(self):
-        known={"/":("index.html","text/html"),"/editor.js":("editor.js","text/javascript"),"/style.css":("style.css","text/css"),"/model.js":("model.js","text/javascript"),"/design.js":("design.js","text/javascript"),"/parts.js":("parts.js","text/javascript"),"/analytics.js":("analytics.js","text/javascript"),"/volumes.js":("volumes.js","text/javascript"),"/icons.js":("icons.js","text/javascript"),"/charts.js":("charts.js","text/javascript"),"/flows.js":("flows.js","text/javascript"),"/frames.js":("frames.js","text/javascript"),"/relations.js":("relations.js","text/javascript"),"/theme.js":("theme.js","text/javascript"),"/generation.js":("generation.js","text/javascript"),"/types.js":("types.js","text/javascript"),"/connection.js":("connection.js","text/javascript"),"/type-dialogs.js":("type-dialogs.js","text/javascript"),"/slide-types.js":("slide-types.json","text/javascript")}
+        known={"/":("index.html","text/html"),"/editor.js":("editor.js","text/javascript"),"/style.css":("style.css","text/css"),"/model.js":("model.js","text/javascript"),"/look.js":("look.js","text/javascript"),"/arrange.js":("arrange.js","text/javascript"),"/look-panel.js":("look-panel.js","text/javascript"),"/design.js":("design.js","text/javascript"),"/parts.js":("parts.js","text/javascript"),"/analytics.js":("analytics.js","text/javascript"),"/volumes.js":("volumes.js","text/javascript"),"/icons.js":("icons.js","text/javascript"),"/charts.js":("charts.js","text/javascript"),"/flows.js":("flows.js","text/javascript"),"/frames.js":("frames.js","text/javascript"),"/relations.js":("relations.js","text/javascript"),"/theme.js":("theme.js","text/javascript"),"/generation.js":("generation.js","text/javascript"),"/types.js":("types.js","text/javascript"),"/connection.js":("connection.js","text/javascript"),"/type-dialogs.js":("type-dialogs.js","text/javascript"),"/block-settings.js":("block-settings.json","text/javascript"),"/slide-types.js":("slide-types.json","text/javascript")}
         known["/autosave.js"]=("autosave.js","text/javascript")
         if not self.permitted() or self.path not in known:
             return self.send_data(404,b"Not found","text/plain")
         name,mime=known[self.path]; payload=(ROOT/name).read_bytes()
-        # 種類の定義は1か所だけに書き、画面には起動時に待たずに読める形で配る。
-        if name.endswith(".json"): payload=b"globalThis.SlideTypes="+payload.strip()+b";"
+        # 種類とブロックの設定の定義は1か所だけに書き、画面には起動時に待たずに読める形で配る。
+        if name.endswith(".json"): payload=b"globalThis."+(b"SlideTypes" if name=="slide-types.json" else b"BlockSettings")+b"="+payload.strip()+b";"
         self.send_data(200,payload,mime+"; charset=utf-8")
     def do_POST(self):
         routes={"/api/pptx":("application/octet-stream",self.import_pptx),"/api/ai/page":("application/json",self.generate_page),

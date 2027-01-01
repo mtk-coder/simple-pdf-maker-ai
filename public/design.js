@@ -2,6 +2,8 @@
 (function(root){
   "use strict";
   const T=typeof module!=="undefined"?require('./theme.js'):root.PdfTheme;
+  const L=typeof module!=="undefined"?require('./look.js'):root.PdfLook;
+  const A=typeof module!=="undefined"?require('./arrange.js'):root.PdfArrange;
   // 保存データに残る識別子なので、公開後にキーを変えたり消したりしない。
   const templates={
     original:{label:'指定なし（元の見た目）'},
@@ -94,6 +96,8 @@
     if(t.shadow&&Math.min(b.w,b.h)>=12)out.boxShadow=shadow;
     return out;
   }
+  // ブロックごとの設定を、テーマの見た目に重ねる。設定のない項目は、テーマのまま。
+  const look=(doc,p,b)=>{const {box,...rest}=L.css(b,colorsOf(of(doc,p)),k=>fonts[k].family);return {box:{...shapeLook(doc,p,b),...box},...rest}};
   // 固定したページは、固定した時点の設定を使い続ける。
   const of=(doc,p)=>p.locked&&p.design?p.design:doc.design;
   // テーマの色を重ねた配色。デザインの指定も色の設定もない資料では null。
@@ -138,7 +142,7 @@
   // アプリが描くものと重なる要素。端まで覆う面や帯は、背景なので数えない。
   function frameHits(doc,p,blocks=p.blocks){
     const items=frame(doc,p)?.items??[];
-    return blocks.filter(b=>!b.note&&items.some(i=>b.x<i.x+i.w&&b.x+b.w>i.x&&b.y<i.y+i.h&&b.y+b.h>i.y&&!(b.type==='shape'&&b.x<=i.x&&b.y<=i.y&&b.x+b.w>=i.x+i.w&&b.y+b.h>=i.y+i.h)));
+    return blocks.filter(block=>{const b=A.bounds(block);return !block.note&&items.some(i=>b.x<i.x+i.w&&b.x+b.w>i.x&&b.y<i.y+i.h&&b.y+b.h>i.y&&!(block.type==='shape'&&b.x<=i.x&&b.y<=i.y&&b.x+b.w>=i.x+i.w&&b.y+b.h>=i.y+i.h))});
   }
   // 個別に直した項目は、共通設定との結び付きを外す。
   function detach(b,key){
@@ -153,9 +157,10 @@
     else if(b.type==='text'&&isLegacy(design)&&has(legacyRoles,source.role))b.font=Math.round(legacySizes[has(legacySizes,design?.size)?design.size:'M']*legacyRoles[source.role].scale);
     if(b.type==='text'&&tones.includes(source.colorTone))b.colorTone=source.colorTone;
     if(['text','shape'].includes(b.type)&&tones.includes(source.fillTone))b.fillTone=source.fillTone;
+    L.read(source,b,fonts);
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
+  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,detach,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

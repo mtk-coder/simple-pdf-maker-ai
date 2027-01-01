@@ -34,9 +34,8 @@
       if(s.type==='image'){
         if(typeof s.src!=='string' || s.src.length>6000000 || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(s.src))throw new Error(where+'埋め込み画像の形式または容量を確認してください。');
         b.src=s.src;
-        // ref は、フォームから画像を指す変わらない番号。fit は、枠いっぱいに切り抜くとき。
+        // ref は、フォームから画像を指す変わらない番号。fit（枠を埋めるか、全体を見せるか）は、look.js が確かめる。
         if(typeof s.ref==='string'&&/^[\w-]{1,40}$/.test(s.ref))b.ref=s.ref;
-        if(s.fit==='cover')b.fit='cover';
       }
       if(s.type==='ink'){
         if(!Array.isArray(s.points)||!s.points.length)throw new Error(where+'手描きの座標がありません。');
