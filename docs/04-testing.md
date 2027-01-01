@@ -24,6 +24,7 @@
 | 余白、見出し、図形、表とグラフ、表記、言語の画面操作とPDF出力 | `node tests/theme-detail-browser.cjs`（Codexは模擬）。`SHOTS` も使える | 実装済み |
 | JSONの上限と不正な要素、以前の形式 | `node --test tests/model.test.cjs tests/recovery.test.cjs` | 実装済み |
 | JSONの読込と自動保存の復旧の画面操作 | `node tests/json-import.cjs`、`node tests/recovery-browser.cjs`（Codexは模擬） | 実装済み |
+| 残りの文章、表、カード、素材の46種類の生成、採用、PDF、テーマ | `node tests/stage2-browser.cjs`（Codexは模擬。見本の入力は `tests/type-samples.json`） | 実装済み |
 | カード、計算する列、右パネルでの手直し | `node tests/cards-browser.cjs`（Codexは模擬）。`SHOTS` にフォルダーを指定すると、画像とPDFを残す | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 

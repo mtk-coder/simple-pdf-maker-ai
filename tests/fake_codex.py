@@ -1,6 +1,8 @@
 """Stands in for the Codex CLI: same arguments, fixed answers chosen by the note text."""
-import json, re, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from pathlib import Path
+
+from planner import Planner
 
 
 def block(**values):
@@ -22,7 +24,8 @@ class Tools:
         self.count = 0
         assert "error" in self.ask("server/discover")
         self.ask("initialize", protocolVersion="2025-06-18")
-        self.names = [t["name"] for t in self.ask("tools/list")["result"]["tools"]]
+        self.schemas = {t["name"]: t["inputSchema"] for t in self.ask("tools/list")["result"]["tools"]}
+        self.names = list(self.schemas)
         assert self.names == read("enabled_tools")
 
     def ask(self, method, **params):
@@ -37,9 +40,14 @@ class Tools:
         return json.loads(reply["content"][0]["text"])
 
 
-def assemble(settings, data, notes):
+def assemble(settings, data, notes, label):
     """種類を選んだページ。フォームの入力を読み、置けるものを上から順に置く。"""
     tools = Tools(settings)
+    if "put_cards" in tools.names or os.environ.get("FAKE_PLANNER"):
+        types = json.loads((Path(__file__).parent.parent / "public" / "slide-types.json").read_text(encoding="utf-8"))["types"]
+        kind = next(t["id"] for t in types if t["label"] == label)
+        Planner(lambda name, args: tools(name, **args), tools.schemas, bool(re.search("4月=", notes)), sum(b["type"] == "asset" for b in data["blocks"]), kind, (data["width"], data["height"])).run()
+        return
     form = tools("get_page_input") if "get_page_input" in tools.names else {}
     values = {**form.get("common", {}), **form.get("group", {}).get("values", {}), **form.get("content", {}).get("values", {})}
     if "作れない" in notes:
@@ -108,7 +116,7 @@ def main():
         time.sleep(60)
     settings = dict(v.split("=", 1) for flag, v in zip(args, args[1:]) if flag == "-c")
     if "mcp_servers.slide.command" in settings:
-        return assemble(settings, data, notes)
+        return assemble(settings, data, notes, re.search(r"## 紙面の種類\n.*?「(.+?)」（", prompt).group(1))
     out = Path(args[args.index("--output-last-message") + 1])
     if "壊れた" in notes:
         out.write_text("not json", encoding="utf-8")

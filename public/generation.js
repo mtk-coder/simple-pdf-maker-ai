@@ -136,7 +136,8 @@
         add(b,s);
       }
     }
-    if(!part&&!typed){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]);blocks.push(...finished(p).filter(inside).map(b=>({...M.copy(b),id:M.id()})))}
+    // 今のカードを残したときは、載せてある画像も一緒に残す。
+    if(!part){const inside=P.inCard([...blocks,...finished(p).filter(b=>b.type==='image')]),more=finished(p).filter(b=>inside(b)&&!used.has(b));more.forEach(b=>used.add(b));blocks.push(...more.map(b=>({...M.copy(b),id:M.id()})))}
     if(!part&&!blocks.some(b=>b.type!=='shape'))throw new Error('AIの返答に紙面の内容がありませんでした。');
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
     if(all.length>M.limits.blocks)throw new Error('AIの返答の要素が多すぎました。');

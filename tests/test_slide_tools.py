@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import ai
+import planner
 import slide_tools as tools
 FAKE = [sys.executable, str(Path(__file__).with_name("fake_codex.py"))]
 
@@ -29,6 +31,27 @@ def page(*args, read=True, **options):
     if read and out.form:
         out.call("get_page_input", {})
     return out
+
+
+def attempt(p, name, args):
+    """断られたときの理由も辞書で返す。"""
+    try:
+        return p.call(name, args)
+    except tools.Refused as error:
+        return {"ok": False, "error": str(error)}
+
+
+def assembled(kind, form=True, notes=False, size=(1056, 594), **options):
+    given = planner.sample(kind, form, notes)
+    p = tools.Page(tools.context(request(kind, **{**given, **options, "width": size[0], "height": size[1]}), TYPES))
+    log = []
+
+    def call(name, args):
+        reply = attempt(p, name, args)
+        log.append(reply)
+        return reply
+    end = planner.Planner(call, {n: s for n, _, s in p.definitions()}, notes, len(given["blocks"]), kind, size).run()
+    return p, end, log
 
 
 class DefinitionTest(unittest.TestCase):
@@ -55,7 +78,21 @@ class DefinitionTest(unittest.TestCase):
                         self.assertTrue(c["type"] != "choice" or c["options"])
                 if t.get("ready"):
                     self.assertTrue(t["guide"] and t["sketch"])
-        self.assertEqual(12, len(READY))
+        self.assertEqual(58, len(READY))
+
+    def test_mappings_name_existing_fields(self):
+        for t in TYPES["types"]:
+            fields = {f["key"]: f for f in tools.fields_of(TYPES, t)}
+            for name, rule in t.get("tools", {}).items():
+                self.assertIn(name, ("put_table", "put_chart", "put_asset", "put_cards"))
+                self.assertLessEqual(set(rule.get("fields", [])), set(fields), t["id"])
+                for key, how in rule.get("from", {}).items():
+                    with self.subTest(t["id"], field=key):
+                        columns = {c["key"] for c in fields[key].get("columns", [])}
+                        used = [how[k] for k in ("head", "value", "unit", "image", "label") if k in how] + how.get("body", []) + how.get("order", []) + how.get("pivot", [])
+                        used += how["calculate"] if isinstance(how.get("calculate"), list) else []
+                        self.assertLessEqual(set(used), columns)
+                        self.assertLessEqual({*how.get("images", []), *([how["total"]] if "total" in how else [])}, set(fields))
 
 
 class NumberTest(unittest.TestCase):
@@ -386,6 +423,151 @@ class GenerateTest(unittest.TestCase):
         for r in (request(note="書く", mode="range", area={"x": 0, "y": 0, "w": 9, "h": 9}), {**request(note="書く"), "slideType": None}):
             with mock.patch.object(ai, "parse_parts", side_effect=AssertionError):
                 self.assertNotIn("missing", ai.generate({**r, "assetCount": 0}))
+
+
+class EveryTypeTest(unittest.TestCase):
+    """どの種類も、フォームだけ、指示だけ、両方の3通りで1ページになる。"""
+    def test_all_types_in_three_ways(self):
+        for kind in READY:
+            for form, notes in ((True, False), (False, True), (True, True)):
+                for size in ((1056, 594), (794, 1123)):
+                    with self.subTest(kind, form=form, notes=notes, size=size):
+                        p, end, log = assembled(kind, form, notes, size)
+                        self.assertTrue(end["ok"])
+                        self.assertNotIn("warned", end)
+                        self.assertEqual(([], []), (p.unused(), p.unverified))
+                        for reply in log:
+                            self.assertTrue(reply["ok"] or re.search("以上の高さ|高すぎ|ページの中に", reply["error"]), reply)
+                        names = next(t for t in TYPES["types"] if t["id"] == kind).get("tools", {})
+                        made = {b.get("part") for b in p.parts}
+                        self.assertTrue(made >= {part for tool, part in (("put_cards", "cards"), ("put_table", "table")) if tool in names})
+                        if form:
+                            self.assertEqual([], p.missing)
+                            self.assertEqual(len(planner.sample(kind)["blocks"]), len(p.placed))
+
+
+class CardTest(unittest.TestCase):
+    def refuses(self, p, pattern, name, **args):
+        with self.assertRaisesRegex(tools.Refused, pattern):
+            p.call(name, args)
+
+    def cards(self, p, **args):
+        args = {**BOX, "title": "", **args}
+        args["h"] = int(re.search(r"(\d+) (?:以上|から)", attempt(p, "put_cards", {**args, "h": 8})["error"])[1])
+        reply = p.call("put_cards", args)
+        self.assertGreater(reply["height"], 0)
+        return p.parts[-1]["data"]
+
+    def test_form_rows_are_copied_by_the_app(self):
+        p = page("message.big-number", content={"items": [{"value": "1,350", "unit": "人", "label": "来客数", "note": "改装前は1,100人"}, {"value": "4", "label": "待ち"}]})
+        self.refuses(p, "書き写さずに data_ref", "put_cards", **BOX, title="", cards=[{"head": "来客数", "value": "9"}], sources=["f1"])
+        self.assertEqual([{"head": "来客数", "value": "1,350", "unit": "人", "body": "改装前は1,100人"}, {"head": "待ち", "value": "4"}], self.cards(p, data_ref="f1")["cards"])
+        q = page("message.big-number", content={"items": [{"value": "1,350", "unit": "人"}]})
+        q.call("put_text", {**BOX, "text": "文", "level": "h3"})
+        self.assertEqual(["数字"], q.unused())
+
+    def test_notes_need_sources_and_matching_numbers(self):
+        p = page("message.big-number", note="来客数は1,350人。待ち時間4分")
+        card = dict(BOX, title="", sources=["n1"])
+        self.refuses(p, "1351 は n1 にありません", "put_cards", **card, cards=[{"head": "来客数", "value": "1351", "unit": "人"}])
+        self.refuses(p, "数字だけ", "put_cards", **card, cards=[{"value": "約1350"}])
+        self.refuses(p, "「名」は入力にありません", "put_cards", **card, cards=[{"value": "1350", "unit": "名"}])
+        self.refuses(p, "sources: 必要", "put_cards", **BOX, title="", cards=[{"value": "1350"}])
+        p = page("message.big-number", note="来客数は1,350人。待ち時間4分")
+        self.refuses(p, "中身のない", "put_cards", **card, cards=[{}])
+        self.assertEqual("1350", self.cards(p, sources=["n1"], cards=[{"head": "来客数", "value": "1350", "unit": "人"}])["cards"][0]["value"])
+
+    def test_choices_on_the_form_win(self):
+        sides = [{"head": "A案", "body": "早い"}, {"head": "B案", "body": "安い"}]
+        p = page("compare.two-options", content={"sides": sides, "recommended": "Ｂ案"})
+        data = self.cards(p, data_ref="f1", emphasis=["A案"])
+        self.assertEqual(([1], 2), (data["emphasis"], data["columns"]))
+        q = page("compare.card-list", content={"sides": sides, "columns": "4"})
+        self.assertEqual(4, self.cards(q, data_ref="f1")["columns"])
+        r = page("proposal.before-after", content={"items": [{"label": "席", "before": "40席"}]})
+        self.assertEqual([{"head": "導入前", "body": "席: 40席"}, {"head": "導入後", "body": "席: —"}], self.cards(r, data_ref="f1")["cards"])
+
+    def test_photos_follow_the_group_settings(self):
+        given = planner.sample("company.members")
+        for group, photos in (({}, 3), ({"showPhotos": True}, 3), ({"showPhotos": False}, 0)):
+            p = page("company.members", **{**given, "group": group})
+            ref = p.card_refs[0]
+            self.assertEqual(photos, sum("image" in c for c in self.cards(p, data_ref=ref)["cards"]))
+            self.assertEqual(photos, len(p.placed))
+        p = page("visual.gallery", **{**planner.sample("visual.gallery"), "group": {"fit": "cover", "captionPosition": "top"}})
+        data = self.cards(p, data_ref=p.card_refs[0], columns=4)
+        self.assertEqual(("cover", "bottom"), (data["fit"], data["photo"]))
+        self.refuses(p, "もう置いて", "put_asset", **BOX, asset=1)
+
+    def test_heights_are_checked(self):
+        p = page("message.faq", content={"items": [{"question": "問い", "answer": "答えの文章です。" * 20}]})
+        self.refuses(p, "以上の高さ", "put_cards", **{**BOX, "h": 40}, title="", data_ref="f1")
+        self.refuses(p, "枠が高すぎ", "put_cards", **{**BOX, "h": 900}, title="", data_ref="f1")
+
+    def test_words_change_only_for_writing_settings_and_keep_numbers(self):
+        items = {"items": [{"question": "何席ありますか", "answer": "40席です。昼は満席になります。"}]}
+        self.assertNotIn("words", page("message.faq", content=items).definitions()[-3][2]["properties"])
+        p = page("message.faq", content=items, group={"tone": "plain"})
+        self.refuses(p, "数値か桁の単位が違います", "put_cards", **BOX, title="", data_ref=p.card_refs[0], words=[{"card": 1, "body": "50席だ。"}])
+        self.refuses(p, "数値か桁の単位が違います", "put_cards", **BOX, title="", data_ref=p.card_refs[0], words=[{"card": 1, "body": "昼は満席だ。"}])
+        self.assertEqual("40席だ。昼は満席になる。", self.cards(p, data_ref=p.card_refs[0], words=[{"card": 1, "body": "40席だ。昼は満席になる。"}])["cards"][0]["body"])
+        q = page("company.testimonial", content={"items": [{"voice": "落ち着けます", "who": "近所の方"}]}, design={**DESIGN, "theme": {"writing": {"tone": "である"}}})
+        self.refuses(q, "言い換えずに", "put_cards", **BOX, title="", data_ref=q.card_refs[0], words=[{"card": 1, "body": "落ち着ける"}])
+
+    def test_english_cards_are_translated_with_the_same_numbers(self):
+        english = {**DESIGN, "theme": {"writing": {"language": "英語"}}}
+        p = page("message.big-number", content={"items": [{"value": "1,200", "unit": "万円", "label": "売上", "note": "昨年は1,000万円"}]}, design=english)
+        box = dict(BOX, title="Sales", data_ref="f1")
+        self.refuses(p, "日本語のまま", "put_cards", **box)
+        self.refuses(p, "桁の単位が違い", "put_cards", **box, words=[{"card": 1, "head": "Sales", "unit": "yen"}])
+        data = self.cards(p, data_ref="f1", words=[{"card": 1, "head": "Sales", "unit": "x 10,000 yen", "body": "10 million yen last year"}])
+        self.assertEqual(("en", "1,200"), (data["lang"], data["cards"][0]["value"]))
+
+
+class MappedTableTest(unittest.TestCase):
+    refuses = CardTest.refuses
+
+    def table(self, p, **args):
+        p.call("put_table", {**BOX, "title": "", **args})
+        return p.parts[-1]["data"]
+
+    def test_cost_amounts_are_left_to_the_app(self):
+        rows = [{"name": "内装", "quantity": "1", "unitPrice": "1200000"}, {"name": "照明", "quantity": "", "unitPrice": "35000"}]
+        p = page("proposal.cost", content={"items": rows}, group={"currency": "円", "tax": "excluded"})
+        data = self.table(p, data_ref=p.table_refs[0])
+        self.assertEqual(["項目", "数量", "単価（円・税抜）"], [c["label"] for c in data["columns"]])
+        self.assertEqual({"type": "product", "columns": [1, 2], "total": True, "unit": "円・税抜"}, data["computed"])
+        self.assertIn("2行目の数量か単価", p.missing[0]["what"])
+        self.assertFalse(self.table(page("proposal.cost", content={"items": rows, "showTotal": False}), data_ref="f1")["computed"]["total"])
+        q = page("proposal.cost", content={"items": [{"name": "内装", "unitPrice": "500"}]})
+        self.assertNotIn("computed", self.table(q, data_ref="f1"))
+        self.assertIn("数量の入力がない", q.missing[0]["reason"])
+
+    def test_cost_from_notes(self):
+        p = page("proposal.cost", note="内装は1式で120万円、照明は20個で1個3万円")
+        args = dict(columns=["項目", "数量", "単価（万円）"], rows=[["内装", "1", "120"], ["照明", "20", "3"]], sources=["n1"])
+        self.refuses(p, "計算できません", "put_table", **BOX, title="", **args, calculate=["項目", "数量"])
+        self.assertEqual("万円", self.table(p, **args, calculate=["数量", "単価（万円）"])["computed"]["unit"])
+
+    def test_scores_marks_choices_and_dates(self):
+        scores = {"data": {"columns": ["案", "費用", "効果"], "rows": [["A", "2", "5"]]}}
+        self.assertEqual([1, 2], self.table(page("compare.scorecard", content=scores), data_ref="f1")["computed"]["columns"])
+        self.assertNotIn("computed", self.table(page("compare.scorecard", content={**scores, "showTotal": False}), data_ref="f1"))
+        done = {"items": [{"text": "清掃", "done": True}, {"text": "点検"}]}
+        for marks, cells in (({}, ["☑", "☐"]), ({"marks": "circle"}, ["○", ""]), ({"marks": "word"}, ["済み", ""])):
+            p = page("compare.checklist", content=done, group=marks)
+            self.assertEqual([[c, t] for c, t in zip(cells, ("清掃", "点検"))], self.table(p, data_ref=p.table_refs[0])["rows"])
+        p = page("compare.features", content={"table": {"columns": ["機能", "席"], "rows": [["予約", "あり"], ["なし", "なし"], ["未定", "来年"]]}}, group={"marks": "check"})
+        self.assertEqual([["予約", "✓"], ["なし", "—"], ["未定", "来年"]], self.table(p, data_ref=p.table_refs[0])["rows"])
+        p = page("proposal.issues", content={"items": [{"issue": "待ち", "priority": "high"}]})
+        self.assertEqual((["課題", "優先度"], [["待ち", "高"]]), (lambda d: ([c["label"] for c in d["columns"]], d["rows"]))(self.table(p, data_ref="f1")))
+        p = page("structure.next-steps", content={"items": [{"task": "決める", "due": "2027-04-09"}]}, design={**DESIGN, "theme": {"notation": {"era": "和暦"}}})
+        self.assertEqual("令和9年4月9日", self.table(p, data_ref="f1")["rows"][0][1])
+
+    def test_english_headings_are_required_once(self):
+        p = page("structure.next-steps", content={"items": [{"task": "決める"}]}, design={**DESIGN, "theme": {"writing": {"language": "英語"}}})
+        self.refuses(p, "「やること」 の英語がありません", "put_table", **BOX, title="Next", data_ref="f1")
+        self.assertEqual("Task", self.table(p, title="Next", data_ref="f1", labels=[{"from": "やること", "to": "Task"}])["columns"][0]["label"])
 
 
 if __name__ == "__main__":
