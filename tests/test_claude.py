@@ -190,7 +190,7 @@ class GenerateTest(ClaudeBase):
                 self.assertTrue(all(t.startswith("mcp__slide__") for t in after("--allowedTools").split(",")))
 
     def test_failures_are_named_with_their_cost(self):
-        for note, code, cost in (("残高不足", "limit", 0), ("期限切れ", "login", 0), ("上限", "limit", 0), ("混雑", "failed", 0), ("失敗", "failed", 0),
+        for note, code, cost in (("残高不足", "limit", 0), ("途中で尽きる", "limit", .034), ("期限切れ", "login", 0), ("上限", "limit", 0), ("混雑", "failed", 0), ("失敗", "failed", 0),
                                  ("高額", "budget", .52), ("長引く", "turns", .2), ("壊れた", "invalid", .0456)):
             with self.subTest(note):
                 error = self.fails(request(note))
@@ -318,7 +318,9 @@ class CodexStaysTheSameTest(unittest.TestCase):
                 ai.generate(asked, engine=Peek())
         for (prompt, sent, command, env, files), asked in zip(seen, (request(), None, request(mode="range", area=AREA))):
             self.assertEqual((prompt, None, "exec"), (sent, env, command[1]))
-            self.assertNotIn("claude", " ".join(command).lower().replace(str(Path(ai.__file__).parent).lower(), ""))
+            # アプリを置いたフォルダーの名前は数えない。引数の中では、区切りの「\\」が二重になっている。
+            words, place = " ".join(command).lower(), str(Path(ai.__file__).parent).lower()
+            self.assertNotIn("claude", words.replace(json.dumps(place)[1:-1], "").replace(place, ""))
             self.assertEqual(["prompt.txt", "schema.json"] if asked else ["context.json", "prompt.txt"], files)
             if asked:
                 self.assertEqual(ai.build_prompt(asked), prompt)

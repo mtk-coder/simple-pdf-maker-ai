@@ -53,8 +53,12 @@ run('Claude: choice, consent, console login, subscription refused, generation, c
  const sent=requests.length;answer(false);await tab.click('#generateAll');await notice('生成しませんでした');assert.match(asked,/2ページ/);assert.match(asked,/1\.00ドル/);assert.equal(requests.length,sent);
  answer(true);await tab.click('#generateAll');await notice('2ページの修正案');await notice('ドル');await tab.click('#adoptAll');
 
+ // 全ページの途中で残高が尽きたら、できた案は残し、尽きたページの元の内容と、そこまでの費用を示す。
+ const show=n=>tab.locator('#outline li').nth(n-1).locator('button').first().click();
+ await show(2);await note('途中で尽きる');const last=(await saved()).pages[1].blocks;answer(true);await tab.click('#generateAll');await notice('2ページ目は修正できませんでした');await notice('残高が足りません');await notice('約0.16ドル');
+ const halfway=await saved();assert.ok(halfway.pages[0].candidate&&!halfway.pages[1].candidate);assert.deepEqual(halfway.pages[1].blocks,last);await shot('credit-halfway');await show(1);await tab.click('#discard');await show(2);
  // 残高不足と金額の上限は、理由と費用を示して元の内容を残す。
- await note('残高不足');let kept=await saved();await tab.click('#generate');await notice('残高が足りません');assert.deepEqual(await saved(),kept);await shot('credit');
+ await tab.locator('#noteLayers').selectOption({index:0});await tab.fill('#inspector textarea','残高不足');await tab.press('#inspector textarea','Tab');let kept=await saved();await tab.click('#generate');await notice('残高が足りません');assert.deepEqual(await saved(),kept);await shot('credit');
  await tab.locator('#noteLayers').selectOption({index:0});await tab.fill('#inspector textarea','高額');await tab.press('#inspector textarea','Tab');
  await tab.click('#generate');await notice('金額の上限');await notice('約0.52ドル');
  await tab.fill('#inspector textarea','遅い処理');await tab.press('#inspector textarea','Tab');kept=await saved();
