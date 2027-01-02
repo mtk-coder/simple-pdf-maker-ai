@@ -721,11 +721,20 @@
     out.append(el);if(!fits)out.dataset.fits='false';
     return out;
   }
+  // 入りきらずに省いた数値や名前の知らせの数。狭くしたために増えるなら、その大きさには置かない（layout-body.js）。
+  const LEFT=/省いて|名前が入らない|重なるため|omitted|Too small to label/g,omissions=text=>(text.match(LEFT)??[]).length;
+  // 画面がないときの、要る高さの見積もり。グラフと図は描くときと同じ計算、表とカードは行数から出す。
+  function guess(b,design){
+    const {sizes}=design,line=lineOf(sizes.h4),data=b.data,extra=(data.title?line+6:0)+(data.source?lineOf(sizes.h5)*2+6:0);
+    if(b.part==='table'){const {widths,fits}=columnWidths(withComputed(data),b.w,sizes),high=cells=>Math.max(...cells.map((t,j)=>Math.ceil(wrap(String(t??''),sizes.h4,Math.max(sizes.h4,widths[j]-PAD*2)).length)))*line+13;return {h:extra+high(data.columns.map(c=>c.label))+data.rows.reduce((n,r)=>n+high(r),0)+(totals(data)?line+14:0),narrow:!fits,less:0}}
+    if(b.part==='cards'){const {columns,width}=cardLayout(data,b.w),inner=width-CARD.pad*2,rows=Math.ceil(data.cards.length/columns),count=(t,size)=>t?wrap(t,size,Math.max(size,inner)).length:0,tall=Math.max(...data.cards.map(c=>(c.icon?50:0)+(c.image?Math.min(inner*.66,190):0)+count(c.head,sizes.h4)*line+(c.value?sizes.h1*1.3:0)+((c.target?1:0)+(c.previous?1:0))*lineOf(sizes.h5)+count(c.body,sizes.h4)*line*1.1+CARD.pad*2+12));return {h:Math.max(b.h,extra+tall*rows+CARD.gap*(rows-1)),narrow:inner<sizes.h4*4,less:0}}
+    const l=b.part==='chart'?barLayout(data,b.w,b.h,sizes,design.theme?.digits):sceneLayout(b,b.w,b.h,sizes);return {h:l.needed,narrow:!l.fits,less:omissions(l.texts.map(t=>t.text).join('')),size:Math.min(99,...l.texts.map(t=>t.size))};
+  }
   // この部品で選べる色。変えても見た目が変わらない色は出さない。
   function colorFields(b,design,images){
     const draw=colors=>element({...b,colors},design,images).outerHTML,now=draw(b.colors);
     return D.colorFields(b).filter(f=>f.key==='fill'||f.look||b.colors?.[f.key]!==undefined||draw({...b.colors,[f.key]:'#12ab34'})!==now);
   }
-  const exports={colorFields,limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,comparisons,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element,drawing,formatNumber,words};
+  const exports={colorFields,omissions,guess,limits,labels,normalize,editable,move,readDate:F.readDate,cellNumber,totals,withComputed,comparisons,cardLayout,inCard,visible,imagesOf,columnWidths,scale,barLayout,charts,sceneLayout,wrap,textWidth,element,drawing,formatNumber,words};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfParts=exports;
 })(globalThis);

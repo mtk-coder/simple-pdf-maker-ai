@@ -26,8 +26,9 @@
 | `public/design-patterns.json` | デザインの土台と、おすすめの3色の一覧。画面には `/design-patterns.js` として配る（[デザインの土台](12-designs.md)） |
 | `public/grounds.js` | 土台の背景の描き方。画面に依存しない |
 | `public/design-picker.js` | デザインを選ぶ画面 |
-| `public/layouts.json` | 表紙と章の区切りのレイアウトの一覧。画面には `/layouts-data.js` として配る（[表紙と章の区切りのレイアウト](13-layouts.md)） |
+| `public/layouts.json` | 表紙、中身、章の区切りのレイアウトの一覧。画面には `/layouts-data.js` として配る（[ページのレイアウト](13-layouts.md)） |
 | `public/layouts.js` | 今ある紙面を並べ直す計算。画面に依存しない。高さの測り方だけを、画面が渡す |
+| `public/layout-body.js` | 中身のページの、読む順番の読み取りと、並べ直す計算。`layouts.js` から使う |
 | `public/layout-picker.js` | レイアウトを選ぶ画面 |
 | `public/block-settings.json` | ブロックごとの設定の一覧。画面には `/block-settings.js` として配る |
 | `public/document-settings.json` | 資料全体とページの設定、ページの操作、AIが変えない操作の一覧。画面には `/document-settings.js` として配る |

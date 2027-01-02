@@ -1,10 +1,10 @@
-// 表紙と章の区切りのレイアウト。今ある紙面のブロックを、AIを使わずに、決まった場所へ並べ直す（docs/13-layouts.md）。
+// ページのレイアウト。今ある紙面のブロックを、AIを使わずに、決まった場所へ並べ直す（docs/13-layouts.md）。
 // 一覧は layouts.json。画面、AIの変更案（settings.js）、テストが、同じ計算を使う。画面には依存しない。
 // 文章、画像、自分で選んだ色には触れない。入りきらないとき、重なるときは、そのページを変えずに理由を返す。
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,T=node?require('./theme.js'):root.PdfTheme,L=node?require('./look.js'):root.PdfLook,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts,M=node?require('./model.js'):root.PdfModel;
+  const D=node?require('./design.js'):root.PdfDesign,T=node?require('./theme.js'):root.PdfTheme,L=node?require('./look.js'):root.PdfLook,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts,M=node?require('./model.js'):root.PdfModel,B=node?require('./layout-body.js'):root.PdfLayoutBody;
   const defs=node?require('./layouts.json'):root.PageLayouts,COVER='structure.cover',SECTION='structure.section',FULL=.9;
   const R=Math.round,list=defs.layouts,find=id=>list.find(l=>l.id===id)??null,ofRole=role=>list.filter(l=>l.role===role);
 
@@ -22,7 +22,8 @@
 
   // ---- 高さの見積もり ----
   // 画面では、実際に描いて測る関数に差し替える（editor.js）。見積もりだけでは、教科書体などで1行ずれることがある。
-  const guess=(doc,p,blocks)=>{const lh=D.lineHeight(D.of(doc,p));return blocks.map(b=>b.text.split('\n').reduce((n,l)=>n+Math.max(1,Math.ceil(T.textWidth(l,b.font)/Math.max(b.font,b.w-10-b.font*.6))),0)*b.font*lh+12)};
+  // 返すのは {h: 要る高さ, narrow: 横に入らないか, less: 省いた数値や名前の知らせの数, size: 図の中のいちばん小さい文字}。
+  const guess=(doc,p,blocks)=>{const design=D.of(doc,p),lh=D.lineHeight(design);return blocks.map(b=>b.type==='part'?P.guess(b,design):{narrow:false,less:0,h:b.text.split('\n').reduce((n,l)=>n+Math.max(1,Math.ceil(T.textWidth(l,b.font)/Math.max(b.font,b.w-10-b.font*.6))),0)*b.font*lh+12})};
   let heights=guess;const measureWith=f=>{heights=f??guess};
 
   class Stay extends Error{constructor(why,hint=''){super(why);this.hint=hint}}
@@ -81,8 +82,9 @@
     if(roleOf(source,page)!==layout.role)throw new Stay(`${role}と見なしていないページのため`);
     if(!force&&moved(page))throw new Stay('手で動かしたブロックがあるため','「手で動かしたページも並べ直す」を選ぶと使えます');
     const p={...page,blocks:page.blocks.map(b=>({...b,...(b.look?{look:{...b.look}}:{}),...(b.placed?{placed:{...b.placed}}:{})}))},doc={...source,pages:source.pages.map(q=>q===page?p:q)};
+    if(layout.role==='body')return body(doc,p,layout,!moved(page));
     const s=sort(doc,p,layout),c=room(doc,p),tones=tonesOf(doc,p),{W,H,M:m,J,tall}=c,w=W-2*m,out=new Map();let panel=null,rule=null,ok=true;
-    const measure=(b,width,font)=>heights(doc,p,[{...b,w:R(width),font}])[0];
+    const measure=(b,width,font)=>heights(doc,p,[{...b,w:R(width),font}])[0].h;
     // 題は、長さに合わせて3段階の大きさ。h1 の 1.7倍、1.35倍、1倍。3行までに収まる、いちばん大きいもの。
     // 最後の行に4文字までしか残らず、小さくすると行が減るときは、1段小さくする。
     const fitted=(b,width)=>{
@@ -142,7 +144,7 @@
     if(!ok)throw new Stay('文字が入りきらないため','「AIによる生成」で短くするか、文字サイズを小さくすると入ります');
 
     // ここから、写しのブロックに当てる。
-    const colors=D.colorsOf(D.of(doc,p)),box=q=>Object.fromEntries(BOX.map(k=>[k,Math.max(['w','h'].includes(k)?8:-4800,R(q[k]))]));
+    const box=boxed;
     for(const [b,q] of out){
       Object.assign(b,box(q));
       if(q.photo){b.slot='photo';if(b.fit!=='cover'){b.fit='cover';delete b.cropX;delete b.cropY}}
@@ -153,35 +155,73 @@
         // 自分で選んだ色と、元の資料の色のままの文字は変えない。色の面の上で読めなければ、このページは変えない。
         const own=b.own?.color||!b.colorTone,faced=D.faceOf(b);if(!own&&!faced)b.colorTone=tones[q.face?'face':'page'][q.tone];
       }
-      b.placed=box(b);
+      b.placed=box(b);delete b.flow;
     }
-    // 帯、色の面、線。前のレイアウトのものは、手で直していなければ外す。直したものは、色などを残して使い回す。
-    const make=(slot,q)=>{
-      const old=s.decor.find(b=>b.slot===slot),keep=old&&edited(old)?old:null;
+    const made=decorate(doc,p,s.decor,{panel,rule},tones);
+    check(doc,p,s,out,made,tones);
+    return p.blocks;
+  }
+  const boxed=q=>Object.fromEntries(BOX.map(k=>[k,Math.max(['w','h'].includes(k)?8:-4800,R(q[k]))]));
+  // 帯、色の面、線を足す。前のレイアウトのものは、手で直していなければ外す。直したものは、色などを残して使い回す。
+  function decorate(doc,p,decor,{panel,rule},tones,before=0){
+    const colors=D.colorsOf(D.of(doc,p)),box=boxed,make=(slot,q)=>{
+      const old=decor.find(b=>b.slot===slot),keep=old&&edited(old)?old:null;
       if(!q){if(keep)throw new Stay('前のレイアウトの帯か線を、手で直しているため','その帯か線を消すと使えます');return null}
       if(keep&&(keep.pin||keep.angle||keep.group))throw new Stay('帯か線を、固定しているか、傾けているか、グループにしているため','それをやめると使えます');
       const b=keep??{id:old?.id??M.id(),...(slot==='panel'?{type:'shape',shape:'rect',fill:colors[tones.panel],fillTone:tones.panel}:{type:'ink',points:[[0,.5],[1,.5]],color:colors[tones.page.number]??colors.accent,stroke:q.stroke,form:'line',corners:[[0,.5],[1,.5]],colorTone:tones.page.number}),slot};
       Object.assign(b,box(slot==='panel'?q:{...q,y:q.y-4,h:8}));b.placed=box(b);return b;
     };
-    const made=[make('panel',panel),make('rule',rule)].filter(Boolean),blocks=[...made,...p.blocks.filter(b=>!isDecor(b))];p.blocks=blocks;
+    const made=[make('panel',panel),make('rule',rule)].filter(Boolean),blocks=p.blocks.filter(b=>!isDecor(b));blocks.splice(typeof before==='function'?Math.max(0,blocks.findIndex(before)):0,0,...made);p.blocks=blocks;
     if(blocks.length>M.limits.blocks)throw new Stay(`1ページのブロックが${M.limits.blocks}個を超えるため`);
-    D.apply({...doc,pages:[...doc.pages]});
-    check(doc,p,s,out,made,tones);
-    return blocks;
+    D.apply({...doc,pages:[...doc.pages]});return made;
+  }
+
+  // ---- 中身 ----
+  const bodies=B.make({Stay,nameOf:b=>nameOf(b),same});
+  // 測った結果の控え。同じブロックを、同じ幅と高さとデザインで、二度測らない。
+  const kept=new Map(),LIMIT=20000;
+  function body(doc,p,layout,reuse){
+    const shown=new Set(P.visible(p.blocks.filter(b=>!b.note))),all=p.blocks.filter(b=>shown.has(b));if(!all.length)throw new Stay('まだ何も置いていないため');
+    const decor=all.filter(isDecor),seen=all.filter(b=>!isDecor(b)),was=new Map(p.blocks.map(b=>[b,{x:b.x,y:b.y,w:b.w,h:b.h,flow:b.flow}])),c=room(doc,p),tones=tonesOf(doc,p);
+    for(const b of seen)if(b.type==='text'&&b.scale){b.level='h1';delete b.scale}
+    const look=JSON.stringify([D.of(doc,p),D.isCover(doc,doc.pages.indexOf(p)),p.tone,p.background,doc.width,doc.height]),names=new Map(),name=b=>{let n=names.get(b);if(!n){const {id,x,y,w,h,flow,placed,slot,src,...rest}=b;names.set(b,n=look+JSON.stringify(rest))}return n};
+    // 足りない分は見積もりで進め、まとめて測ってからやり直す。
+    let r,error;
+    for(let round=0;round<9;round++){
+      const miss=new Map(),need=(b,w,h)=>{const key=`${name(b)}|${w}|${b.type==='text'||b.part==='table'?0:Math.round(h)}`,hit=kept.get(key);if(hit)return hit;const ask={...b,w,h:Math.round(h)};miss.set(key,ask);return guess(doc,p,[ask])[0]};
+      r=error=null;for(const b of seen){const q=was.get(b);if(q.flow)b.flow={...q.flow};else delete b.flow}
+      try{r=bodies.arrange({doc,p,id:layout.id,room:c,need,seen,reuse})}catch(e){if(!(e instanceof Stay))throw e;error=e}
+      if(!miss.size)break;if(kept.size>LIMIT)kept.clear();const list=[...miss];heights(doc,p,list.map(([,b])=>b)).forEach((v,i)=>kept.set(list[i][0],v));
+    }
+    if(error)throw error;
+    for(const [b,q] of r.out){Object.assign(b,boxed(q));b.slot=b===r.title?'title':r.above.includes(b)?'above':'flow';if(b.slot!=='flow')delete b.flow;b.placed=boxed(b)}
+    for(const b of r.still){b.slot='flow';b.placed=boxed(b)}
+    // 紙面に置いた指示は、指しているものと一緒に動かす。
+    for(const n of p.blocks.filter(b=>b.note)){
+      const q=A.bounds(n),on=b=>{const o=was.get(b);return Math.max(0,Math.min(q.x+q.w,o.x+o.w)-Math.max(q.x,o.x))*Math.max(0,Math.min(q.y+q.h,o.y+o.h)-Math.max(q.y,o.y))},to=[...r.out.keys()].sort((a,b)=>on(b)-on(a))[0];
+      if(to&&on(to)>0){const o=was.get(to);n.x=R(M.clamp(n.x+to.x-o.x,0,Math.max(0,doc.width-n.w)));n.y=R(M.clamp(n.y+to.y-o.y,0,Math.max(0,doc.height-n.h)))}
+    }
+    const made=decorate(doc,p,decor,{panel:tones.panel==='accent'?r.panel:null,rule:null},{...tones,panel:'surface'},b=>r.out.has(b));
+    check(doc,p,{seen,photo:null},r.out,made,tones,{was,backdrop:r.backdrop});
+    return p.blocks;
   }
   const meet=(a,b)=>a.x<b.x+b.w-2&&a.x+a.w>b.x+2&&a.y<b.y+b.h-2&&a.y+a.h>b.y+2;
   const nameOf=b=>b.type==='text'?`文字「${b.text.trim().replace(/\s+/g,' ').slice(0,16)}」`:b.type==='part'?P.labels[b.part]:b.type==='image'?'画像':b.type==='shape'?'図形':b.form?'図形ペンの図形':'手描き';
   // 動かさなかったものとの重なりと、面の上の文字の読みやすさ。
-  function check(doc,p,s,out,made,tones){
+  function check(doc,p,s,out,made,tones,{was,backdrop=[]}={}){
     const {width:W,height:H}=doc,still=s.seen.filter(b=>!out.has(b)&&!isDecor(b)&&(b.type!=='text'||b.text.trim()||D.faceOf(b))),placed=[...[...out.keys()].map(b=>b.type==='text'?D.inkBox(b):b),...made];
     for(const b of still){
       const q=A.bounds(b);if(!placed.some(o=>meet(o,q)))continue;
+      // 中身を全部載せた面は、並べた後も全部が載っていれば、そのままでよい。
+      const holds=o=>o.x>=q.x-2&&o.y>=q.y-2&&o.x+o.w<=q.x+q.w+2&&o.y+o.h<=q.y+q.h+2;if(backdrop.includes(b)&&[...out.keys()].every(o=>holds(was.get(o))&&p.blocks.indexOf(o)>p.blocks.indexOf(b))&&placed.every(holds))continue;
       if(q.w>=W*FULL&&q.h>=H*FULL)throw new Stay(`ページ全体を覆う${nameOf(b)}があるため`,'背景の色に置き換えて消すと使えます');
-      if(b.type==='image')throw new Stay('写真か画像が文字と重なるため',s.photo?'重なる画像を動かすと使えます':`写真のあるページでは「${list.find(l=>l.role===roleOf(doc,p)&&l.needs==='photo').label}」が使えます`);
+      if(b.type==='image'&&!was)throw new Stay('写真か画像が文字と重なるため',s.photo?'重なる画像を動かすと使えます':`写真のあるページでは「${list.find(l=>l.role===roleOf(doc,p)&&l.needs==='photo').label}」が使えます`);
       throw new Stay(`動かせない${nameOf(b)}と重なるため`,'それを動かすか消すと使えます');
     }
     const panel=made.find(b=>b.slot==='panel');
+    if(was&&panel)for(const b of out.keys())if(b.type==='text'&&(b.own?.color||!b.colorTone)&&!D.faceOf(b)&&meet(b,panel)&&T.contrast(b.color,panel.fill)<(b.font>=24?3:4.5))throw new Stay(`色を自分で選んだ${nameOf(b)}が、脇の面の上で読みにくくなるため`,'文字の色をテーマの色に合わせると使えます');
     for(const [b,q] of out)if(b.type==='text'&&q.face&&!D.faceOf(b)&&T.contrast(b.color,panel.fill)<(b.font>=24?3:4.5))throw new Stay(`色を自分で選んだ${nameOf(b)}が、色の面の上で読みにくくなるため`,'文字の色をテーマの色に合わせると使えます');
+    if(was&&placed.some(b=>{const q=A.bounds(b);return q.x<-1||q.y<-1||q.x+q.w>W+1||q.y+q.h>H+1}))throw new Stay('紙面からはみ出すため');
     if(D.groundHits(doc,p,placed.filter(b=>b.type!=='shape'&&b.slot!=='photo')).length)throw new Stay('デザインの枠と重なるため');
   }
 
@@ -195,7 +235,7 @@
     }
     return {changed};
   }
-  // 選んだレイアウトを、合う役割の全ページ（pages があれば、そのページだけ）に当てる。chosen は {cover:id, section:id}。
+  // 選んだレイアウトを、合う役割の全ページ（pages があれば、そのページだけ）に当てる。chosen は {cover:id, body:id, section:id}。
   // 変わったページ（done）、もう同じだったページ（same）、変えなかったページと理由（kept）を、番号で返す。
   function run(doc,chosen,{pages=null,moved=false}={}){
     const done=[],kept=[],equal=[];
@@ -210,7 +250,7 @@
     if(!p.layout||moved(p))return null;const q={...p,blocks},copy={...doc,pages:doc.pages.map(o=>o===p?q:o)};delete q.candidate;return plan(copy,q,p.layout,{moved:true}).blocks??null;
   }
   // 印だけを外す。見えている大きさは残す。
-  function forget(blocks){for(const b of blocks){delete b.slot;delete b.placed;if(b.scale){delete b.scale;b.level??='h1'}}return blocks}
+  function forget(blocks){for(const b of blocks){delete b.slot;delete b.placed;delete b.flow;if(b.scale){delete b.scale;b.level??='h1'}}return blocks}
   // 土台、文字サイズ、用紙などを変えた後、当て直すと並びが変わるページの番号。
   const stale=doc=>doc.pages.flatMap((p,i)=>{if(!p.layout||p.locked||p.candidate||moved(p)||find(p.layout)?.role!==roleOf(doc,p))return [];const r=plan(doc,p,p.layout);if(!r.blocks)return [];
     // 書体の高さのわずかな違いでは知らせない。
@@ -218,9 +258,9 @@
 
   // 選ぶ画面の見本と、テストで使う架空のページ。photo は画像のデータ。
   function sample({width,height,design},id,photo,words={}){
-    const layout=find(id),t={cover:{title:'窓口の改善と来年度の進め方',subtitle:'待ち時間を半分にした取り組み',meta:['架空サービス株式会社 業務改善チーム','2027年4月']},section:{number:'2',title:'来年度の進め方',subtitle:'4月から3つの段階に分けて、全部の窓口へ広げます。',meta:[]}}[layout.role],c={...t,...words};
+    const layout=find(id),t={cover:{title:'窓口の改善と来年度の進め方',subtitle:'待ち時間を半分にした取り組み',meta:['架空サービス株式会社 業務改善チーム','2027年4月']},section:{number:'2',title:'来年度の進め方',subtitle:'4月から3つの段階に分けて、全部の窓口へ広げます。',meta:[]},body:{title:'待ち時間は半分になりました',meta:[],text:'受付の手順を見直し、3つあった窓口を1つにまとめました。来る前に用紙を書けるようにして、窓口での記入も減らしています。',chart:true,points:'・朝の混雑がなくなった\n・問い合わせが3割減った\n・残業が月8時間減った'}}[layout.role],c={...t,...words};
     const text=(slot,text,level,y)=>({id:`${id}-${slot}-${y}`,type:'text',slot,text,level,x:60,y,w:400,h:40,font:design.sizes[level],color:'#000000',colorTone:'text',fill:'transparent',bold:['title','number'].includes(slot)});
-    const p={title:layout.label,background:'#ffffff',tone:'bg',slideType:layout.role==='cover'?COVER:SECTION,blocks:[...(c.number?[text('number',c.number,'h1',40)]:[]),text('title',c.title,'h1',90),...(c.subtitle?[text('subtitle',c.subtitle,'h3',140)]:[]),...c.meta.map((m,i)=>text('meta',m,'h4',190+i*40)),...(layout.needs==='photo'?[{id:id+'-photo',type:'image',slot:'photo',src:photo,x:60,y:300,w:400,h:300}]:[])]},doc={version:1,title:c.title,width,height,design,pages:[p]};
+    const p={title:layout.label,background:'#ffffff',tone:'bg',slideType:{cover:COVER,section:SECTION,body:'message.explanation'}[layout.role],blocks:[...(c.number?[text('number',c.number,'h1',40)]:[]),text('title',c.title,'h1',90),...(c.subtitle?[text('subtitle',c.subtitle,'h3',140)]:[]),...c.meta.map((m,i)=>text('meta',m,'h4',190+i*40)),...(layout.needs==='photo'?[{id:id+'-photo',type:'image',slot:'photo',src:photo,x:60,y:300,w:400,h:300}]:[]),...(layout.role==='body'?[text('text',c.text,'h4',140),...(c.chart?[{id:id+'-chart',type:'part',part:'chart',x:60,y:200,w:400,h:250,data:{kind:'bar',direction:'vertical',title:'平均の待ち時間（分）',categories:['4月','5月','6月','7月'],series:[{name:'待ち時間',values:[18,15,11,9]}],emphasis:[3]}}]:[]),text('points',c.points,'h4',470)]:[])]},doc={version:1,title:c.title,width,height,design,pages:[p]};
     D.apply(doc);const r=put(doc,p,id);return {doc,...r};
   }
   const exports={defs,list,find,ofRole,autoRole,roleOf,setRole,moved,shifted,measureWith,plan,put,run,again,forget,stale,sample};

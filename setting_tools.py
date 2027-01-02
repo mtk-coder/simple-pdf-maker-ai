@@ -148,7 +148,7 @@ class Settings:
             ("arrange_blocks", "ブロックを並べる、重なりの順を変える、まとめる、複製する、消す案を出す。op は read_settings の block が返す。",
              obj({"op": {"type": "string", "enum": list(self.found["blocks"])}, "blocks": refs, "to": {"type": "string", "enum": ["page", "margin", "each"], "description": "そろえる先。紙面、余白の内側、選んだものどうし"},
                   "value": {"type": "number", "description": "scale の％"}, "from": text_arg(12, "copyStyle で写す元"), **reason}, ("to", "value", "from"))),
-            ("read_layouts", "表紙と章の区切りのレイアウト（題、番号、写真などの置き場所の型）の一覧と、各ページの今のレイアウトを返す。読み取りだけ。", obj({})),
+            ("read_layouts", "表紙、中身、章の区切りのレイアウト（見出し、本文、図、写真などの置き場所の型）の一覧と、各ページの今のレイアウトを返す。読み取りだけ。", obj({})),
             ("set_layout", "レイアウトを選ぶ案を出す。並べ直すのはアプリなので、場所は書かない。文章、画像、自分で選んだ色は変わらない。固定したページ、手で動かしたページ、入りきらないページは、アプリが変えずに理由を知らせる。target は document（その役割の全ページ）か、ページ（p2）。",
              obj({"target": text_arg(12, "document か、p2 など"), "layout": {"type": "string", "enum": [x["id"] for x in self.found["layouts"]["layouts"]]}, **reason})),
             ("edit_pages", "ページを追加（add）、複製（duplicate）、並べ替え（move）、削除（delete）する案を出す。ページの番号は、いつも今の番号で書く。",

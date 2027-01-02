@@ -5,7 +5,7 @@
   const T=typeof module!=="undefined"?require('./types.js'):root.PdfTypes;
   const S=typeof module!=="undefined"?require('./shapes.js'):root.PdfShapes;
   const L=typeof module!=="undefined"?require('./look.js'):root.PdfLook;
-  const layouts=typeof module!=="undefined"?require('./layouts.json'):root.PageLayouts,slots={text:['above','title','subtitle','number','meta'],image:['photo'],shape:['panel'],ink:['rule']};
+  const layouts=typeof module!=="undefined"?require('./layouts.json'):root.PageLayouts,slots={text:['above','title','subtitle','number','meta','flow'],image:['photo','flow'],shape:['panel','flow'],ink:['rule','flow'],part:['flow']};
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const num=(x,d)=>Number.isFinite(Number(x))?Number(x):d;
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
@@ -71,11 +71,12 @@
       return b;
     }),...layoutOf(p)};
   }
-  // レイアウトの印。slot は役割、placed はアプリが置いた場所、scale は題と章の番号の大きさ（h1 の何倍か）。壊れた値は、その項目だけを外す。
+  // レイアウトの印。slot は役割、placed はアプリが置いた場所、scale は題と章の番号の大きさ（h1 の何倍か）、flow は中身の順番と横並びの道筋と、元の大きさ。壊れた値は、その項目だけを外す。
   function layoutMarks(s,b){
     if(slots[b.type]?.includes(s.slot))b.slot=s.slot;
     if(b.slot&&s.placed&&['x','y','w','h'].every(k=>Number.isFinite(s.placed[k])))b.placed=Object.fromEntries(['x','y','w','h'].map(k=>[k,clamp(s.placed[k],k==='x'||k==='y'?-4800:8,4800)]));
     if(['title','number'].includes(b.slot)&&!b.level&&Number.isFinite(s.scale)&&s.scale>=.2&&s.scale<=23)b.scale=s.scale;
+    if(b.slot==='flow'&&s.flow&&typeof s.flow.at==='string'&&s.flow.at.length<=200&&/^([ts]|[vbhg]\d+(\.\d+)?(-\d+)?(\/[vbhg]\d+(\.\d+)?(-\d+)?)*)$/.test(s.flow.at)&&['w','h','of'].every(k=>Number.isFinite(s.flow[k])))b.flow={at:s.flow.at,...Object.fromEntries(['w','h','of'].map(k=>[k,clamp(s.flow[k],8,4800)]))};
   }
   const layoutOf=p=>layouts.layouts.some(l=>l.id===p.layout)?{layout:p.layout}:{};
   // 固定、生成前の内容、採用前の修正案。生成前の内容は控えなので、壊れていれば省く。修正案は失わないよう、壊れていれば知らせる。

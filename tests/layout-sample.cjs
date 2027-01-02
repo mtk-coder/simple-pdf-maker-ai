@@ -2,6 +2,10 @@
 const sample=require('./design-sample.cjs'),photo=sample(undefined).pages[2].blocks.find(b=>b.type==='image').src;
 const text=(text,x,y,w,h,more={})=>({type:'text',text,x,y,w,h,colorTone:'text',...more}),image=(x,y,w,h,more={})=>({type:'image',src:photo,x,y,w,h,...more}),shape=(x,y,w,h,more={})=>({type:'shape',shape:'rect',x,y,w,h,fillTone:'accent',...more});
 const long='窓口の待ち時間を半分にした取り組みの経緯と、来年度に全部の窓口へ広げるための進め方と役割の分担';
+const part=(part,x,y,w,h,data)=>({type:'part',part,x,y,w,h,data}),head=(t,y=59)=>text(t,84,y,888,50,{level:'h1',bold:true}),say='受付の手順を見直し、3つあった窓口を1つにまとめました。来る前に用紙を書けるようにして、窓口での記入も減らしています。';
+const cards={columns:3,cards:[{head:'受付を1つに',body:'3つあった窓口をまとめ、迷う人をなくしました。'},{head:'事前の入力',body:'来る前に用紙を書けるようにしました。'},{head:'混雑の表示',body:'空いている時間を、入口で見せました。'}]},steps={form:'boxes',steps:[{head:'調べる',body:'現状を測る'},{head:'試す',body:'1か所で行う'},{head:'広げる',body:'全体に入れる'}]};
+const wide={columns:['項目','4月','5月','6月','7月','担当の部署'].map(label=>({label})),rows:[['受付','1,200','1,150','980','900','窓口サービス課'],['電話','850','800','620','590','問い合わせ窓口'],['来店','300','350','410','430','店舗運営課']]};
+const chart=(x,y,w,h)=>part('chart',x,y,w,h,{kind:'bar',direction:'vertical',title:'平均の待ち時間（分）',categories:['4月','5月','6月','7月'],series:[{name:'待ち時間',values:[18,15,11,9]}],emphasis:[3]});
 // 16:9 の紙で作り、ほかの紙では割合で直す。
 const cases={
  // AIが作った紙面に近いもの。題、副題、日付、発表者が別のブロック。
@@ -23,12 +27,38 @@ const cases={
  'section-photo':{type:'structure.section',blocks:()=>[text('12',84,160,200,50,{level:'h1',colorTone:'accent'}),text('来年度の進め方',84,240,420,50,{level:'h1',bold:true}),image(560,100,420,360)]},
  'section-pin':{type:'structure.section',blocks:()=>[text('2',84,160,200,50,{level:'h1'}),text('来年度の進め方',84,240,800,50,{level:'h1'}),text('社外秘',860,40,120,28,{level:'h4',pin:true})]},
  'section-part':{type:'structure.section',blocks:()=>[text('3',84,60,200,50,{level:'h1'}),text('費用',84,120,800,50,{level:'h1'}),{type:'part',part:'table',x:84,y:220,w:860,h:160,data:{columns:[{label:'項目'},{label:'金額'}],rows:[['機器','1,200'],['工事','850']]}}]},
+ // ---- 中身 ----
+ 'body-text':{body:true,blocks:()=>[head('受付の見直し'),text(say,84,140,880,60,{level:'h4'}),text('次の会議で、広げる順番を決めます。',84,215,880,30,{level:'h4'}),text('・朝の混雑がなくなった\n・問い合わせが3割減った',84,260,880,60,{level:'h4'})]},
+ // 小見出しと文章が3組。
+ 'body-heads':{body:true,blocks:()=>[head('3つの取り組み'),...[['受付を1つに',140],['事前の入力',260],['混雑の表示',380]].flatMap(([t,y])=>[text(t,84,y,880,32,{level:'h3',bold:true}),text(say,84,y+34,880,60,{level:'h4'})])]},
+ // カード、グラフと文章、注記。
+ 'body-many':{body:true,blocks:()=>[head('待ち時間は半分になりました'),part('cards',84,130,888,130,cards),chart(84,275,430,210),text('・朝の混雑がなくなった\n・問い合わせが3割減った\n・残業が月8時間減った',540,285,430,90,{level:'h4'}),text('数値はすべて架空です。',84,520,880,24,{level:'h5',colorTone:'muted'})]},
+ 'body-table':{body:true,blocks:()=>[head('月ごとの実績'),part('table',84,140,888,200,wide),text(say,84,360,888,60,{level:'h4'})]},
+ 'body-flow':{body:true,blocks:()=>[head('来年度の進め方'),part('flow',84,140,888,150,steps),text('詳しい日程は、次の会議で決めます。',84,310,888,30,{level:'h4'})]},
+ // 写真と、すぐ下の説明。その隣に文章。
+ 'body-photo':{body:true,blocks:()=>[head('新しい窓口'),image(84,140,420,280),text('3階の受付（架空）',84,424,420,24,{level:'h5',colorTone:'muted'}),text(say,540,150,430,90,{level:'h4'}),text('来月から、全部の階に広げます。',540,260,430,40,{level:'h4'})]},
+ 'body-photos':{body:true,blocks:()=>[head('3つの階のようす'),image(84,140,280,190),image(388,140,280,190),image(692,140,280,190),text(say,84,360,888,60,{level:'h4'})]},
+ // 行と列で意味が決まる、見出し付きの2列。
+ 'body-compare':{body:true,blocks:()=>[head('2つの案'),text('案A',84,140,420,32,{level:'h3',bold:true}),text('案B',540,140,430,32,{level:'h3',bold:true}),text('窓口を1つにまとめる。費用は少ない。',84,190,420,60,{level:'h4'}),text('窓口を増やす。早く始められる。',540,190,430,60,{level:'h4'})]},
+ // 手描き、矢印、図形の上の文字。まとまりのまま動く。
+ 'body-hand':{body:true,blocks:()=>[head('受付の流れ'),text('1つ目の窓口',84,160,160,32,{level:'h4'}),{type:'ink',form:'arrow',points:[[0,.5],[1,.5]],corners:[[0,.5],[1,.5]],x:240,y:166,w:60,h:20,color:'#c05010',stroke:3},text('2つ目の窓口',310,160,160,32,{level:'h4'}),{type:'ink',points:[[0,.2],[.5,.9],[1,.1]],x:120,y:330,w:120,h:60,color:'#c05010',stroke:3},text('ここが変わります。',130,345,200,30,{level:'h4'}),text(say,84,440,888,60,{level:'h4'})]},
+ 'body-shape':{body:true,blocks:()=>[head('いちばん伝えたいこと'),shape(84,140,420,90),text('待ち時間を半分に',100,165,380,40,{level:'h3',colorTone:'onAccent'}),text(say,84,260,888,60,{level:'h4'}),text('次の会議で決めます。',84,340,888,30,{level:'h4'})]},
+ // 手を付けてはいけないもの。固定、傾き、グループ、紙面に置いた指示。
+ 'body-pin':{body:true,blocks:()=>[head('受付の見直し'),text(say,84,140,600,60,{level:'h4'}),text('社外秘',860,540,120,28,{level:'h4',pin:true}),text('次の会議で決めます。',84,230,600,30,{level:'h4'})]},
+ 'body-group':{body:true,blocks:()=>[head('受付の見直し'),text('あ',84,150,100,30,{level:'h4',group:'g1'}),text('い',300,150,100,30,{level:'h4',group:'g1'}),text('傾けた文字',500,300,160,30,{level:'h4',angle:8}),text(say,84,400,888,60,{level:'h4'}),{type:'text',note:true,text:'短くする',x:100,y:410,w:160,h:40,font:20,color:'#7a1733',fill:'transparent'}]},
+ 'body-own':{body:true,blocks:()=>[head('受付の見直し'),text(say,84,140,888,60,{level:'h4'}),text('急ぎます。',84,230,888,40,{level:'h3',color:'#f2c0c0',own:{color:'text'},look:{align:'right'}})]},
+ 'body-back':{body:true,blocks:()=>[shape(0,0,1056,594,{fillTone:'surface'}),head('受付の見直し'),text(say,84,140,888,60,{level:'h4'}),text('次の会議で決めます。',84,230,888,30,{level:'h4'})]},
+ // 以前の形式。段階も配色の名前もない。
+ 'body-old':{plain:true,body:true,blocks:()=>[{type:'text',text:'受付の見直し',x:84,y:60,w:800,h:50,font:32,color:'#12324f',fill:'transparent',bold:true},{type:'text',text:say,x:84,y:140,w:880,h:70,font:18,color:'#333333',fill:'transparent'},{type:'text',text:'次の会議で決めます。',x:84,y:230,w:880,h:36,font:18,color:'#333333',fill:'transparent'}]},
+ 'body-full':{body:true,blocks:()=>[head('長い報告'),text(Array(8).fill(say).join('\n'),84,130,888,420,{level:'h4'}),text('終わり。',84,552,888,24,{level:'h4'})]},
+ 'body-odd':{body:true,blocks:()=>[image(84,20,300,120),head('写真の下の見出し',160),text(say,84,240,888,60,{level:'h4'})]},
+ 'body-none':{body:true,blocks:()=>[part('table',84,140,888,200,wide)]},
  empty:{type:'structure.cover',blocks:()=>[]},
 };
 module.exports=(names=Object.keys(cases),size='wide',design={})=>{
  const [width,height]=sample.sizes[size],sx=width/1056,sy=height/594;
  return {version:1,width,height,title:'架空の改善報告',design:{template:'business',font:'gothic',line:'normal',...design},pages:names.map(name=>{
-  const c=cases[name];return {title:name,...(c.plain?{background:'#ffffff',...(name.startsWith('cover')?{role:'cover'}:{})}:{tone:'bg'}),...(c.type?{slideType:c.type}:{}),blocks:c.blocks().map(b=>({...b,x:Math.round(b.x*sx),y:Math.round(b.y*sy),w:Math.round(b.w*sx),h:Math.max(b.h,Math.round(b.h*Math.min(1,sy)))}))};
+  const c=cases[name];return {title:name,...(c.plain?{background:'#ffffff',...(name.startsWith('cover')?{role:'cover'}:{})}:{tone:'bg'}),...(c.type?{slideType:c.type}:c.body?{slideType:'message.explanation'}:{}),blocks:c.blocks().map(b=>({...b,x:Math.round(b.x*sx),y:Math.round(b.y*sy),w:Math.round(b.w*sx),h:Math.max(b.h,Math.round(b.h*Math.min(1,sy)))}))};
  })};
 };
 Object.assign(module.exports,{names:Object.keys(cases),sizes:sample.sizes,photo});
