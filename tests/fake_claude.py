@@ -74,6 +74,9 @@ def generate(args):
     fail = lambda text: (emit(type="result", subtype="success", is_error=True, result=text, total_cost_usd=0), sys.exit(1))
     if "残高不足" in notes:
         fail("Credit balance is too low")
+    if "途中で尽きる" in notes:  # 本物は、作業の途中でも残高が尽きる。それまでの費用はかかっている。
+        emit(type="result", subtype="success", is_error=True, result="Credit balance is too low · Add funds: clau.de/add-funds", total_cost_usd=.034)
+        sys.exit(1)
     if "期限切れ" in notes:
         fail("Not logged in · Please run /login")
     if "上限" in notes:
