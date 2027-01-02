@@ -74,6 +74,8 @@
   // レイアウトの印。slot は役割、placed はアプリが置いた場所、scale は題と章の番号の大きさ（h1 の何倍か）、flow は中身の順番と横並びの道筋と、元の大きさ。壊れた値は、その項目だけを外す。
   function layoutMarks(s,b){
     if(slots[b.type]?.includes(s.slot))b.slot=s.slot;
+    // drew は、AIが図形を置いた場所。利用者の図形は false（layout-drop.js）。
+    if(b.type==='shape'&&(s.drew===false||s.drew&&['x','y','w','h'].every(k=>Number.isFinite(s.drew[k]))))b.drew=s.drew&&Object.fromEntries(['x','y','w','h'].map(k=>[k,clamp(s.drew[k],k==='x'||k==='y'?-4800:8,4800)]));
     if(b.slot&&s.placed&&['x','y','w','h'].every(k=>Number.isFinite(s.placed[k])))b.placed=Object.fromEntries(['x','y','w','h'].map(k=>[k,clamp(s.placed[k],k==='x'||k==='y'?-4800:8,4800)]));
     if(['title','number'].includes(b.slot)&&!b.level&&Number.isFinite(s.scale)&&s.scale>=.2&&s.scale<=23)b.scale=s.scale;
     if(b.slot==='flow'&&s.flow&&typeof s.flow.at==='string'&&s.flow.at.length<=200&&/^([ts]|[vbhg]\d+(\.\d+)?(-\d+)?(\/[vbhg]\d+(\.\d+)?(-\d+)?)*)$/.test(s.flow.at)&&['w','h','of'].every(k=>Number.isFinite(s.flow[k])))b.flow={at:s.flow.at,...Object.fromEntries(['w','h','of'].map(k=>[k,clamp(s.flow[k],8,4800)]))};

@@ -157,6 +157,8 @@
     if(b.type==='ink'){b.colorTone=b.hand?'text':'accent';return}
     L.set(b,borderColor.look,undefined,fonts);
     if(b.fill!=='transparent')b.fillTone??='surface';
+    // 取り込んだ図形。配色に合わせても、AIが置いた飾りとは見なさない（layout-drop.js）。
+    if(b.type==='shape'&&!b.drew)b.drew=false;
     if(b.type==='text')b.colorTone={accent:'onAccent',highlight:'onHighlight'}[b.fillTone??under(blocks,b)?.fillTone]??'text';
   }
   // 面として塗られている色。なければ null。

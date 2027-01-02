@@ -1,5 +1,5 @@
 // 表紙、中身、章の区切りのレイアウトの画面操作と出力。選ぶ画面、いろいろな資料の並べ直し、土台を変えた後、低いウィンドウ、AIのツール、PDF、PPTX、全部の土台との組。Codexは模擬する。
-// 場面の名前（picker、cases、body-a4、body-a4-wide、body-wide、types-a4、types-a4-wide、types-wide、hundred、later、faint、window、ai、output-a4、output-wide、a4-1〜3、a4-wide-1〜3、wide-1〜3）か「1/3」を引数に付けると、分けて走らせられる。環境変数 SHOTS にフォルダーを指定すると、画像を残す。
+// 場面の名前（picker、cases、body-a4、body-a4-wide、body-wide、types-a4、types-a4-wide、types-wide、hundred、drop、rate-a4、rate-a4-wide、rate-wide、later、faint、window、ai、output-a4、output-wide、a4-1〜3、a4-wide-1〜3、wide-1〜3）か「1/3」を引数に付けると、分けて走らせられる。環境変数 SHOTS にフォルダーを指定すると、画像を残す。
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -92,8 +92,53 @@ async function hundred({tab,load,saved}){
  await time('開く',()=>tab.click('#chooseLayout').then(()=>tab.locator('.layout-cards .design-picture img').first().waitFor()));await tab.click('[data-choice=scopetrue]');
  for(const l of K.ofRole('body'))await time(l.label,()=>tab.click(`[data-layout=${l.id}]`).then(ready));await tab.click('[data-layout=body-top]');await ready();
  await time('当てる',()=>tab.click('#applyLayout').then(()=>tab.locator('#notice',{hasText:'並べ直しました'}).waitFor()));assert.ok((await saved()).pages.filter(p=>p.layout).length>70);await time('戻す',()=>tab.click('#undo').then(()=>tab.evaluate(()=>1)));assert.deepEqual(await saved(),before);
+ // 図形のある表紙が100ページあり、飾りを外すとき。
+ const c=Object.keys(sample.shaped).filter(n=>n[0]==='c');await load(sample(Array.from({length:100},(_,i)=>c[i%c.length]),'wide',{template:'set-frame'}));const first=await saved();await tab.click('#chooseLayout');await tab.click('[data-choice=scopetrue]');await tab.click('[data-layout=cover-left]');await ready();await time('図形を外す',()=>tab.click('#dropShapes').then(()=>tab.waitForFunction(()=>document.querySelector('.layout-marked'))));
+ await time('残りを見る',()=>tab.click('.layout-more').then(()=>tab.waitForFunction(()=>document.querySelectorAll('.layout-pair').length>40)));await time('外して当てる',()=>tab.click('#applyLayout').then(()=>tab.locator('#notice',{hasText:'外した飾りの図形'}).waitFor()));await tab.click('#undo');assert.deepEqual(await saved(),first);
  console.log('100ページ（ミリ秒）',JSON.stringify(took));assert.ok(Math.max(...Object.values(took))<3000,JSON.stringify(took));
 }
+// 飾りの図形を外して並べ直す。最初はオフ。外れる図形と文字の色を、当てる前に見せる。やめれば変わらず、1回で元に戻る。
+async function drop({tab,load,saved,notice,openPage,shot,pdf},t={tab,load,saved,pdf}){
+ const names=['c-band','c-clean','c-card','c-label','s-disc','b-dark','c-band','c-full'],d=sample(names,'wide',{template:'set-biz'});d.pages.forEach((p,i)=>p.title=`架空のページ ${i+1}`);await load(d);await openPage(7);await tab.click('#lock');await openPage(1);const before=await saved(),shapes=d=>d.pages.map(p=>p.blocks.filter(b=>b.type==='shape'&&b.slot!=='panel').length);
+ const choose=async()=>{await tab.click('#chooseLayout');await tab.click('[data-choice=scopetrue]');for(const id of ['cover-left','section-number','body-top'])await tab.click(`[data-layout=${id}]`)},applied=n=>tab.waitForFunction(n=>document.querySelector('#applyLayout').textContent.includes(`（${n}ページ）`)&&document.querySelectorAll('.layout-pair').length===n,n);
+ await tab.setViewportSize({width:1440,height:900});await choose();assert.equal(await tab.isChecked('#dropShapes'),false);await applied(1);assert.equal(await tab.locator('.layout-marked').count(),0);assert.match(await tab.textContent('.design-notes'),/動かせない図形と重なる/);
+ // 選ぶと、どのページで何個外れるか、どれが外れるか、文字の色がどう変わるかが出る。まだ変わっていない。
+ await tab.check('#dropShapes');await applied(6);assert.match(await tab.textContent('.design-notes'),/飾りの図形が外れるページ：1ページ目 1個、3ページ目 2個、5ページ目 1個、6ページ目 1個、8ページ目 1個/);assert.match(await tab.textContent('.design-notes'),/4ページ目は、外せない図形（文字の入った図形）があるため、変わりません/);assert.match(await tab.textContent('.design-notes'),/7ページ目は、固定したページ/);assert.match(await tab.textContent('.design-notes'),/1、3、5、6、8ページ目の外れる図形は、.*分かりません/);
+ assert.deepEqual(await tab.locator('.layout-marked').evaluateAll(a=>a.map(e=>e.querySelectorAll('i').length)),[1,2,1,1,1]);const first=tab.locator('.layout-pair').first();assert.match(await first.textContent(),/外れる図形 1個：1 長方形（「窓口の改善と来年度の進め方」の下）/);assert.match(await first.textContent(),/文字の色も変わります/);assert.equal(await first.locator('.color-chip').count(),4);
+ // 枠は、図形のある所に付く。
+ const at=await first.evaluate(e=>{const a=e.querySelector('.layout-marked').getBoundingClientRect(),b=e.querySelector('i').getBoundingClientRect();return [(b.y-a.y)/a.height,b.height/a.height]});assert.ok(Math.abs(at[0]-170/594)<.01&&Math.abs(at[1]-190/594)<.02,String(at));
+ for(const [w,h] of [[1000,700],[1440,900]]){
+  await tab.setViewportSize({width:w,height:h});await tab.locator('#dropShapes').scrollIntoViewIfNeeded();await tab.locator('#dropShapes').click({trial:true});await shot(`layout-drop-picker-${w}x${h}`);await first.scrollIntoViewIfNeeded();await tab.evaluate(()=>{const s=document.querySelector('#layoutPicker .design-scroll');s.scrollTop+=document.querySelector('.layout-try').getBoundingClientRect().top-s.getBoundingClientRect().top});await shot(`layout-drop-compare-${w}x${h}`);
+  assert.deepEqual(await tab.evaluate(()=>['#layoutPicker','.layout-body','#layoutPicker .design-scroll','.layout-gone'].filter(s=>{const e=document.querySelector(s);return e.scrollWidth>e.clientWidth+1})),[],String(w));assert.ok(await tab.evaluate(()=>{const r=document.querySelector('#applyLayout').getBoundingClientRect();return r.bottom<=innerHeight&&r.right<=innerWidth}),String(w));
+ }
+ // やめれば変わらず、次に開くとオフに戻っている。
+ await tab.keyboard.press('Escape');assert.deepEqual(await saved(),before);await choose();assert.equal(await tab.isChecked('#dropShapes'),false);
+ await tab.focus('#dropShapes');await tab.keyboard.press('Space');await applied(6);await tab.click('#applyLayout');await notice('外した飾りの図形：1ページ目 1個、3ページ目 2個');const now=await saved();assert.deepEqual(shapes(now),[0,0,0,2,0,0,1,0]);assert.deepEqual(now.pages[3],before.pages[3]);assert.deepEqual(now.pages[6],before.pages[6]);
+ const words=d=>d.pages.map(p=>p.blocks.filter(b=>b.type==='text').map(b=>b.text).sort());assert.deepEqual(words(now),words(before));await shot('layout-drop-applied');
+ await tab.click('#undo');assert.deepEqual(await saved(),before);await tab.click('#redo');assert.deepEqual(await saved(),now);await tab.reload();assert.deepEqual(await saved(),now);
+ // 外した後の結果が、JSON、PDF、PPTXでも保たれる。
+ await load(JSON.parse(JSON.stringify(now)));const again=await saved();assert.deepEqual(again.pages.map(boxes),now.pages.map(boxes));assert.deepEqual(again.pages.map(p=>p.blocks.map(b=>b.color)),now.pages.map(p=>p.blocks.map(b=>b.color)));
+ await tab.evaluate(()=>{window.print=()=>{}});const out=await t.pdf('drop.pdf'),plain=s=>s.normalize('NFKC').replace(/\s/g,'');assert.equal(out.pages,8);now.pages.forEach((p,i)=>{for(const b of p.blocks.filter(b=>b.type==='text'))assert.ok(out.sheets[i].includes(plain(b.text)),b.text)});
+ const file=await save(t,'drop'),r=await check(tab,file.data,8),papers=await printed(tab);r.slides.forEach((s,i)=>sameText(s,papers[i],names[i]));
+}
+// 図形のあるページの見本で、選ぶ前と選んだ後に、変えられるページの割合を測る。図形を外したページは、あふれも重なりもなく、文字が読め、1回で元に戻る。
+const rate=size=>async({tab,load,saved})=>{
+ const names=Object.keys(sample.shaped),[width,height]=sample.sizes[size],by={cover:'c',section:'s',body:'b'},total={};
+ for(const [n,role] of Object.keys(by).entries())for(const l of K.ofRole(role).filter(l=>!l.needs||l.needs==='number')){
+  const mine=names.filter(n=>n[0]===by[role]);await load(sample(mine,size,{template:['business','set-frame','set-biz'][n]}));const before=await saved(),count=[];
+  for(const on of [false,true]){
+   await tab.click('#chooseLayout');await tab.click('[data-choice=scopetrue]');await tab.click(`[data-layout=${l.id}]`);if(on)await tab.check('#dropShapes');await tab.waitForFunction(()=>/この並べ方/.test(document.querySelector('#applyLayout').textContent));await tab.click('#applyLayout');const now=await saved(),done=now.pages.flatMap((p,i)=>p.layout?[i+1]:[]);count.push(done.length);
+   now.pages.forEach((p,i)=>{if(!p.layout)assert.deepEqual(p,before.pages[i],`${size} ${l.id} ${mine[i]}`)});
+   if(on){
+    const many=p=>p.blocks.filter(b=>b.type==='shape'&&b.slot!=='panel').length,gone=done.filter(n=>many(now.pages[n-1])<many(before.pages[n-1]));
+    await tab.evaluate(()=>{window.print=()=>{}});await tab.click('#print');await tab.emulateMedia({media:'print'});await tab.setViewportSize({width,height});const bad=(await wrong(tab)).filter(t=>gone.includes(parseInt(t))),poor=(await contrast(tab,width,height)).filter(s=>gone.includes(s.page+1)&&s.least<(s.size>=24?3:4.45)).map(s=>[mine[s.page],s.text,s.least]);await tab.emulateMedia({media:null});await tab.setViewportSize({width:1440,height:1000});assert.deepEqual([bad,poor],[[],[]],`${size} ${l.id}`);
+   }
+   await tab.click('#undo');assert.deepEqual(await saved(),before);
+  }
+  assert.ok(count[1]>=count[0]);const s=total[role]??=[0,0,0];s[0]+=count[0];s[1]+=count[1];s[2]+=mine.length;
+ }
+ console.log(size,'変えられるページ（選ぶ前、選んだ後、全部）',JSON.stringify(total));assert.ok(total.cover[1]>total.cover[0]*1.4,JSON.stringify(total));
+};
 // レイアウトを選んだ後に、土台、文字サイズ、用紙を変える。ブロックは動かず、当て直せるページを知らせる。以前の資料は、開いただけでは変わらない。
 async function later({tab,load,saved,notice,setSize,openPage}){
  const choose=async id=>{await tab.click('#chooseDesign');await tab.click(`[data-place=list] [data-base=${id}]`);await tab.click('#applyDesign')};
@@ -201,4 +246,4 @@ async function contrast(tab,width,height){
  }
  await tab.evaluate(()=>{document.querySelector('#hide-text').remove();document.querySelectorAll('#printer .paper').forEach(p=>p.style.display='')});return out;
 }
-run.scenes('ページのレイアウト',{picker,cases,...Object.fromEntries(Object.keys(sample.sizes).flatMap(s=>[['body-'+s,body(s)],['types-'+s,typed(s)]])),hundred,later,faint,window:window_,ai,'output-a4':output('a4'),'output-wide':output('wide'),...Object.fromEntries(Object.keys(sample.sizes).flatMap(size=>[0,1,2].map(n=>[`${size}-${n+1}`,combos(size,n)])))});
+run.scenes('ページのレイアウト',{picker,cases,...Object.fromEntries(Object.keys(sample.sizes).flatMap(s=>[['body-'+s,body(s)],['types-'+s,typed(s)]])),hundred,drop,...Object.fromEntries(Object.keys(sample.sizes).map(s=>['rate-'+s,rate(s)])),later,faint,window:window_,ai,'output-a4':output('a4'),'output-wide':output('wide'),...Object.fromEntries(Object.keys(sample.sizes).flatMap(size=>[0,1,2].map(n=>[`${size}-${n+1}`,combos(size,n)])))});

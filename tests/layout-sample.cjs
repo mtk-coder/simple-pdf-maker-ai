@@ -55,10 +55,44 @@ const cases={
  'body-none':{body:true,blocks:()=>[part('table',84,140,888,200,wide)]},
  empty:{type:'structure.cover',blocks:()=>[]},
 };
+// ---- 図形のあるページ（架空）。AIが表紙などに置きそうな形と、外してはいけない形。want は、drop は外すと並べ直せるレイアウトがあるもの、stay は図形を残すもの、plain は外さなくてよいもの。 ----
+const ai=(x,y,w,h,tone='accent',more={})=>shape(x,y,w,h,{fillTone:tone,...more}),title=(x,y,w,tone='text',t='窓口の改善と来年度の進め方')=>text(t,x,y,w,50,{level:'h1',bold:true,colorTone:tone}),sub=(x,y,w,tone='muted')=>text('待ち時間を半分にした取り組み',x,y,w,36,{level:'h3',colorTone:tone}),foot=(x,y,w,tone='muted')=>text('架空サービス株式会社　2027年4月',x,y,w,28,{level:'h4',colorTone:tone}),arrow=(x,y,w)=>({type:'ink',form:'arrow',points:[[0,.5],[1,.5]],corners:[[0,.5],[1,.5]],x,y,w,h:20,color:'#c05010',stroke:3});
+const cover=(want,blocks)=>({want,type:'structure.cover',blocks}),chapter=(want,blocks)=>({want,type:'structure.section',blocks}),inner=(want,blocks)=>({want,body:true,blocks});
+const shaped={
+ 'c-band':cover('drop',()=>[ai(0,170,1056,190),title(84,200,880,'onAccent'),sub(84,265,880,'onAccent'),foot(84,470,800)]),
+ 'c-full':cover('drop',()=>[ai(0,0,1056,594),title(84,200,880,'onAccent'),sub(84,265,880,'onAccent'),foot(84,470,800,'onAccent')]),
+ 'c-left':cover('drop',()=>[ai(0,0,420,594),title(40,200,350,'onAccent'),foot(480,300,500)]),
+ 'c-card':cover('drop',()=>[ai(0,0,1056,594,'surface'),ai(150,120,756,340,'bg'),title(190,200,680),sub(190,265,680),foot(190,390,680)]),
+ 'c-circles':cover('drop',()=>[ai(760,0,296,260,'surface',{shape:'ellipse'}),ai(820,380,180,180,'accent',{shape:'ellipse'}),title(84,200,880),sub(84,265,880),foot(84,470,880)]),
+ 'c-line':cover('drop',()=>[title(84,180,880),ai(89,245,120,6),sub(84,265,880),foot(84,470,800)]),
+ 'c-side':cover('drop',()=>[ai(84,180,8,130),title(110,180,850),sub(110,250,850),foot(110,470,800)]),
+ 'c-bottom':cover('drop',()=>[title(84,180,880),sub(84,250,880),ai(0,444,1056,150),foot(84,500,800,'onAccent')]),
+ 'c-frame':cover('drop',()=>[ai(40,40,976,514,'surface'),title(84,200,880),sub(84,265,880),foot(84,470,800)]),
+ 'c-top':cover('plain',()=>[ai(0,0,1056,24),title(84,180,880),sub(84,250,880),foot(84,470,800)]),
+ 'c-clean':cover('plain',()=>[title(84,180,880),sub(84,250,880),foot(84,470,800)]),
+ 'c-photo':cover('drop',()=>[image(560,120,420,340),ai(0,170,540,190),title(40,200,480,'onAccent'),foot(40,470,480)]),
+ // 利用者のもの、決められないもの。
+ 'c-own':cover('stay',()=>[ai(0,170,1056,190,'accent',{fill:'#115533',own:{fill:'accent'},fillTone:undefined}),title(84,200,880,'onAccent'),foot(84,470,800)]),
+ 'c-loose':cover('stay',()=>[ai(0,170,1056,190,'accent',{fill:'#115533',fillTone:undefined}),title(84,200,880,'onAccent'),foot(84,470,800)]),
+ 'c-moved':cover('stay',()=>[ai(0,170,1056,190,'accent',{drew:{x:0,y:120,w:1056,h:190}}),title(84,200,880,'onAccent'),foot(84,470,800)]),
+ 'c-white':cover('drop',()=>[ai(0,170,1056,190),{...title(84,200,880),color:'#ffffff',colorTone:undefined,own:{color:'onAccent'}},foot(84,470,800)]),
+ 'c-label':cover('stay',()=>[ai(0,170,1056,140),title(84,200,880,'onAccent'),ai(84,400,200,60,'surface'),text('社外秘',100,412,160,30,{level:'h4'})]),
+ 'c-logo':cover('stay',()=>[ai(0,170,1056,190),title(84,200,700,'onAccent'),image(860,210,120,80),foot(84,470,800)]),
+ 'c-chart':cover('stay',()=>[title(84,60,880),...[120,180,90,150].map((h,i)=>ai(560+i*90,480-h,60,h)),foot(84,300,880)]),
+ 's-full':chapter('drop',()=>[ai(0,0,1056,594),text('第2章',84,200,300,36,{level:'h3',colorTone:'onAccent'}),title(84,240,880,'onAccent','来年度の進め方')]),
+ 's-disc':chapter('drop',()=>[ai(84,170,110,110,'accent',{shape:'ellipse'}),text('2',115,200,50,50,{level:'h1',colorTone:'onAccent'}),title(230,200,740,'text','来年度の進め方')]),
+ 's-half':chapter('drop',()=>[ai(0,0,380,594),text('2',60,240,260,50,{level:'h1',colorTone:'onAccent'}),title(430,240,560,'text','来年度の進め方')]),
+ 's-clean':chapter('plain',()=>[text('第2章',84,200,300,36,{level:'h3',colorTone:'accent'}),title(84,240,880,'text','来年度の進め方')]),
+ 'b-head':inner('drop',()=>[ai(84,59,8,50),{...head('受付の見直し'),x:104,w:860},text(say,84,140,888,60,{level:'h4'}),text('次の会議で決めます。',84,230,888,30,{level:'h4'})]),
+ 'b-dark':inner('drop',()=>[ai(0,0,1056,110),{...head('受付の見直し',30),colorTone:'onAccent'},text(say,84,140,888,60,{level:'h4'}),text('次の会議で決めます。',84,230,888,30,{level:'h4'})]),
+ 'b-frame':inner('plain',()=>[ai(0,0,1056,594,'accent'),{...head('受付の見直し'),colorTone:'onAccent'},text(say,84,140,888,60,{level:'h4',colorTone:'onAccent'}),text('次の会議で決めます。',84,230,888,30,{level:'h4',colorTone:'onAccent'})]),
+ // 図形で作った流れ図。箱と矢印は中身なので、外さない。
+ 'b-flow':inner('plain',()=>[head('受付の流れ'),...['調べる','試す','広げる'].flatMap((t,i)=>[ai(84+i*310,160,240,80),text(t,110+i*310,185,190,30,{level:'h4',colorTone:'onAccent'}),...(i<2?[arrow(328+i*310,190,58)]:[])]),text(say,84,300,888,60,{level:'h4'})]),
+};
 module.exports=(names=Object.keys(cases),size='wide',design={})=>{
  const [width,height]=sample.sizes[size],sx=width/1056,sy=height/594;
  return {version:1,width,height,title:'架空の改善報告',design:{template:'business',font:'gothic',line:'normal',...design},pages:names.map(name=>{
-  const c=cases[name];return {title:name,...(c.plain?{background:'#ffffff',...(name.startsWith('cover')?{role:'cover'}:{})}:{tone:'bg'}),...(c.type?{slideType:c.type}:c.body?{slideType:'message.explanation'}:{}),blocks:c.blocks().map(b=>({...b,x:Math.round(b.x*sx),y:Math.round(b.y*sy),w:Math.round(b.w*sx),h:Math.max(b.h,Math.round(b.h*Math.min(1,sy)))}))};
+  const c=cases[name]??shaped[name];return {title:name,...(c.plain?{background:'#ffffff',...(name.startsWith('cover')?{role:'cover'}:{})}:{tone:'bg'}),...(c.type?{slideType:c.type}:c.body?{slideType:'message.explanation'}:{}),blocks:c.blocks().map(b=>({...b,x:Math.round(b.x*sx),y:Math.round(b.y*sy),w:Math.round(b.w*sx),h:Math.max(b.h,Math.round(b.h*Math.min(1,sy)))}))};
  })};
 };
-Object.assign(module.exports,{names:Object.keys(cases),sizes:sample.sizes,photo});
+Object.assign(module.exports,{names:Object.keys(cases),shaped:Object.fromEntries(Object.entries(shaped).map(([k,c])=>[k,c.want])),sizes:sample.sizes,photo});
