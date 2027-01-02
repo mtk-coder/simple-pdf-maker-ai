@@ -284,6 +284,10 @@ def main():
         sys.exit("You have hit your usage limit")
     if "失敗" in notes:
         sys.exit("stream error at C:/private/path")
+    if "道具が間に合わない" in notes:
+        sys.exit("Error: required MCP servers failed to initialize: slide: timed out handshaking with MCP server after 30s")
+    if "道具がない" in notes:
+        sys.exit("Error: required MCP servers failed to initialize: slide: program not found")
     if "遅い" in notes:
         time.sleep(60)
     if "mcp_servers.slide.command" in settings:

@@ -8,7 +8,7 @@ import contextlib, json, os, re, subprocess, tempfile, threading, time
 import ai, claude
 
 LOGIN_TIMEOUT = 600
-CHECK_TIMEOUT = 15
+CHECK_TIMEOUT = 30
 NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
@@ -24,9 +24,8 @@ class Codex:
 
     def run(self, *args, timeout=CHECK_TIMEOUT):
         # 利用者の資料のフォルダーにある設定を拾わないよう、関係のない場所で動かす。
-        done = subprocess.run([*self.find(), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              cwd=tempfile.gettempdir(), timeout=timeout, **NO_WINDOW)
-        return done.returncode, done.stdout.decode("utf-8", "replace")
+        code, out = ai.ask([*self.find(), *args], timeout, stderr=subprocess.STDOUT, cwd=tempfile.gettempdir())
+        return code, out.decode("utf-8", "replace")
 
     def status(self):
         """auth は none、chatgpt、apikey、other、unknown のどれか。"""

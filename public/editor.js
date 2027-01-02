@@ -1042,7 +1042,7 @@
   catch(e){if(signal.aborted)throw e;throw Object.assign(Error('アプリのサーバーに接続できません。起動しているか確認してください。'),{stop:true})}
   const result=await r.json().catch(()=>({}));
   if(Number.isFinite(result.cost))spent.push(result.cost);
-  if(!r.ok)throw Object.assign(Error(result.error||'AIの処理に失敗しました。'),{stop:['unavailable','limit','login','changed'].includes(result.code),connect:['unavailable','login','changed'].includes(result.code)});
+  if(!r.ok)throw Object.assign(Error(result.error||'AIの処理に失敗しました。'),{stop:['unavailable','limit','login','changed','busy','prepare'].includes(result.code),connect:['unavailable','login','changed'].includes(result.code)});
   return result;
  }
  // 書いた指示のうち、設定の変更で済むものを案にする。全ページの修正でも1回だけ聞くので、資料全体の設定は1つに決まる。なければ null。

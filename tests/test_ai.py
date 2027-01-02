@@ -1,6 +1,9 @@
+import errno
 import http.client
+import io
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -10,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import ai
+import editor
 import slide_tools
 from editor import Handler
 
@@ -178,7 +182,7 @@ class GenerateTest(unittest.TestCase):
             self.assertEqual("生成した表題1", ai.generate(request())["blocks"][1]["text"])
 
     def test_unreadable_feature_list_never_exposes_tools(self):
-        for command in ([sys.executable, "-c", "raise SystemExit(2)"], [sys.executable, "-c", "print('x')"], ["no-such-codex"]):
+        for command in ([sys.executable, "-c", "raise SystemExit(2)"], [sys.executable, "-c", "print('x')"]):
             with self.subTest(command):
                 self.assertEqual(ai.UNRELATED, ai.disabled_features(command, None))
         with mock.patch.object(ai, "disabled_features", return_value=["no_such_feature"]), self.assertRaises(ai.AIError) as caught:
@@ -225,8 +229,9 @@ class GenerateTest(unittest.TestCase):
 
     def test_timeout_and_cancel_stop_the_process(self):
         real = ai.subprocess.Popen
-        for options, error in ((dict(timeout=.5), ai.AIError), (dict(cancelled=lambda: True), ai.Cancelled)):
-            started = []
+        started = []
+        for options, error in ((dict(timeout=.5), ai.AIError), (dict(cancelled=lambda: bool(started)), ai.Cancelled)):
+            started.clear()
 
             def spawn(*args, **kwargs):
                 process = real(*args, **kwargs)
@@ -237,6 +242,120 @@ class GenerateTest(unittest.TestCase):
                 ai.generate(request("遅い"), **options)
             self.assertEqual(1, len(started))
             self.assertIsNotNone(started[0].poll())
+
+
+TOOLS = dict(method="tools", design={"template": "ビジネス", "lineHeight": 1.5, "margin": 64, "levels": {k: {"use": k, "size": 20} for k in ai.LEVELS}})
+SLEEPER = [sys.executable, "-c", "import time;time.sleep(30)"]
+
+
+class BusyTest(unittest.TestCase):
+    """PCが混んでいるときに、違う理由を出さず、AIを黙って2回呼ばない。"""
+    def setUp(self):
+        for patch in (mock.patch.object(ai, "codex_command", lambda: FAKE), mock.patch.object(sys, "stderr", new_callable=io.StringIO)):
+            self.log = patch.start()
+            self.addCleanup(patch.stop)
+
+    def fails(self, note="表紙", **options):
+        with self.assertRaises(ai.AIError) as caught:
+            ai.generate(request(note, **TOOLS), **options)
+        return caught.exception
+
+    def test_slow_codex_is_not_called_old(self):
+        started, real = [], ai.subprocess.Popen
+
+        def spawn(command, *args, **kwargs):
+            started.append(command)
+            return real(command, *args, **kwargs)
+        with mock.patch.object(ai, "codex_command", lambda: SLEEPER), mock.patch.object(ai, "FEATURES_TIMEOUT", .3), mock.patch.object(ai.subprocess, "Popen", spawn):
+            error = self.fails()
+        self.assertEqual("busy", error.code)
+        self.assertIn("Codexの応答に時間がかかっています", str(error))
+        self.assertNotIn("古い", str(error))
+        asked = [c for c in started if c[0] == sys.executable]
+        self.assertEqual([SLEEPER + ["features", "list"]] * 2, asked, "確認だけを1回やり直し、生成は始めない")
+        self.assertIn("[AI] stage=features kind=TimeoutExpired", self.log.getvalue())
+
+    def test_one_slow_answer_is_asked_again(self):
+        real, calls = ai.ask, []
+
+        def ask(command, timeout, **options):
+            calls.append(command)
+            if len(calls) == 1:
+                raise ai.subprocess.TimeoutExpired("x", 1)
+            return real(command, timeout, **options)
+        with mock.patch.object(ai, "ask", ask):
+            self.assertTrue(ai.generate(request("表紙", **TOOLS))["blocks"])
+        self.assertEqual(2, len(calls))
+
+    def test_old_missing_and_short_of_memory_stay_apart(self):
+        with mock.patch.object(ai, "disabled_features", return_value=["no_such_feature"]):
+            self.assertIn("古い", str(self.fails()))
+        with mock.patch.object(ai, "codex_command", lambda: ["no-such-codex"]):
+            error = self.fails()
+            self.assertEqual("unavailable", error.code)
+            self.assertIn("インストール", str(error))
+        with mock.patch.object(ai, "ask", side_effect=OSError(errno.ENOMEM, "private")):
+            error = self.fails()
+            self.assertEqual("busy", error.code)
+            self.assertNotIn("private", str(error) + self.log.getvalue())
+
+    def test_slow_tools_are_told_from_missing_ones(self):
+        self.assertEqual("busy", self.fails("道具が間に合わない").code)
+        self.assertEqual("unavailable", self.fails("道具がない").code)
+
+    def test_cancel_while_checking_never_starts_the_work(self):
+        real, started = ai.subprocess.Popen, []
+
+        def spawn(command, *args, **kwargs):
+            started.append("exec" in command)
+            return real(command, *args, **kwargs)
+        with mock.patch.object(ai.subprocess, "Popen", spawn), self.assertRaises(ai.Cancelled):
+            ai.generate(request("表紙", **TOOLS), cancelled=lambda: True)
+        self.assertNotIn(True, started)
+
+    def test_result_survives_a_process_that_ends_late(self):
+        """ツールのサーバーが一時フォルダーの中で終わるのが遅れても、できた紙面を返し、後でフォルダーを消す。"""
+        made, real = [], ai.tempfile.mkdtemp
+
+        def mkdtemp(*args, **kwargs):
+            made.append(Path(real(*args, **kwargs)))
+            return str(made[-1])
+        with mock.patch.object(ai.CodexRun, "server", str(Path(__file__).with_name("late_server.py"))), mock.patch.object(ai.tempfile, "mkdtemp", mkdtemp):
+            self.assertTrue(ai.generate(request("表紙", **TOOLS))["blocks"])
+        deadline = time.monotonic() + 30
+        while made[0].exists() and time.monotonic() < deadline:
+            time.sleep(.1)
+        self.assertFalse(made[0].exists())
+
+    def test_pc_failures_say_whether_the_work_had_started(self):
+        with mock.patch.object(ai.tempfile, "mkdtemp", side_effect=OSError(errno.ENOSPC, "private")):
+            error = self.fails()
+        self.assertEqual("prepare", error.code)
+        self.assertIn("まだ始めていません", str(error))
+        with mock.patch.object(ai, "parse_parts", side_effect=PermissionError(13, "private")):
+            error = self.fails()
+        self.assertEqual("receive", error.code)
+        self.assertIn("使われていることがあります", str(error))
+        self.assertIn("[AI] stage=receive kind=PermissionError number=13", self.log.getvalue())
+        self.assertNotIn("private", self.log.getvalue())
+
+    def test_a_locked_result_is_read_again_without_calling_ai_again(self):
+        real, reads, started = Path.read_text, [], []
+        popen = ai.subprocess.Popen
+
+        def read(path, *args, **kwargs):
+            if path.name == "parts.json":
+                reads.append(1)
+                if len(reads) < 3:
+                    raise PermissionError(13, "locked")
+            return real(path, *args, **kwargs)
+
+        def spawn(command, *args, **kwargs):
+            started.append("exec" in command)
+            return popen(command, *args, **kwargs)
+        with mock.patch.object(Path, "read_text", read), mock.patch.object(ai.subprocess, "Popen", spawn):
+            self.assertTrue(ai.generate(request("表紙", **TOOLS))["blocks"])
+        self.assertEqual((3, 1), (len(reads), started.count(True)))
 
 
 class PartEditTest(unittest.TestCase):
@@ -290,6 +409,29 @@ class EndpointTest(unittest.TestCase):
             self.assertEqual(403, self.post(body, **{"Content-Type": "text/plain"}).getresponse().status)
             self.assertEqual(400, self.post(b"{").getresponse().status)
             generate.assert_not_called()
+
+    def raw(self, sent, close=False):
+        """本文の一部だけを送り、返事を読む。宣言した長さは、送った分より長い。"""
+        port = self.server.server_port
+        with socket.create_connection(("127.0.0.1", port), timeout=20) as s:
+            s.sendall(f"POST /api/ai/page HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {len(sent) + 50}\r\n\r\n".encode() + sent)
+            if close:
+                s.shutdown(socket.SHUT_WR)
+            answer = b"".join(iter(lambda: s.recv(65536), b""))
+        return json.loads(answer.split(b"\r\n\r\n", 1)[1])
+
+    def test_slow_cut_and_broken_bodies_have_their_own_reasons(self):
+        with mock.patch.object(ai, "generate") as generate, mock.patch.object(editor, "BODY_TIMEOUT", .5), mock.patch.object(sys, "stderr", new_callable=io.StringIO) as log:
+            slow, cut = self.raw(b'{"private":'), self.raw(b'{"private":', close=True)
+            broken = json.loads(self.post(b'{"private":').getresponse().read())
+            generate.assert_not_called()
+        self.assertEqual(["slow", "cut", "request"], [r["code"] for r in (slow, cut, broken)])
+        self.assertIn("時間がかかっています", slow["error"])
+        self.assertIn("途中で切れました", cut["error"])
+        self.assertIn("再読込", broken["error"])
+        lines = [line for line in log.getvalue().splitlines() if line.startswith("[AI]")]
+        self.assertEqual(["TimeoutError", "EOFError", "JSONDecodeError"], [line.split("kind=")[1].split()[0] for line in lines])
+        self.assertNotIn("private", log.getvalue())
 
     def test_reports_errors_as_json(self):
         with mock.patch.object(ai, "generate", side_effect=ai.AIError("limit", "上限です")):

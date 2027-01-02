@@ -50,7 +50,9 @@ const notice=(tab,text)=>watch(tab,()=>tab.locator('#notice').filter({hasText:te
 const idle=tab=>watch(tab,()=>tab.locator('#busy').isHidden(),'生成が終わらない');
 async function run(name,test){
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'pdf-maker-test-'));
- const server=spawn(process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['tests/fake_server.py','--port','0'],{stdio:['ignore','pipe','ignore']});
+ const server=spawn(process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['tests/fake_server.py','--port','0'],{stdio:['ignore','pipe','pipe']});
+ // 失敗の段階と種類だけの記録。ほかの出力は出さない。
+ require('node:readline').createInterface({input:server.stderr}).on('line',s=>{if(s.startsWith('[AI] '))console.error(s)});
  let browser;
  try{
   const url=await new Promise((ok,bad)=>{server.stdout.once('data',s=>ok(s.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0]));server.once('exit',bad);server.once('error',bad)});

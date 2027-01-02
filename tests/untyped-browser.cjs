@@ -36,6 +36,10 @@ run('untyped pages: new ones use tools, old ones keep their method through add, 
  await tab.click('#adoptAll');await notice('採用しました');assert.deepEqual(await methods(),['前','前','前','tools','tools']);
  await tab.click('#revertAll');await notice('全ページを生成前に戻しました');assert.deepEqual(await methods(),['前','前','前','tools','tools']);
 
+ // PCが混んでいる知らせなら、理由と次にすることを出し、残りのページは始めない。同時に進む3ページだけで止まる。
+ {const kept=await saved();await tab.route('**/api/ai/page',r=>r.fulfill({status:502,contentType:'application/json',body:JSON.stringify({error:'Codexの応答に時間がかかっています。',code:'busy'})}));
+  requests.length=0;await tab.click('#generateAll');await notice('Codexの応答に時間がかかっています');assert.equal(requests.length,3);assert.deepEqual(await saved(),kept);await tab.unroute('**/api/ai/page')}
+
  // 失敗したら、もう一方の方法で作り直さずに、元のまま知らせる。
  for(const [n,message] of [[2,'AIの返答を読み取れませんでした'],[4,'紙面を完成できませんでした']]){
   await openPage(n);await note('壊れた返答');const kept=await saved();requests.length=0;
