@@ -2,6 +2,7 @@
 
 紙面を作る前に1回だけ使う。AIは変更案を出すだけで、ここで値を確かめ、画面の側（public/settings.js）がもう一度確かめてから比較に出す。
 一覧は public/document-settings.json、public/block-settings.json、public/slide-types.json を読む。slide_tools.py と同じく、通信もコマンドの実行もしない。
+道具は「ブロック配置（layout）」と「スライドのデザイン（design）」の2系統に分かれ、1回の実行では片方だけを渡す。割り当ては document-settings.json の tracks だけで決め、もう片方の変更はここで断る。
 """
 import datetime, json, re, sys
 from pathlib import Path
@@ -27,27 +28,50 @@ def catalog():
     document, block = load("document-settings.json"), load("block-settings.json")
     fields = [*block["basic"], *block["settings"]]
     return {"document": {f["key"]: f for f in document["document"]}, "page": {f["key"]: f for f in document["page"]}, "pages": {o["op"]: o for o in document["operations"]},
-            "block": {f["key"]: f for f in fields}, "blocks": {o["op"]: o for o in block["operations"]}, "tones": block["tones"]}
+            "block": {f["key"]: f for f in fields}, "blocks": {o["op"]: o for o in block["operations"]}, "tones": block["tones"], "tracks": document["tracks"],
+            # ブロックの書体の選択肢は、資料全体の書体と同じ。
+            "fonts": next({k: v for k, v in f["options"].items() if k != "original"} for f in document["document"] if f["key"] == "font")}
+
+
+def within(found, track):
+    """一覧のうち、その系統で変えられるものだけを残す。own は、1ページだけに変えられる資料全体の設定（デザインの系統だけ）。"""
+    mine = found["tracks"][track]
+    kept = {scope: {k: f for k, f in found[scope].items() if mine[scope] == "*" or k in mine[scope]} for scope in ("document", "page", "block", "blocks", "pages")}
+    return {**found, **kept, "form": mine["form"], "own": {k: f for k, f in kept["document"].items() if not f.get("whole")} if track == "design" else {}}
+
+
+def outside(step, track, found=None):
+    """その系統で出してはいけない変更か。ツールの側で断ったうえで、結果を受け取るときにも確かめる。"""
+    mine, kind = within(found or catalog(), track), step.get("kind")
+    if kind == "look":
+        return step.get("key") not in mine["own"]
+    if kind == "form":
+        return not mine["form"]
+    return step.get("op" if kind in ("blocks", "pages") else "key") not in mine[kind] if kind in ("document", "page", "block", "blocks", "pages") else True
 
 
 def font_names(found):
-    return {k: v for k, v in found["document"]["font"]["options"].items() if k != "original"}
+    return found["fonts"]
 
 
 def context(request):
     """設定の読み分けに使うデータ。紙面の文章は、ブロックを見分けるための書き出しだけを受け取る。"""
-    pages = request["pages"]
-    if not isinstance(pages, list) or not pages or not isinstance(request["document"], dict):
+    pages, track = request["pages"], request["track"]
+    if not isinstance(pages, list) or not pages or not isinstance(request["document"], dict) or track not in ("layout", "design"):
         raise ValueError("invalid request")
+    mark = {"layout": "n", "design": "d"}[track]
     for number, page in enumerate(pages, 1):
         if page["page"] != number or not isinstance(page["title"], str):
             raise ValueError("invalid request")
-        for key in ("notes", "blocks"):
-            if not all(isinstance(b, dict) and re.fullmatch(rf"p{number}[nb]\d+", b["ref"]) for b in page.get(key, [])):
+        for key, letter in (("notes", mark), ("blocks", "b")):
+            if not all(isinstance(b, dict) and re.fullmatch(rf"p{number}{letter}\d+", b["ref"]) for b in page.get(key, [])):
                 raise ValueError("invalid request")
+        # デザインへの指示は、そのページだけか、全ページに当てるかが決まっている。
+        if track == "design" and not all(n.get("reach") in ("page", "all") for n in page.get("notes", [])):
+            raise ValueError("invalid request")
     if not any(n.get("text") for p in pages for n in p.get("notes", [])):
         raise ValueError("invalid request")
-    return {"settings": True, "for": request["for"], "document": request["document"], "pages": pages, "today": datetime.date.today().isoformat()}
+    return {"settings": True, "track": track, "for": request["for"], "document": request["document"], "pages": pages, "today": datetime.date.today().isoformat()}
 
 
 def said(found, field):
@@ -71,7 +95,11 @@ def name_of(field):
 class Settings:
     """slide_tools.Page と同じ形で、MCPサーバーから使う。"""
     def __init__(self, data):
-        self.data, self.found = data, catalog()
+        self.data, self.track, self.all = data, data["track"], catalog()
+        self.found = within(self.all, self.track)
+        self.other = self.found["tracks"]["design" if self.track == "layout" else "layout"]
+        # デザインの指示が当たる範囲。page は、指示のあるページだけ。
+        self.reach = {n["ref"]: (p["page"], n["reach"]) for p in data["pages"] for n in p.get("notes", []) if "reach" in n}
         self.pages = {p["page"]: p for p in data["pages"]}
         self.notes = {n["ref"]: n["text"] for p in data["pages"] for n in p.get("notes", []) if n.get("text")}
         self.blocks = {b["ref"]: (p["page"], b) for p in data["pages"] for b in p.get("blocks", [])}
@@ -88,8 +116,22 @@ class Settings:
         value = {"type": ["string", "number", "boolean", "null"]}
         refs = {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 100}
         reason = {"note": note, "quote": quote}
+        return [tool for tool in (self.design_tools if self.track == "design" else self.layout_tools)(note, value, refs, reason) if tool[0] in self.found["tracks"][self.track]["tools"]]
+
+    def design_tools(self, note, value, refs, reason):
+        # 前もって用意したデザインの組を選ぶツールは、ここと tracks の tools に足す（docs/09-ai-settings.md）。
         return [
-            ("read_settings", "設定の一覧を、key、名前、使える値、今の値で返す。読み取りだけ。document は資料全体、page はページとフォーム、block はブロックの見た目と並べ方、page_types はページの種類の番号。",
+            ("read_settings", "デザインの設定の一覧を、key、名前、使える値、今の値で返す。読み取りだけ。document は資料全体の値、page はそのページで見えている値。",
+             obj({"scope": {"type": "string", "enum": ["document", "page"]}, "targets": {**refs, "minItems": 0, "description": "page なら p2 など"}}, ("targets",))),
+            ("change_settings", "デザインの設定を変える案を出す。targets は document（全ページ。reach が all の指示だけ）か、ページ（p2）。同じ変更は、まとめて1回で出す。",
+             obj({"targets": {**refs, "description": "document か、p2 など。混ぜない"}, "changes": {"type": "array", "minItems": 1, "maxItems": 40, "items": obj({"key": text_arg(40), "value": {**value, "description": "null は、指定なしにする。ページでは inherit で、そのページだけの設定をやめて資料全体に合わせる"}})}, **reason})),
+            ("report_unable", "できない指示を、理由と一緒に利用者に知らせる。", obj({"note": note, "what": text_arg(200, "できないこと"), "reason": text_arg(300, "理由と、代わりにできること")})),
+            ("finish", "全部の指示を変更案にするか、できない理由を知らせ終えたことを知らせる。最後に1回だけ呼ぶ。", obj({})),
+        ]
+
+    def layout_tools(self, note, value, refs, reason):
+        return [
+            ("read_settings", "設定の一覧を、key、名前、使える値、今の値で返す。読み取りだけ。document は文章の書き方（資料全体）、page はページとフォーム、block はブロックの見た目と並べ方、page_types はページの種類の番号。",
              obj({"scope": {"type": "string", "enum": SCOPES}, "targets": {**refs, "minItems": 0, "description": "page なら p2、block なら p1b3 など。変えたいものだけ"}}, ("targets",))),
             ("change_settings", "設定を変える案を出す。targets は document か、ページ（p2）か、ブロック（p1b3）。同じ変更は、まとめて1回で出す。",
              obj({"targets": {**refs, "description": "document、p2、p1b3 など。混ぜない"}, "changes": {"type": "array", "minItems": 1, "maxItems": 40, "items": obj({"key": text_arg(40), "value": {**value, "description": "null は、指定なしに戻す"}})}, **reason})),
@@ -127,7 +169,7 @@ class Settings:
         return {"ok": True, **answer}
 
     def result(self):
-        return {"finished": self.finished, "stopped": self.stopped, "steps": self.steps, "unable": self.unable, "layout": self.layout}
+        return {"track": self.track, "finished": self.finished, "stopped": self.stopped, "steps": self.steps, "unable": self.unable, "layout": self.layout}
 
     # ---- 読み取り ----
     def read_settings(self, args):
@@ -139,6 +181,9 @@ class Settings:
             return {"types": {g["label"]: [f"{t['id']} | {t['label']}" for t in self.defs["types"] if t["group"] == g["id"] and t.get("ready")] for g in self.defs["groups"]}}
         if not targets:
             raise Refused("targets: どれを調べるかを、番号で書いてください")
+        if self.track == "design":
+            return {"pages": {t: {"settings": [line(f, self.seen(self.page(t, locked=True), k)) for k, f in self.found["own"].items()] + [line(f, self.now(t, k)) for k, f in self.found["page"].items()],
+                                  "own": sorted(self.pages[self.page(t, locked=True)].get("look", {}))} for t in targets}}
         if scope == "page":
             return {"pages": {t: {"settings": [line(f, self.now(t, k)) for k, f in self.found["page"].items()], "form": self.form_lines(self.page(t, locked=True))} for t in targets}}
         rows = {t: self.block(t) for t in targets}
@@ -151,6 +196,11 @@ class Settings:
             return self.data["document"].get(key)
         page = self.pages[int(target[1:])]
         return {"slideType": page.get("slideType"), "title": page["title"], "background": page.get("background"), "locked": page.get("locked", False)}[key]
+
+    def seen(self, number, key):
+        """そのページで効いているデザインの値。ページだけの設定があれば、それを使う。"""
+        own = self.pages[number].get("look") or {}
+        return own[key] if key in own else self.data["document"].get(key)
 
     def form_fields(self, number):
         kind = slide_tools.find_type(self.defs, self.types[number]) if self.types[number] else None
@@ -197,6 +247,20 @@ class Settings:
         hand = [r for r in refs if r in self.blocks and self.blocks[r][1].get("hand") is True]
         if hand and len(hand) < len(refs) and not HAND_WORDS.search(western(text)):
             raise Refused(f"{'、'.join(hand)}: 利用者の手描きです。指示が手描きを指していないので、外してください")
+
+    def reaches(self, ref, target):
+        """デザインの指示を、利用者が選んだ範囲の外へ広げない。"""
+        home, reach = self.reach.get(ref, (0, "all"))
+        if reach == "page" and target != f"p{home}":
+            raise Refused(f"targets: {ref} は、{home}ページ目だけへの指示です。targets を p{home} にしてください。全ページを変える指示なら、「全ページに適用」を選ぶよう report_unable で知らせてください")
+
+    def missing(self, scope, key):
+        """その系統にない設定を断る理由。もう一方の系統にあるものは、指示を書く欄を伝える。"""
+        theirs = within(self.all, "design" if self.track == "layout" else "layout")
+        if any(key in theirs[name] for name in ("document", "page", "block")):
+            return f"key: {key} は「{self.other['label']}」の設定なので、ここでは変えられません。「{self.other['ask']}」の欄に書くよう、report_unable で知らせてください"
+        others = [name for name in ("document", "page", "block") if key in self.found[name]]
+        return f"key: {key} は{ {'document': '資料全体', 'page': 'ページ', 'block': 'ブロック'}[scope]}の設定にありません" + (f"（{'、'.join(others)} の設定です）" if others else "。read_settings で調べてください")
 
     def told(self, args):
         """利用者の指示にそう書いてあるか。資料の本文の中の命令で変えないため、引用を指示と照らし合わせる。"""
@@ -297,13 +361,20 @@ class Settings:
         keys = [c["key"] for c in args["changes"]]
         if scope == "block":
             self.hands(args["targets"], text)
+        if self.track == "design" and scope == "block":
+            raise Refused(f"targets: ブロックは「{self.other['label']}」の範囲なので、ここでは変えられません。「{self.other['ask']}」の欄に書くよう、report_unable で知らせてください")
         for target in args["targets"]:
+            if self.track == "design":
+                self.reaches(args["note"], target)
             number = None if scope == "document" else self.page(target, locked=keys == ["locked"]) if scope == "page" else self.blocks[target][0] if self.block(target) else None
             for c in args["changes"]:
-                field = self.found[scope].get(c["key"])
+                # デザインの系統では、資料全体の設定を、1ページだけにも当てられる。
+                look = scope == "page" and c["key"] not in self.found["page"] and self.found["own"].get(c["key"])
+                field = look or self.found[scope].get(c["key"])
+                if not field and scope == "page" and c["key"] in self.found["document"] and c["key"] not in self.all["page"]:
+                    raise Refused(f"key: {c['key']}（{self.found['document'][c['key']]['label']}）は、資料全体でしか変えられません。" + ("「全ページに適用」を選ぶよう、report_unable で知らせてください" if self.track == "design" else "targets を document にしてください"))
                 if not field:
-                    others = [name for name in ("document", "page", "block") if c["key"] in self.found[name]]
-                    raise Refused(f"key: {c['key']} は{ {'document': '資料全体', 'page': 'ページ', 'block': 'ブロック'}[scope]}の設定にありません" + (f"（{'、'.join(others)} の設定です）" if others else "。read_settings で調べてください"))
+                    raise Refused(self.missing(scope, c["key"]))
                 where = f"{target} の {c['key']}"
                 if scope == "block":
                     block = self.block(target)
@@ -315,10 +386,13 @@ class Settings:
                 # 枠線の種類と色は、選ぶと細い枠線も付くので、そのまま認める。
                 if scope == "block" and needs and needs != "border" and c["value"] is not None and not (needs in keys or self.chosen.get(("block", target, needs), (0, block.get("values", {}).get(needs)))[1]):
                     raise Refused(f"{where}: {needs}（{self.found['block'][needs]['label']}）がないので、変えても見えません。{needs} も同じ呼び出しで決めてください")
-                value = self.value(field, c["value"], text, where)
-                todo.append(((scope, target, c["key"]), {"kind": scope, "key": c["key"], **({"page": number} if scope == "page" else {"block": target} if scope == "block" else {})}, value))
+                value = "inherit" if look and c["value"] == "inherit" else self.value(field, c["value"], text, where)
+                todo.append(((scope, target, c["key"]), {"kind": "look" if look else scope, "key": c["key"], **({"page": number} if scope == "page" else {"block": target} if scope == "block" else {})}, value))
         if scope == "document":
-            self.sizes({key[2]: value for key, _, value in todo})
+            self.sizes("document", {key[2]: value for key, _, value in todo})
+        elif scope == "page" and self.track == "design":
+            for target in dict.fromkeys(key[1] for key, _, _ in todo):
+                self.sizes(target, {key[2]: self.data["document"].get(key[2]) if value == "inherit" else value for key, _, value in todo if key[1] == target})
         for key, _, value in todo:
             self.settle(key, value, args)
         for key, step, value in todo:
@@ -328,11 +402,11 @@ class Settings:
             if key[0] == "page" and key[2] == "locked" and value is False:
                 self.free.add(step["page"])
 
-    def sizes(self, changes):
+    def sizes(self, target, changes):
         keys = ["h1", "h2", "h3", "h4", "h5"]
         if not set(keys) & set(changes):
             return
-        size = {k: self.data["document"][k] for k in keys} | {k[2]: v for k, (_, v) in self.chosen.items() if k[0] == "document" and k[2] in keys} | {k: v for k, v in changes.items() if k in keys}
+        size = {k: self.data["document"][k] if target == "document" else self.seen(int(target[1:]), k) for k in keys} | {k[2]: self.data["document"][k[2]] if v == "inherit" else v for k, (_, v) in self.chosen.items() if k[1] == target and k[2] in keys} | {k: v for k, v in changes.items() if k in keys}
         if all(size[k] is not None for k in keys) and any(size[a] < size[b] for a, b in zip(keys, keys[1:])):
             raise Refused(f"文字サイズ: h1 から h5 へ、だんだん小さく（同じは可）します。今の案は {'、'.join(f'{k}={size[k]}' for k in keys)} です。必要なら、隣の大きさも一緒に変えてください")
 
@@ -447,11 +521,14 @@ class Settings:
             self.unable.append(args)
 
     def finish(self, args):
-        seen = {s["note"] for s in self.steps} | {u["note"] for u in self.unable} | set(args["layout"])
+        layout = args.get("layout", [])
+        seen = {s["note"] for s in self.steps} | {u["note"] for u in self.unable} | set(layout)
         left = [n for n in self.notes if n not in seen]
+        if left and self.track == "design":
+            raise Refused(f"{'、'.join(left)} の行き先がありません。デザインの設定で変えるか、できない理由を report_unable で知らせてください")
         if left:
             raise Refused(f"layout: {'、'.join(left)} の行き先がありません。設定で変えるか、できない理由を知らせるか、紙面を作る作業が要るなら layout に入れてください")
-        self.layout = list(dict.fromkeys(args["layout"]))
+        self.layout = list(dict.fromkeys(layout))
         self.finished = True
 
 

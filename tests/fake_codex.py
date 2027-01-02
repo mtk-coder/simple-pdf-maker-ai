@@ -125,6 +125,8 @@ def untyped(tools, data, notes):
         return
     if "壊れた" in notes:
         return
+    if "get_page_input" in tools.names:
+        tools("get_page_input")
     if "置き直し" in notes:
         # 今の文章をそのまま置き直す。「元を示して」があれば元の番号を付け、「書き直し」なら言葉を変える。見た目の指示は1つ目だけに当てる。
         kinds = {k: (lambda v: v == "true") if s["type"] == "boolean" else float if s["type"] == "number" else str for k, s in tools.schemas["put_text"]["properties"]["style"]["properties"].items()}
@@ -169,6 +171,7 @@ def sort_out(settings, data):
     if "読み分けで失敗" in text:
         sys.exit("stream error at C:/private/path")
     tools, layout = Tools(settings), []
+    design = "layout" not in tools.schemas["finish"]["properties"]
     for n in notes:
         calls = re.findall(r"\[\[(\w+) (\{.*?\})\]\]", n["text"])
         for name, args in calls:
@@ -177,10 +180,12 @@ def sort_out(settings, data):
             if not answer["ok"]:
                 print(answer, file=sys.stderr)
                 tools("report_unable", note=n["ref"], what=name, reason=answer.get("error", "断られました"))
-        if not calls or "紙面も" in n["text"]:
+        if design and not calls:
+            tools("report_unable", note=n["ref"], what=n["text"][:40], reason="合うデザインの設定がないため")
+        elif not design and (not calls or "紙面も" in n["text"]):
             layout.append(n["ref"])
     if "読み分けで終わらない" not in text:
-        tools("finish", layout=layout)
+        tools("finish", **({} if design else {"layout": layout}))
 
 
 def home(name):

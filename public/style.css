@@ -1399,8 +1399,96 @@ article {
     font-size: 12px
 }
 
-#noteBox p {
+#noteBox p,
+#designBox p {
     margin: 4px 0 0
+}
+
+/* ブロック配置は赤、スライドのデザインは青。線の色で、どちらの指示かを見分ける */
+#designBox {
+    margin-top: 10px;
+    padding-top: 6px;
+    border-top: 1px solid #e2e2e2
+}
+
+#designHead {
+    color: var(--act-dark)
+}
+
+.panel #askLayout,
+.panel #askDesign {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    margin: 4px 0 6px;
+    border-left: 4px solid var(--note)
+}
+
+.panel #askDesign {
+    border-left-color: var(--act)
+}
+
+.asked-done,
+#ownDesign {
+    font-size: 12px;
+    color: #444
+}
+
+.asked-done button,
+#ownDesign button {
+    min-height: 26px;
+    margin-left: 6px;
+    padding: 1px 8px;
+    font-size: 12px
+}
+
+#threeColors {
+    display: flex;
+    flex: 1;
+    gap: 6px
+}
+
+.panel .run #generateDesign {
+    flex: none;
+    align-self: flex-end;
+    white-space: normal;
+    width: 96px
+}
+
+.panel #threeColors label {
+    flex: 1;
+    margin: 0;
+    font-size: 12px
+}
+
+.panel #threeColors input {
+    display: block;
+    width: 100%;
+    margin-top: 2px
+}
+
+.run {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px
+}
+
+.run button {
+    flex: 1;
+    padding-inline: 2px
+}
+
+#generate small {
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 400
+}
+
+#allTrackLabel {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    font-size: 12px
 }
 
 .panel #noteLayers,
@@ -1955,7 +2043,7 @@ dialog textarea {
     width: 100%;
     aspect-ratio: 80 / 44;
     border-radius: 2px;
-    background: #f6f6f6
+    background: var(--sketch-base, #f6f6f6)
 }
 
 .picker-types [aria-current=true] {
@@ -1984,35 +2072,43 @@ dialog textarea {
     margin: 6px 0 0
 }
 
+.type-sketch {
+    background: var(--sketch-base, transparent)
+}
+
 .tone1 {
-    fill: #175f86
+    fill: var(--sketch-main, #175f86)
 }
 
 .tone3 {
-    fill: #fff
+    fill: var(--sketch-base, #fff)
 }
 
 .tone2 {
-    fill: #c6cbd0
+    fill: var(--sketch-pale, #c6cbd0)
 }
 
 .stroke1, .stroke2, .stroke3 {
     fill: none;
-    stroke: #175f86;
+    stroke: var(--sketch-main, #175f86);
     stroke-width: 2
 }
 
 .stroke2 {
-    stroke: #c6cbd0
+    stroke: var(--sketch-pale, #c6cbd0)
 }
 
 .stroke3 {
-    stroke: #fff
+    stroke: var(--sketch-base, #fff)
 }
 
 .tone4 {
     fill: none;
-    stroke: #175f86
+    stroke: var(--sketch-main, #175f86)
+}
+
+#asked li.asked-words {
+    list-style: none
 }
 
 #typeForm {
@@ -2264,28 +2360,19 @@ dialog textarea {
 
 /* 低い画面では、選んだブロックの設定が見えるように、上の段を詰める */
 @media(max-height:860px) {
+    .panel #askLayout,
+    .panel #askDesign {
+        min-height: 0;
+        height: 34px
+    }
+
     .panel #noteLayers,
     .panel #layers {
         height: 58px
     }
 
-    #ask .send {
-        grid-template-columns: 1fr 1fr
-    }
-
     #ask .send .primary {
         min-height: 40px
-    }
-
-    #ask .send #generateRange {
-        padding-inline: 2px;
-        font-size: 12.5px;
-        line-height: 1.25;
-        white-space: normal
-    }
-
-    #ask .send p {
-        grid-column: 1 / -1
     }
 
     .block-head .hint {

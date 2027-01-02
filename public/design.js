@@ -25,9 +25,15 @@
     cool:{light:['#65389f','#0d9298','#3d1b52','#2f6e1f','#8a74e2','#083900'],dark:['#9457bd','#308319','#86da73','#cd8ff9','#93fef7','#33a6a0']},
   };
   function seriesOf(design){
-    const set=chartSets[design.theme?.chartColors];if(!set)return series;
+    // 系列の色を選んでいればそれを、3色を変えていれば3色から導いた色を使う。
+    const set=chartSets[design.theme?.chartColors];if(!set)return design.theme?.colorSet?T.series(colorsOf(design)):series;
     const {bg,surface}=colorsOf(design),least=list=>Math.min(...list.flatMap(c=>[T.contrast(c,bg),T.contrast(c,surface)]));
     return least(set.light)>=least(set.dark)?set.light:set.dark;
+  }
+  // 増えた、減った、合計の色。意味のある色なので、3色から導かず、3色を変えても同じ色合いを保つ。背景との差だけを3以上に直す。
+  function signsOf(design){
+    const list=seriesOf(design);if(!design.theme?.colorSet||chartSets[design.theme.chartColors])return list;
+    const c=colorsOf(design),clear=h=>T.adjust(h,[c.bg,c.surface],3);return [clear(series[0]),clear(series[1]),clear(c.muted)];
   }
   // 強調しない棒の色。muted を背景色に混ぜて淡くする。透かすと、後ろの目盛り線が見えてしまう。
   const restColor=colors=>'#'+[1,3,5].map(i=>Math.round(parseInt(colors.muted.slice(i,i+2),16)*.62+parseInt(colors.bg.slice(i,i+2),16)*.38).toString(16).padStart(2,'0')).join('');
@@ -166,12 +172,59 @@
   }
   // ブロックごとの設定を、テーマの見た目に重ねる。設定のない項目は、テーマのまま。
   const look=(doc,p,b)=>{const {box,...rest}=L.css(b,colorsOf(of(doc,p)),k=>fonts[k].family);return {box:{...shapeLook(doc,p,b),...box},...rest}};
-  // 固定したページは、固定した時点の設定を使い続ける。
-  const of=(doc,p)=>p.locked&&p.design?p.design:doc.design;
+  // 固定したページは、固定した時点の設定を使い続ける。このページだけの設定（ownDesign）があれば、資料全体の設定に重ねる。
+  const of=(doc,p)=>p.locked&&p.design?p.design:p.ownDesign?overlay(doc.design,p.ownDesign):doc.design;
+  // ---- このページだけのデザイン ----
+  // 変えた項目だけを持つ。文字サイズは5つを1組で持つ。theme の null は、資料全体で選んだ設定を、このページでは外す印。
+  // ground は、ベースの色を選ぶ前の背景。資料の色に合わせていなかったページを、元に戻すために使う。
+  const sizeKeys=Object.keys(levels),plainKeys={template:templates,font:fonts,line:lines};
+  function overlay(design,own){
+    const given={...design.theme,...own.theme};for(const k of Object.keys(given))if(given[k]===null)delete given[k];
+    if(T.three.some(k=>own.theme&&k in own.theme))given.colorSet=1;
+    const {theme:gone,...rest}=design,theme=T.normalize(given);
+    return {...rest,...Object.fromEntries(Object.keys(plainKeys).filter(k=>own[k]).map(k=>[k,own[k]])),...(own.sizes?{sizes:own.sizes}:{}),...(theme?{theme}:{})};
+  }
+  // 正しい値だけを残す。1つもなければ null。
+  function normalizeOwn(own){
+    if(own===null||typeof own!=='object')return null;
+    const out={};for(const [k,list] of Object.entries(plainKeys))if(has(list,own[k]))out[k]=own[k];
+    if(own.sizes&&JSON.stringify(normalizeSizes(own.sizes))===JSON.stringify(Object.fromEntries(sizeKeys.map(k=>[k,own.sizes[k]]))))out.sizes=normalizeSizes(own.sizes);
+    const given=own.theme!==null&&typeof own.theme==='object'?own.theme:{},{colorSet,...theme}=T.normalize(given)??{};
+    for(const f of T.fields)if(Object.hasOwn(given,f.key)&&given[f.key]===null)theme[f.key]=null;
+    if(Object.keys(theme).length)out.theme=theme;
+    if(!Object.keys(out).length)return null;
+    if(T.isHex(own.ground)&&theme.bgColor)out.ground=own.ground;
+    return out;
+  }
+  // このページだけの設定を1つ変える。undefined は資料全体に合わせる、null は指定なしにする。文字サイズは、5つの値を1組で渡す（key は sizes）。
+  // 使えない値なら false を返し、何も変えない。
+  function setOwn(doc,p,key,value){
+    const own=JSON.parse(JSON.stringify(p.ownDesign??{})),unset=value===undefined;let good;
+    if(key==='sizes'){if(unset||JSON.stringify(value)===JSON.stringify(doc.design.sizes))delete own.sizes;else own.sizes=value;good=n=>JSON.stringify(n?.sizes)===JSON.stringify(own.sizes)}
+    else if(has(plainKeys,key)){if(unset)delete own[key];else own[key]=value;good=n=>n?.[key]===own[key]}
+    else if(T.field(key)){
+      const v=value===false?null:value;own.theme={...own.theme};if(unset)delete own.theme[key];else own.theme[key]=v;good=n=>JSON.stringify(n?.theme?.[key])===JSON.stringify(own.theme[key]);
+    }else return false;
+    if(!good(normalizeOwn(own)))return false;
+    if(key==='bgColor'){
+      if(value&&!p.tone){own.ground=p.background;p.tone='bg'}
+      else if(!value&&own.ground){p.background=own.ground;delete p.tone;delete own.ground}
+    }
+    const next=normalizeOwn(own);if(next)p.ownDesign=next;else delete p.ownDesign;return true;
+  }
+  // このページだけに決めてある項目の名前。文字サイズは、5つとも入れる。
+  const ownKeys=p=>{const o=p.ownDesign;return !o?[]:[...Object.keys(plainKeys).filter(k=>o[k]),...(o.sizes?sizeKeys:[]),...Object.keys(o.theme??{})]};
+  // 資料全体に合わせ直す。keys を省くと全部。合わせ直した項目を返す。
+  function followDocument(doc,p,keys=ownKeys(p)){
+    const gone=ownKeys(p).filter(k=>keys.includes(k));
+    for(const k of new Set(gone.map(k=>sizeKeys.includes(k)?'sizes':k)))setOwn(doc,p,k,undefined);
+    return gone;
+  }
   // テーマの色を重ねた配色。デザインの指定も色の設定もない資料では null。
-  const palette=design=>{const base=templates[design.template].colors,custom=['mainColor','accentColor','bgColor'].some(k=>design.theme?.[k]);return base||custom?T.colors(base??templates.business.colors,design.theme):null};
+  // grounds は、背景と面のほかに文字が載りうる色。紙面に模様を敷くデザインを足すときに渡す。
+  const palette=(design,grounds)=>{const base=templates[design.template].colors,custom=['mainColor','accentColor','bgColor'].some(k=>design.theme?.[k]);return base||custom?T.colors(base??templates.business.colors,design.theme,grounds):null};
   // 部品の配色。デザインの指定がない資料では、ビジネスの配色を使う。
-  const colorsOf=design=>palette(design)??templates.business.colors;
+  const colorsOf=(design,grounds)=>palette(design,grounds)??templates.business.colors;
   // 文字に使う色。メインとアクセントは、背景の上で読める濃さに直したものを使う。
   const textColor=(colors,tone)=>colors[tone+'Text']??colors[tone];
   const toneColor=(colors,key,tone)=>key==='color'?textColor(colors,tone)??textColor(colors,tone==='onHighlight'?'onAccent':'accent'):colors[tone]??colors.accent;
@@ -192,9 +245,9 @@
     }
     return doc;
   }
-  function lock(doc,p){p.design=JSON.parse(JSON.stringify(doc.design));p.locked=true;
+  function lock(doc,p){p.design=JSON.parse(JSON.stringify(of(doc,p)));p.locked=true;
     // 資料名と、表紙かどうかも、固定した時点のものを使い続ける。ページ番号だけは今の番号を出す。
-    if(doc.design.theme)p.frame={title:doc.title,cover:isCover({...doc,pages:doc.pages.map(q=>q===p?{...q,frame:undefined}:q)},doc.pages.indexOf(p))};
+    if(p.design.theme)p.frame={title:doc.title,cover:isCover({...doc,pages:doc.pages.map(q=>q===p?{...q,frame:undefined}:q)},doc.pages.indexOf(p))};
   }
   function unlock(p){delete p.locked;delete p.design;delete p.frame}
   // 表紙。種類が「タイトル（表紙）」のページ。そのページがない資料では、種類を選んでいない1ページ目。
@@ -230,6 +283,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
+  const exports={overlay,normalizeOwn,setOwn,ownKeys,followDocument,signsOf,templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

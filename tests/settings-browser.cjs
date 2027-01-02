@@ -9,9 +9,9 @@ const three=()=>doc(sheet('表紙',text(100,'架空の製品の案内',{level:'h
 const call=(name,args)=>`[[${name} ${JSON.stringify(args)}]]`,change=(targets,changes)=>call('change_settings',{targets:[].concat(targets),changes:Object.entries(changes).map(([key,value])=>({key,value}))});
 const scenes={
  // 資料全体の設定だけの指示。紙面は作り直さず、ほかのページの見本も見られ、1回で戻る。
- async document({tab,saved,load,note,notice,requests,shot,pdfState}){
-  await load(three());await note('全体を青系にして '+change('document',{mainColor:'#1d4ed8',pageNumber:'footerRight'}));const before=await saved();
-  await tab.click('#generate');await notice('設定だけの指示なので、本文と配置は変えていません');assert.equal(requests.length,0);
+ async document({tab,saved,load,wish,notice,requests,shot,pdfState}){
+  await load(three());await wish('全体を青系にして '+change('document',{mainColor:'#1d4ed8',pageNumber:'footerRight'}));const before=await saved();
+  await tab.click('#generate');await notice('配置への指示がないので、本文と配置は変えていません');assert.equal(requests.length,0);
   const plan=await tab.textContent('#plan');assert.match(plan,/資料全体（固定したページを除く全ページ）/);assert.match(plan,/メイン.*→.*#1d4ed8/);assert.match(plan,/ページ番号.*指定なし（出さない）.*→.*フッター 右/);assert.match(plan,/影響するページ：1、2、3/);assert.match(plan,/指示「全体を青系に/);
   const now=await saved();assert.deepEqual(now.pages,before.pages);assert.deepEqual(now.design,before.design);
   await shot('settings-compare');
@@ -22,33 +22,33 @@ const scenes={
   // 保存したJSONに案は入らない。再読込しても案は残る。
   const [file]=await Promise.all([tab.waitForEvent('download'),tab.click('#save')]);assert.doesNotMatch(await fs.readFile(await file.path(),'utf8'),/settingPlan/);
   await tab.reload();assert.ok(await tab.locator('#plan').isVisible());
-  await tab.click('#adopt');await notice('設定の変更を採用しました');const after=await saved();assert.equal(after.design.theme.mainColor,'#1d4ed8');assert.equal(after.design.theme.pageNumber,'footerRight');assert.ok(!after.settingPlan);assert.ok(after.pages[0].blocks.find(b=>b.note).done);
+  await tab.click('#adopt');await notice('設定の変更を採用しました');const after=await saved();assert.equal(after.design.theme.mainColor,'#1d4ed8');assert.equal(after.design.theme.pageNumber,'footerRight');assert.ok(!after.settingPlan);assert.ok(after.pages[0].asks.design.done);
   const clean=x=>JSON.parse(JSON.stringify(x,(k,v)=>k==='id'?undefined:v));
   assert.deepEqual(after.pages.map(p=>p.blocks.filter(b=>!b.note).map(b=>[b.text,b.x,b.y,b.w,b.h])),before.pages.map(p=>p.blocks.filter(b=>!b.note).map(b=>[b.text,b.x,b.y,b.w,b.h])));
   await tab.click('#undo');const back=await saved();assert.deepEqual(back.design,before.design);assert.ok(back.settingPlan);await tab.click('#discard');const end=await saved();assert.ok(!end.settingPlan);assert.deepEqual(clean(end.pages),clean(before.pages));assert.ok(await tab.locator('#compare').isHidden());
  },
  // ページとブロック。元の設定と1つずつ照らす。
- async scope({tab,saved,load,note,notice,shot}){
-  await load(three());await note('このページだけ背景を薄い灰色に '+change('p1',{background:'#f1f3f5'}));await note('この見出しを中央に '+change('p1b1',{align:'center'}));
+ async scope({tab,saved,load,note,wish,notice,shot}){
+  await load(three());await wish('このページだけ背景を薄い灰色に '+change('p1',{background:'#f1f3f5'}),false);await note('この見出しを中央に '+change('p1b1',{align:'center'}));
   await tab.click('#generate');await notice('設定の変更案');const plan=await tab.textContent('#plan');assert.match(plan,/1ページ目だけ/);assert.match(plan,/文字「架空の製品の案内」 の文字の揃え/);assert.match(plan,/影響するページ：1/);
   await shot('settings-page');await tab.click('#adopt');const now=await saved();assert.equal(now.pages[0].background,'#f1f3f5');assert.deepEqual(now.pages[0].blocks[0].look,{align:'center'});assert.ok(now.pages.slice(1).every(p=>p.background==='#ffffff'));assert.ok(!now.design?.theme);
  },
  // 紙面も作る指示と混ざったとき。設定の変更と紙面の案を一緒に採用し、1回で戻る。設定だけをやめることもできる。
- async mixed({tab,saved,load,note,notice,requests,shot}){
-  await load(three());await note('全体を青系にして、紙面も作り直して '+change('document',{mainColor:'#1d4ed8'}));const before=await saved();
-  await tab.click('#generate');await notice('紙面の修正案と一緒に採用します');assert.equal(requests.length,1);assert.match(requests[0].applied.join(),/資料全体の色（メイン）：.*#1d4ed8/);assert.equal(requests[0].design.theme.mainColor??requests[0].design.colors?.accent,'#1d4ed8');
+ async mixed({tab,saved,load,note,wish,notice,requests,shot}){
+  await load(three());await note('会議用に、である調にして、紙面も作り直して '+change('document',{tone:'である'}));await wish('全体を青系に '+change('document',{mainColor:'#1d4ed8'}));const before=await saved();
+  await tab.click('#generate');await notice('紙面の修正案と一緒に採用します');assert.equal(requests.length,1);assert.match(requests[0].applied.join(),/資料全体の文体：.*である/);assert.match(JSON.stringify(requests[0].design.theme),/である/);assert.doesNotMatch(JSON.stringify(requests[0].design),/#1d4ed8/);
   assert.match(await tab.locator('#panes figure').nth(1).textContent(),/生成した表題/);await shot('settings-mixed');
-  await tab.click('#adopt');await notice('設定の変更と、1ページ目の修正案を採用しました');let now=await saved();assert.equal(now.design.theme.mainColor,'#1d4ed8');assert.match(now.pages[0].blocks.map(b=>b.text).join(),/生成した表題/);assert.ok(now.pages[0].before);
+  await tab.click('#adopt');await notice('設定の変更と、1ページ目の修正案を採用しました');let now=await saved();assert.equal(now.design.theme.mainColor,'#1d4ed8');assert.ok(now.design.theme.tone);assert.match(now.pages[0].blocks.map(b=>b.text).join(),/生成した表題/);assert.ok(now.pages[0].before);
   await tab.click('#undo');now=await saved();assert.deepEqual(now.design,before.design);assert.ok(now.settingPlan&&now.pages[0].candidate);
   await tab.click('#dropPlan');now=await saved();assert.ok(!now.settingPlan&&now.pages[0].candidate);await tab.click('#undo');await tab.click('#discard');now=await saved();assert.ok(!now.settingPlan&&!now.pages[0].candidate);
  },
  // 全ページ。設定は1回だけ聞くので、ページごとの案が食い違わない。やり直しは、選んだページの紙面だけ。
- async all({tab,saved,load,note,notice,openPage,requests}){
+ async all({tab,saved,load,note,wish,notice,openPage,requests}){
   const asked=[];tab.on('request',r=>{if(r.url().endsWith('/api/ai/settings'))asked.push(r.postDataJSON())});
-  await load(three());await note('全体を青系に '+change('document',{mainColor:'#1d4ed8'}));await openPage(2);await note('全体を緑系に '+change('document',{mainColor:'#15803d'}));await openPage(3);await note('見やすく作り直して');const before=await saved();
-  await tab.click('#generateAll');await notice('3ページの修正案');assert.equal(asked.length,1);assert.equal(requests.length,3);assert.match(await tab.textContent('#plan'),/もう別の値に決めています/);
+  await load(three());await note('短くして');await wish('全体を青系に '+change('document',{mainColor:'#1d4ed8'}));await openPage(2);await note('短くして');await wish('全体を緑系に '+change('document',{mainColor:'#15803d'}));await openPage(3);await note('見やすく作り直して');const before=await saved();
+  await tab.click('#generateAll');await notice('3ページの修正案');assert.deepEqual(asked.map(a=>a.track),['layout','design']);assert.equal(requests.length,3);assert.match(await tab.textContent('#plan'),/もう別の値に決めています/);
   assert.deepEqual(new Set(requests.map(r=>JSON.stringify(r.design))).size,1);const first=await saved();
-  await openPage(3);await tab.click('#redoAi');await notice('修正案');assert.equal(asked.length,1);assert.equal(requests.length,4);assert.deepEqual((await saved()).settingPlan,first.settingPlan);
+  await openPage(3);await tab.click('#redoAi');await notice('3ページ目の修正案');assert.equal(asked.length,2);assert.equal(requests.length,4);assert.deepEqual((await saved()).settingPlan,first.settingPlan);
   await tab.click('#adoptAll');const now=await saved();assert.equal(now.design.theme.mainColor,'#1d4ed8');assert.ok(now.pages.every(p=>!p.candidate));await tab.click('#undo');assert.deepEqual((await saved()).design,before.design);
  },
  // ページの操作。消すときは採用の前にもう一度確かめ、断れば何も変わらない。
@@ -78,13 +78,13 @@ const scenes={
   await note('読み分けで遅い');const before=await saved();await tab.click('#generate');await tab.locator('#busy').waitFor();await tab.waitForTimeout(500);await tab.click('#cancelAi');await tab.locator('#busy').waitFor({state:'hidden'});assert.deepEqual(await saved(),before);
  },
  // ロゴは、ページにある画像から作る。用紙の大きさは、固定したページにも及ぶ。
- async logo({tab,saved,load,note,notice}){
+ async logo({tab,saved,load,wish,notice}){
   const d=three();d.pages[0].blocks.push({type:'image',x:500,y:800,w:200,h:100,src:PHOTO});d.pages[2].locked=true;await load(d);
-  await note('この画像をロゴにして、横向きに '+change('document',{logo:'p1b3',paper:'A4 横'}));await tab.click('#generate');await notice('設定の変更案');assert.match(await tab.textContent('#plan'),/ロゴ.*→.*あり/);await tab.click('#adopt');
+  await wish('この画像をロゴにして、横向きに '+change('document',{logo:'p1b3',paper:'A4 横'}));await tab.click('#generate');await notice('デザインの変更案');assert.match(await tab.textContent('#plan'),/ロゴ.*→.*あり/);await tab.click('#adopt');
   const now=await saved();assert.deepEqual([now.width,now.height],[1123,794]);assert.ok(now.assets[now.design.theme.logo.id].startsWith('data:image/'));assert.ok(await tab.locator('#stage .frame-item img').count());await tab.reload();assert.ok((await saved()).assets[now.design.theme.logo.id]);
  },
  // 手描きペンの線。指示した設定だけが変わり、指示がなければ、ほかの設定や紙面を変えても描いたまま残る。
- async hand({tab,saved,load,note,notice,requests,shot}){
+ async hand({tab,saved,load,note,wish,notice,requests,shot}){
   const sign=M.fromHand([[[450,700],[470,740],[490,700]],[[510,705]],[[530,700],[530,740]]],'#1b2634',4),d=three();d.pages[0].blocks.push({...sign,colorTone:'text'});await load(d);
   const ink=p=>p.blocks.filter(b=>b.type==='ink'),was=ink((await saved()).pages[0])[0],shape=b=>['points','starts','x','y','w','h','hand','stroke'].map(k=>b[k]);
   // 「全部の文字」には、手で書いた字を含めない。
@@ -94,8 +94,8 @@ const scenes={
   const plan=await tab.textContent('#plan');assert.match(plan,/手描き（3本） の線の太さ.*4.*→.*16/);assert.match(plan,/透明度（％）.*→.*60/);await shot('settings-hand');
   await tab.click('#adopt');let b=ink((await saved()).pages[0])[0];assert.deepEqual([b.color,b.stroke,b.look],['#ffcc00',16,{clear:60}]);assert.deepEqual([b.points,b.starts,b.hand],[was.points,was.starts,true]);await tab.click('#undo');await tab.click('#discard');assert.deepEqual(shape(ink((await saved()).pages[0])[0]),shape(was));
   // 設定と紙面の両方を変えても、手描きの形と大きさは変わらない。大きさの指示は設定で済んでいるので、もう一度は変えさせない。
-  await load(d);await note('本文を大きくして、紙面も作り直して '+change('document',{h3:22}));await tab.click('#generate');await notice('紙面の修正案と一緒に採用します');
-  const sent=requests[0].blocks.filter(q=>q.hand);assert.deepEqual(sent.map(q=>q.keep),[true]);assert.match(requests[0].applied.join(),/文字サイズ（本文）/);
+  await load(d);await note('サインを太くして、紙面も作り直して '+change('p1b3',{stroke:4,clear:10}));await wish('本文を大きく '+change('document',{h3:22}));await tab.click('#generate');await notice('紙面の修正案と一緒に採用します');
+  const sent=requests[0].blocks.filter(q=>q.hand);assert.deepEqual(sent.map(q=>q.keep),[true]);assert.match(requests[0].applied.join(),/手描き.*透明度/);
   const made=ink((await saved()).pages[0].candidate)[0];for(const k of ['points','starts','w','h','hand','stroke','color'])assert.deepEqual(made[k],was[k],k);await tab.click('#adopt');assert.equal(ink((await saved()).pages[0]).length,1);
   // 消すのは、消す指示があるときだけ。1回で戻る。
   await load(d);await note('サインを消して '+call('arrange_blocks',{op:'delete',blocks:['p1b3']}));await tab.click('#generate');await notice('設定の変更案');await tab.click('#adopt');assert.equal(ink((await saved()).pages[0]).length,0);await tab.click('#undo');assert.deepEqual(shape(ink((await saved()).pages[0])[0]),shape(was));

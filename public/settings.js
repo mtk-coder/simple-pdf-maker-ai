@@ -104,18 +104,41 @@
   }
   const can=(b,f)=>f.types.includes(b.type)&&(!L.fields[f.key]||L.supports(b,f.key))&&!(b.type==='part'&&f.kind==='color'&&f.key!=='borderColor'&&!D.colorFields(b).some(c=>c.key===colorKey(b,f)));
 
+  // ---- 2つの系統（ブロック配置とスライドのデザイン） ----
+  // 割り当ては document-settings.json の tracks だけで決める。サーバーと同じ決まりで、画面の側でも範囲の外の変更を断る。
+  const tracks=defs.tracks,mine=(track,scope,key)=>tracks[track][scope]==='*'||tracks[track][scope].includes(key);
+  const allows=(track,s)=>{
+    if(!Object.hasOwn(tracks,track))return false;
+    if(s.kind==='look')return track==='design'&&mine('design','document',s.key)&&!document.get(s.key)?.whole;
+    if(s.kind==='form')return tracks[track].form;
+    return ['document','page','block','blocks','pages'].includes(s.kind)&&mine(track,s.kind,['blocks','pages'].includes(s.kind)?s.op:s.key);
+  };
+  // 右パネルの指示欄。まだ反映していない文だけを返す。
+  const ask=(p,track)=>{const a=p.asks?.[track];return a&&!a.done&&a.text.trim()?a:null};
+  // そのページに、その系統への言葉の指示があるか。紙面に置いた指示は、ブロック配置への指示。
+  const asked=(p,track)=>Boolean(ask(p,track))||track==='layout'&&pending(p).some(spoken);
+  // このページで見えているデザインの値。
+  const ofPage=(doc,p,f)=>{const d=D.of(doc,p);return f.at==='sizes'?d.sizes[f.key]:f.at==='design'?d[f.key]:d.theme?.[f.key]};
+
   // ---- AIへ渡す内容 ----
   // 番号は、ページが p2、その中のブロックと指示が p2b3、p2n4。後ろの数は p.blocks の並びの番号なので、そのまま引ける。
   const round=b=>Object.fromEntries(['x','y','w','h'].map(k=>[k,Math.round(b[k])]));
-  function set(doc){return Object.fromEntries([...document.values()].flatMap(f=>{const v=ofDocument(doc,f);return v===undefined?[]:[[f.key,f.kind==='logo'?'あり':v]]}))}
-  function request(doc,targets,mode,part=null){
-    return {mode:'settings',for:mode,document:set(doc),width:doc.width,height:doc.height,margin:D.margin(doc.width,doc.design),colors:D.colorsOf(doc.design),
+  function set(doc,track){return Object.fromEntries([...document.values()].filter(f=>mine(track,'document',f.key)).flatMap(f=>{const v=ofDocument(doc,f);return v===undefined?[]:[[f.key,f.kind==='logo'?'あり':v]]}))}
+  // デザインの実行には、デザインへの指示と、デザインの値と、ロゴにできる画像だけを渡す。紙面の文章と、ブロック配置への指示は渡さない。
+  function request(doc,targets,mode,track,part=null){
+    return {mode:'settings',track,for:mode,document:set(doc,track),width:doc.width,height:doc.height,margin:D.margin(doc.width,doc.design),colors:D.colorsOf(doc.design),
       pages:doc.pages.map((p,i)=>{
         const out={page:i+1,title:p.title,...(p.locked?{locked:true}:{}),...(p.slideType?{slideType:p.slideType}:{}),background:p.background};
+        if(track==='design'){
+          const look=Object.fromEntries(D.ownKeys(p).map(k=>{const f=document.get(k),v=ofPage(doc,p,f);return [k,f.kind==='logo'&&v?'あり':v??null]}));
+          if(Object.keys(look).length&&!p.locked)out.look=look;
+          const a=ask(p,'design');if(!targets.includes(i)||p.locked||!a)return out;
+          return {...out,notes:[{ref:`p${i+1}d0`,kind:'ask',text:a.text,reach:a.all?'all':'page'}],blocks:p.blocks.flatMap((b,k)=>b.type==='image'?[{ref:`p${i+1}b${k+1}`,type:'image',name:nameOf(b),...round(b)}]:[])};
+        }
         if(!targets.includes(i)||p.locked)return out;
-        const seen=new Set(P.visible(finished(p)));
+        const seen=new Set(P.visible(finished(p))),a=ask(p,'layout');
         return {...out,input:T.current(p),
-          notes:p.blocks.flatMap((b,k)=>b.note&&!b.done?[{ref:`p${i+1}n${k+1}`,kind:b.type==='ink'?'pen':b.type,...round(b),...(spoken(b)?{text:words(b)}:{})}]:[]),
+          notes:[...(a?[{ref:`p${i+1}n0`,kind:'ask',text:a.text}]:[]),...p.blocks.flatMap((b,k)=>b.note&&!b.done?[{ref:`p${i+1}n${k+1}`,kind:b.type==='ink'?'pen':b.type,...round(b),...(spoken(b)?{text:words(b)}:{})}]:[])],
           blocks:p.blocks.flatMap((b,k)=>!seen.has(b)?[]:[{ref:`p${i+1}b${k+1}`,type:b.type,name:nameOf(b),...round(b),...(isHand(b)?{hand:true}:{}),...(b.pin?{pin:true}:{}),...(b.group?{group:b.group}:{}),...(part?{target:part.includes(b)}:{}),
             values:Object.fromEntries([...blocks.values()].flatMap(f=>{const v=['x','y','w','h','text'].includes(f.key)||!can(b,f)?undefined:ofBlock(b,f);return v===undefined||v===false?[]:[[f.key,v]]}))}])};
       })};
@@ -143,6 +166,11 @@
     if(f.key==='title')doc.title=v.trim();
     else if(f.key==='paper')resize(doc,...v.split(',').map(Number));
     else doc.design[f.key]=v;
+  }
+  // このページだけのデザイン。inherit は、資料全体に合わせる。
+  function setLook(doc,p,f,v){
+    if(f.whole||f.at==='doc'||v===null&&f.fixed)throw new No('資料全体でしか変えられないため');
+    if(!D.setOwn(doc,p,f.key,v==='inherit'?undefined:v))throw new No('使えない値のため');
   }
   function setPage(doc,p,f,v){
     if(f.key==='locked'){if(typeof v!=='boolean')throw new No('使えない値のため');if(v&&!p.locked)D.lock(doc,p);else if(!v)D.unlock(p);return}
@@ -215,7 +243,8 @@
     const skip=(what,reason)=>failed.push({what,reason});
     const attempt=(what,f)=>{try{f()}catch(e){if(!(e instanceof No))throw e;skip(what,e.message)}};
     const pageOf=(s,free=false)=>{const p=first[s.page-1];if(!p)throw new No('ページがないため');if(p.locked&&!free)throw new No('固定したページのため。先に「固定を外す」が要ります');return p};
-    const steps=plan.steps,kind=k=>steps.filter(s=>s.kind===k);
+    // 系統の印がある変更は、その系統の範囲だけを使う。印のない、以前に作った案は、そのまま使う。
+    const steps=plan.steps.filter(s=>{if(s.track===undefined||allows(s.track,s))return true;skip('範囲の外の変更',`「${tracks[s.track]?.label??'不明な系統'}」では変えられない設定のため`);return false}),kind=k=>steps.filter(s=>s.kind===k);
     const sizes=kind('document').filter(s=>document.get(s.key)?.at==='sizes');
     // 固定を外す指示は、そのページへのほかの変更より先に当てる。固定するのは、最後に当てる。
     const lock=value=>{for(const s of kind('page').filter(s=>s.key==='locked'&&s.value===value))attempt(`${s.page}ページ目の固定`,()=>{const p=pageOf(s,true),was=p.locked===true;if(was===value)return;setPage(doc,p,pages.get('locked'),value);some.add(p);lines.push({page:at(p),label:'ページの固定',from:show({kind:'flag'},was),to:show({kind:'flag'},value),...from(s)})})};
@@ -224,7 +253,25 @@
       lines.push({page:0,label:label(f),from:show(f,before),to:show(f,now),...(f.kind==='color'?{colors:[before??D.colorsOf(source.design)[f.tone]??null,now??null]}:{}),...(f.now?{}:{later:true}),...from(s)})};
     if(sizes.length){const before={...doc.design.sizes};attempt('文字サイズ',()=>{setSizes(doc,sizes);for(const s of sizes)documentLine(document.get(s.key),before[s.key],s)})}
     for(const s of kind('document').filter(s=>!sizes.includes(s))){const f=document.get(s.key);if(f)attempt(label(f),()=>{const before=ofDocument(doc,f);setDocument(doc,f,s.value);documentLine(f,before,s)})}
-    M.withAssets(doc,doc.assets);D.apply(doc);
+    // 全ページに適用するデザインは、ページだけに決めてあった同じ項目も、資料全体に合わせる。
+    const wide=kind('document').filter(s=>s.track==='design'&&document.get(s.key)).map(s=>s.key);
+    if(wide.length)for(const p of doc.pages.filter(p=>!p.locked&&p.ownDesign)){
+      const was=new Map(wide.map(k=>[k,ofPage(doc,p,document.get(k))]));
+      for(const k of D.followDocument(doc,p,wide)){const f=document.get(k);if(!was.has(k))continue;some.add(p);lines.push({page:at(p),label:`このページだけの${label(f)}`,from:show(f,was.get(k)),to:'資料全体に合わせる'})}
+    }
+    const looks=kind('look'),lookLine=(p,f,before,s)=>{
+      const now=ofPage(doc,p,f);if(JSON.stringify(now)===JSON.stringify(before)&&s.value!=='inherit')return;some.add(p);
+      lines.push({page:at(p),label:label(f),from:show(f,before),to:s.value==='inherit'?'資料全体に合わせる':show(f,now),...(f.kind==='color'?{colors:[before??null,now??null]}:{}),...(f.now?{}:{later:true}),...from(s)});
+    };
+    // 文字サイズは、ページごとに5つの大小をまとめて確かめる。
+    for(const n of new Set(looks.map(s=>s.page))){
+      const list=looks.filter(s=>s.page===n&&document.get(s.key)?.at==='sizes');if(!list.length)continue;
+      attempt(`${n}ページ目の文字サイズ`,()=>{const p=pageOf({page:n}),before={...D.of(doc,p).sizes},next={...before};for(const s of list)next[s.key]=s.value==='inherit'?doc.design.sizes[s.key]:s.value;
+        if(!D.setOwn(doc,p,'sizes',next))throw new No('8から180までの整数で、h1からh5へ順に小さくする決まりに合わないため');for(const s of list)lookLine(p,document.get(s.key),before[s.key],s)});
+    }
+    for(const s of looks){const f=document.get(s.key);if(f&&f.at!=='sizes')attempt(`${s.page}ページ目の${label(f)}`,()=>{
+      const p=pageOf(s),colored=f.kind==='color',seen=()=>ofPage(doc,p,f)??(colored?D.colorsOf(D.of(doc,p))[f.tone]:undefined),before=seen();setLook(doc,p,f,s.value);lookLine(p,f,before,s)})}
+    M.withAssets(doc,doc.assets);for(const p of doc.pages)if(p.ownDesign&&!D.normalizeOwn(p.ownDesign))delete p.ownDesign;D.apply(doc);
     for(const s of kind('page').filter(s=>s.key!=='locked')){const f=pages.get(s.key);if(f)attempt(`${s.page}ページ目の${f.label}`,()=>{
       const p=pageOf(s),was=f.key==='background'&&p.tone?null:p[f.key],shown=p[f.key];setPage(doc,p,f,s.value);D.apply(doc);if((p[f.key]??null)===(shown??null)&&was===s.value)return;
       some.add(p);lines.push({page:at(p),label:f.label,from:f.kind==='slideType'&&!shown?'AIに任せる':show(f,shown),to:f.kind==='slideType'&&!p[f.key]?'AIに任せる':show(f,p[f.key]),...(f.kind==='color'?{colors:[shown,p[f.key]]}:{}),...(f.kind==='slideType'?{later:true}:{}),...from(s)})})}
@@ -257,11 +304,12 @@
       else{if(doc.pages.length<2)throw new No('最後の1ページは消せないため');doc.pages.splice(i,1);removed.push(first.indexOf(p));some.delete(p);all.delete(p)}
       lines.push({page:at(p),label:o.label,from:'',to:s.op==='move'?`${M.clamp(Math.trunc(s.to),1,doc.pages.length)}ページ目へ`:s.op==='delete'?`「${p.title}」を消す`:'すぐ後に作る',...(o.confirm?{danger:true}:{}),...from(s)})})}
     lock(true);D.apply(doc);
-    settle(before,plan,work);
+    settle(before,plan,work);settleAsks(first,plan,work);
     return {doc,origins:doc.pages.map(p=>{const i=first.indexOf(p);return i<0?null:i}),lines,failed,removed,affected:doc.pages.flatMap((p,i)=>all.has(p)||some.has(p)?[i]:[])};
   }
   // 使い終えた指示に、反映済みの印を付ける。紙面を作り直す指示と、できなかった指示は残す。
   function settle(pages,plan,work){
+    if(plan.tracks&&!plan.tracks.includes('layout'))return; // 紙面に置いた指示は、ブロック配置への指示
     const layout=new Set(plan.layout),kept=new Set(plan.unable.map(u=>u.note));
     pages.forEach((blocks,i)=>{
       const notes=blocks.flatMap((b,k)=>b.note&&!b.done?[{b,ref:`p${i+1}n${k+1}`}]:[]),said=notes.filter(n=>spoken(n.b));if(!plan.pages.includes(i+1)||!said.length)return;
@@ -269,8 +317,20 @@
       if(!work&&said.every(n=>n.b.done))for(const n of notes)n.b.done=true;
     });
   }
+  // 右パネルの指示欄。実行できた系統の文だけを反映済みにする。文は消さない。
+  // 紙面を作り直す指示は、紙面の案を採用したとき（G.adopt）に反映済みにする。
+  function settleAsks(pages,plan,work){
+    const layout=new Set(plan.layout),kept=new Set(plan.unable.map(u=>u.note)),ran=plan.tracks??['layout'];
+    pages.forEach((p,i)=>{
+      if(!plan.pages.includes(i+1))return;
+      for(const [track,letter] of [['layout','n'],['design','d']]){
+        const a=ask(p,track),ref=`p${i+1}${letter}0`;if(!a||!ran.includes(track)||track==='layout'&&layout.has(ref))continue;
+        if(work&&track==='layout'||!kept.has(ref))a.done=true;
+      }
+    });
+  }
   // 採用の前に、もう一度確かめる変更。消すものと、守りを外すもの。
   const dangers=result=>result.lines.filter(l=>l.danger||l.label==='ページの固定'&&l.to==='オフ').map(l=>`・${l.page}ページ目: ${l.danger?l.to:'固定を外す'}`);
-  const exports={defs,document,pages,pageOps,blocks,blockOps,UNSET,spoken,nameOf,label,show,resize,align,copyStyle,cannotCopy,duplicate,copyPage,reshape,fitLook,isHand,formOf,tidyUp,cannotJoin,join,split,request,apply,dangers};
+  const exports={tracks,allows,ask,asked,ofPage,defs,document,pages,pageOps,blocks,blockOps,UNSET,spoken,nameOf,label,show,resize,align,copyStyle,cannotCopy,duplicate,copyPage,reshape,fitLook,isHand,formOf,tidyUp,cannotJoin,join,split,request,apply,dangers};
   if(node)module.exports=exports;else root.PdfSettings=exports;
 })(globalThis);

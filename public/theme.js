@@ -21,15 +21,19 @@
     if(f.type==='logo')return v!==null&&typeof v==='object'&&typeof v.id==='string'&&/^[\w-]{1,40}$/.test(v.id)&&Number.isFinite(v.ratio)&&v.ratio>=.05&&v.ratio<=50;
     return typeof v==='string'&&v.trim()!==''&&v.length<=limitOf(f);
   }
+  // 3色（ベース、メイン、アクセント）。ほかの色は、この3つから計算する。
+  const three=['bgColor','mainColor','accentColor'];
   // 正しい値だけを残す。1つもなければ null。
+  // colorSet は、3色から導く計算を使う印。3色のどれかを変えたときに付ける。印のない以前の資料は、前の計算のまま開き、見た目を変えない。
   function normalize(t){
     const out={};
     if(t!==null&&typeof t==='object')for(const f of fields)if(Object.hasOwn(t,f.key)&&valid(f,t[f.key]))out[f.key]=f.type==='logo'?{id:t.logo.id,ratio:t.logo.ratio}:t[f.key];
+    if(t?.colorSet===1&&three.some(k=>out[k]))out.colorSet=1;
     return Object.keys(out).length?out:null;
   }
   // 値を1つ変える。空にした項目は消し、全部が空なら theme ごと消す。
   function set(design,key,value){
-    const next=normalize({...design.theme,[key]:value});
+    const next=normalize({...design.theme,[key]:value,...(three.includes(key)?{colorSet:1}:{})});
     if(next)design.theme=next;else delete design.theme;
   }
 
@@ -48,8 +52,10 @@
     return to;
   }
   // テンプレートの配色に、選んだ色を重ねる。accentText と highlightText は、同じ色を文字に使うときの読める濃さ。
-  function colors(base,theme){
+  // grounds は、背景と面のほかに文字が載りうる色（模様の色など）。いくつでも渡せる。文字の色は、その全部の上で読めるものにする。
+  function colors(base,theme,grounds=[]){
     if(!theme?.mainColor&&!theme?.accentColor&&!theme?.bgColor)return base;
+    if(theme.colorSet)return derive(theme.bgColor??base.bg,theme.mainColor??base.accent,theme.accentColor??theme.mainColor??base.accent,grounds);
     const bg=theme.bgColor??base.bg,accent=theme.mainColor??base.accent;
     let surface=theme.mainColor||theme.bgColor?mix(bg,accent,.09):base.surface;
     let text=pick([base.text,'#1b2634','#ffffff'],[bg,surface]);
@@ -58,13 +64,50 @@
     const highlight=theme.accentColor??accent;
     return {bg,surface,accent,onAccent:pick(['#ffffff',text],[accent]),text,muted,highlight,onHighlight:pick(['#ffffff',text],[highlight]),accentText:adjust(accent,[bg,surface]),highlightText:adjust(highlight,[bg,surface])};
   }
+  // 3色から、1組の色を決まった計算で導く。選んだ3色（bg、accent、highlight）は変えず、読めない組み合わせでは文字の側を変える。
+  // surface はカードや表の見出しの淡い面、line は罫線と目盛り、muted は補足の文字。文字（text、muted、accentText、highlightText）は、
+  // bg、surface、grounds の全部との差を4.5以上に保つ。明るい色と暗い色が混ざり、どの色でも届かないときは、いちばん差の大きい黒か白にする。届いたかは worst で確かめられる。
+  const greys=Array.from({length:256},(_,i)=>'#'+i.toString(16).padStart(2,'0').repeat(3));
+  // 候補、黒か白、灰色の順に、全部の上で読める色を探す。どこにもなければ、差の大きい黒か白。
+  const solve=(candidates,on)=>{const c=pick(candidates,on);return reads(c,on)?c:greys.find(g=>reads(g,on))??c};
+  const derived=new Map();
+  function derive(bg,accent,highlight,grounds=[]){
+    const key=[bg,accent,highlight,...grounds].join();if(derived.has(key))return derived.get(key);
+    const dark=luminance(bg)<.18,ink=dark?mix('#ffffff',accent,.06):mix('#14181f',accent,.18);
+    let surface=mix(bg,accent,.09);
+    // メインがベースに近すぎて面が見えないときは、文字の色を混ぜる。
+    if(contrast(surface,bg)<1.06)surface=mix(bg,ink,.07);
+    let on=[bg,surface,...grounds],text=pick([ink],on);if(!reads(text,on)){surface=bg;on=[bg,...grounds];text=solve([ink],on)}
+    let muted=text;for(let t=.4;t>0;t-=.05){const c=mix(text,mix(bg,accent,.25),t);if(reads(c,on)){muted=c;break}}
+    const over=c=>pick(['#ffffff',text],[c]),word=c=>{const near=adjust(c,on);return reads(near,on)?near:text};
+    const out={bg,surface,accent,onAccent:over(accent),text,muted,line:mix(bg,mix(text,accent,.5),.3),highlight,onHighlight:over(highlight),accentText:word(accent),highlightText:word(highlight)};
+    if(derived.size>200)derived.clear();derived.set(key,out);return out;
+  }
+  // 文字の色と、載りうる色の差のうち、いちばん小さいもの。
+  const worst=(c,grounds=[])=>Math.min(...['text','muted','accentText','highlightText'].flatMap(k=>[c.bg,c.surface,...grounds].map(g=>contrast(c[k]??c.accent,g))));
+  // 色の見え方。色覚の違い（1型、2型、3型）でも比べ、2色の差はいちばん小さいものを使う。
+  const sights=[[[1,0,0],[0,1,0],[0,0,1]],[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]];
+  const seen=h=>{const c=rgb(h).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return sights.map(m=>{const [r,g,b]=m.map(row=>Math.max(0,Math.min(1,row.reduce((n,v,i)=>n+v*c[i],0)))),l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),e=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);return [.2104542553*l+.793617785*e-.0040720468*s,1.9779984951*l-2.428592205*e+.4505937099*s,.0259040371*l+.7827717662*e-.808675766*s]})};
+  const apart=(a,b)=>Math.min(...a.map((p,i)=>Math.hypot(...p.map((v,j)=>v-b[i][j]))));
+  // グラフの系列の色。1つ目がメイン、2つ目がアクセントで、残りは2色の濃淡と中間の色から、先に選んだ色といちばん見分けやすいものを順に選ぶ。
+  // どれも、背景と面との差を3以上にする。
+  const sets=new Map();
+  function series(c,count=6){
+    const key=c.bg+c.accent+c.highlight;if(sets.has(key))return sets.get(key);
+    const grounds=[c.bg,c.surface],clear=h=>adjust(h,grounds,3),main=clear(c.accent),out=[main],views=[seen(main)];
+    const add=h=>{out.push(h);views.push(seen(h))},far=h=>{const v=seen(h);return Math.min(...views.map(w=>apart(v,w)))};
+    const second=clear(c.highlight);if(far(second)>=.08)add(second);
+    const hues=[c.accent,c.highlight,mix(c.accent,c.highlight,.5),c.muted],pool=[...new Set(hues.flatMap(h=>[h,...[.2,.4,.6,.8].flatMap(t=>[mix(h,'#000000',t),mix(h,'#ffffff',t)])]))].filter(h=>reads(h,grounds,3));
+    while(out.length<count){const next=pool.map(h=>[far(h),h]).sort((a,b)=>b[0]-a[0])[0];add(next?.[0]>0?next[1]:c.text)}
+    if(sets.size>200)sets.clear();sets.set(key,out);return out;
+  }
   // 部品1つに選んだ色（design.js の partColors）を、配色に重ねる。選んでいない色はテーマのまま使い、選んだ色の上に載る文字だけを読める色に直す。
   function withOwn(c,own){
     if(!own||!Object.keys(own).length)return c;
     const bg=isHex(own.fill)?own.fill:c.bg,clear=own.surface==='transparent',surface=clear?bg:own.surface??c.surface,accent=own.accent??c.accent,text=own.text??c.text;
     let muted=c.muted;if(own.text||own.fill)for(let t=.35;t>=0;t-=.05){muted=mix(text,bg,t);if(reads(muted,[bg]))break}
     const on=pick(['#ffffff',text],[accent]);
-    return {...c,bg,surface:clear?'transparent':surface,accent,text,muted,...(own.accent?{onAccent:on,highlight:accent,onHighlight:on}:{}),accentText:adjust(accent,[bg,surface])};
+    return {...c,...(c.line?{line:mix(bg,mix(text,accent,.5),.3)}:{}),bg,surface:clear?'transparent':surface,accent,text,muted,...(own.accent?{onAccent:on,highlight:accent,onHighlight:on}:{}),accentText:adjust(accent,[bg,surface])};
   }
   // 選んだ色のままでは読みにくく、文字色を変えた組み合わせ。
   function colorWarnings(c){
@@ -178,6 +221,6 @@
     if(frame)out.drawnByApp=frame.items.map(i=>i.kind==='logo'?'ロゴ':i.text);
     return Object.keys(out).length?out:null;
   }
-  const exports={withOwn,isHex,fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,amounts,cardValue,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
+  const exports={three,derive,worst,series,adjust,withOwn,isHex,fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,amounts,cardValue,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfTheme=exports;
 })(globalThis);

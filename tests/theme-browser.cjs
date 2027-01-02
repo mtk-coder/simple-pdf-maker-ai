@@ -30,7 +30,7 @@ run('theme settings: three groups, colours, logo, header and footer, locked page
  let d=await saved();assert.equal(d.pages[0].blocks[0].fill,'#ffe600');assert.notEqual(d.pages[2].blocks[1].color,'#ffe600');
  await tab.click('#undo');assert.deepEqual(await saved(),first);await color('mainColor','#0b6b5d');await color('accentColor','#d9480f');await color('bgColor','#fffdf7');
  await tab.reload();assert.ok(await tab.locator('#panelSettings').isVisible());await tab.click('#tabPage');await openPage(2);await tab.click('#tabSettings');assert.equal(await tab.inputValue('#theme-accentColor'),'#d9480f');assert.equal((await saved()).pages[1].background,'#fffdf7');await shot('settings-look');
- await tab.click('[aria-label="背景をデザインの色に戻す"]');assert.ok(!('bgColor' in await theme()));await color('bgColor','#fffdf7');
+ await tab.click('[aria-label="ベースをデザインの色に戻す"]');assert.ok(!('bgColor' in await theme()));await color('bgColor','#fffdf7');
 
  // ロゴ、ヘッダー、フッター。表紙には出さず、選べば出る。
  await tab.click('#setFrame');await tab.setInputFiles('#theme-logo',{name:'a.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});

@@ -261,7 +261,7 @@ def choose(provider, agreed):
 
 
 def chosen_view():
-    return {"chosen": choice(), "limit": claude.BUDGET_USD, "model": claude.MODEL}
+    return {"chosen": choice(), "limit": claude.BUDGET_USD, "settings": claude.SETTINGS_USD, "model": claude.MODEL}
 
 
 def act(action, request):

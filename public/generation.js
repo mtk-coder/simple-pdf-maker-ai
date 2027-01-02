@@ -4,6 +4,8 @@
   const node=typeof module!=="undefined";
   const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
+  // ブロック配置への指示の全部。紙面に置いた指示と、右パネルの欄の文。欄の文は場所を持たないので、最後に置く。
+  const asked=p=>{const a=p.asks?.layout;return [...pending(p),...(a&&!a.done&&a.text.trim()?[{type:'ask',text:a.text}]:[])]};
   // AIが番号で位置と大きさだけを変えられる要素。表とグラフの中身は、AIに変えさせない。
   // カードに載せた画像は、ツールで組み立てるページだけで渡す。ほかの生成では、カードと一緒に残す。
   // ツールで組み立てるのは、種類を選んだページと、印（method）の付いた新しいページ。範囲指定では使わない。
@@ -13,14 +15,14 @@
   const partLabel=P.labels;
   const tidy=b=>b.type==='ink'&&Boolean(b.form)&&!b.asDrawn;
   // 種類を選んだページは、フォームの入力だけでも生成できる。目次は、ほかのページの見出しから作れる。
-  const hasWork=p=>finished(p).length>0||pending(p).length>0||Boolean(T.ready(p.slideType)&&(T.hasInput(p)||T.find(p.slideType).fromOutline));
+  const hasWork=p=>finished(p).length>0||asked(p).length>0||Boolean(T.ready(p.slideType)&&(T.hasInput(p)||T.find(p.slideType).fromOutline));
   // 利用枠を使う前に分かる不足。生成できるときは null。
   function shortage(p){
     if(!p.slideType)return null;
     const type=T.ready(p.slideType);
     if(!type)return 'この版では使えない種類です。「種類を選ぶ」で選び直してください。';
     const ranked=type.tools?.put_frame?.form==='map'; // 順番が書いてあれば、数値がなくても位置が決まる
-    if(type.numbers==='required'&&!(ranked?/[0-9０-９〇一二三四五六七八九十百千順<>＜＞→]/:/[0-9０-９〇一二三四五六七八九十百千]/).test(JSON.stringify([T.current(p),pending(p).map(b=>b.text??b.description??''),finished(p).map(b=>b.text??b.data??'')])))
+    if(type.numbers==='required'&&!(ranked?/[0-9０-９〇一二三四五六七八九十百千順<>＜＞→]/:/[0-9０-９〇一二三四五六七八九十百千]/).test(JSON.stringify([T.current(p),asked(p).map(b=>b.text??b.description??''),finished(p).map(b=>b.text??b.data??'')])))
       return `「${type.label}」には数値${ranked?'か順番（「価格の安い順に…」など）':''}が必要です。「内容を入力」か、ページ上の指示に${ranked?'':'数値を'}書いてください。`;
     if(type.assets==='required'&&!finished(p).some(b=>b.type==='image'||(b.type==='ink'&&!tidy(b))))return `「${type.label}」には画像が必要です。「＋ 画像」で追加してください。`;
     return null;
@@ -33,7 +35,7 @@
   const marked=(b,blocks)=>blocks.some(q=>!q.note&&['text','part','image'].includes(q.type)&&meets(b,q));
   // 手描きの大きさは、大きさについての指示があるときだけ変える。そのときも縦横比は保つ。
   // 大きさの指示を、もう設定の変更で反映していれば（applied）、ここでは変えない。
-  const asksSize=(p,applied=[])=>!applied.some(a=>/大きさ|文字サイズ|ページサイズ|拡大|幅|高さ/.test(a.split('：')[0]))&&pending(p).some(b=>/大き|小さ|拡大|縮小|サイズ|縮め|広げ|倍/.test(b.text??b.description??''));
+  const asksSize=(p,applied=[])=>!applied.some(a=>/大きさ|文字サイズ|ページサイズ|拡大|幅|高さ/.test(a.split('：')[0]))&&asked(p).some(b=>/大き|小さ|拡大|縮小|サイズ|縮め|広げ|倍/.test(b.text??b.description??''));
   // AIの示した枠の中央に、元の大きさのまま置く。場所が同じなら、元の値をそのまま使う。
   function handBox(b,at,area,resize){
     if(['x','y','w','h'].every(k=>Math.abs(at[k]-b[k])<=1))return {x:b.x,y:b.y,w:b.w,h:b.h};
@@ -50,13 +52,14 @@
   const theme=node?require('./theme.js'):root.PdfTheme;
   // テーマと、本文に使える縦の範囲は、設定した資料だけに入れる。設定のない資料では、渡す内容を変えない。
   function describeDesign(doc,p){
-    const {design,width}=doc,t=D.templates[design.template],frame=D.frame(doc,p),given=theme.describe(design.theme,frame);
-    return {template:t.label,guide:t.guide,colors:Object.fromEntries(Object.entries(D.palette(design)??{}).filter(([k])=>!k.endsWith('Text')&&(!/highlight/i.test(k)||design.theme?.accentColor))),font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width,design),
+    const {width}=doc,design=D.of(doc,p),t=D.templates[design.template],frame=D.frame(doc,p),given=theme.describe(design.theme,frame);
+    return {template:t.label,guide:t.guide,colors:Object.fromEntries(Object.entries(D.palette(design)??{}).filter(([k])=>!k.endsWith('Text')&&k!=='line'&&(!/highlight/i.test(k)||design.theme?.accentColor))),font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width,design),
       levels:Object.fromEntries(Object.entries(D.levels).map(([k,l])=>[k,{use:l.label,size:design.sizes[k]}])),
       ...(D.headingInset[design.theme?.headingStyle]?{headingInset:D.headingInset[design.theme.headingStyle]}:{}),
       ...(given?{theme:given}:{}),...(frame?{contentArea:{top:frame.top||D.margin(width,design),bottom:doc.height-(frame.bottom||D.margin(width,design)),clear:[frame.top,doc.height-frame.bottom]}}:{})};
   }
   function describeNote(b){
+    if(b.type==='ask')return {kind:'ask',text:b.text};
     if(b.type==='text')return {kind:'text',...box(b),text:b.text};
     const said=b.description?{description:b.description}:{};
     if(b.type==='shape')return {kind:'shape',...box(b),shape:b.shape,...said};
@@ -177,7 +180,7 @@
     const aimed=b=>part?{target:part.targets.includes(b),...(part.targets.includes(b)?{number:part.targets.indexOf(b)+1}:{})}:{};
     const number=ref=>{const b=kept.find(b=>b.type==='image'&&b.ref===ref);return b?kept.indexOf(b)+1:0};
     return {mode,...(!typed?{}:p.slideType?{slideType:p.slideType,input:T.current(p,number)}:{method:p.method}),documentTitle:doc.title,outline:doc.pages.map(q=>q.title),page:index+1,width:doc.width,height:doc.height,
-      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:pending(p).map(describeNote),...(applied.length?{applied}:{}),
+      design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:asked(p).map(describeNote),...(applied.length?{applied}:{}),
       blocks:shown(p,typed).map(b=>{
         const style=typed||part?L.describe(b):null,mark=b=>({...aimed(b),...(style?{style}:{})});
         if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
@@ -187,19 +190,20 @@
   }
 
   // 文字の下にある面の色を調べ、読めない組み合わせを直す。
-  function readable(blocks,text,colors){
+  // page は、下に何もない文字が載る、紙面の地の色。デザインの色に合わせていないページでだけ渡す。
+  function readable(blocks,text,colors,page=null){
     const dark={accent:'onAccent',highlight:'onHighlight'};
     if(text.fillTone)return dark[text.fillTone];
     const cx=text.x+text.w/2,cy=text.y+text.h/2;
     // 利用者が色を選んだ面の上では、本文と白抜きのうち、読めるほうを使う。
-    const ground=D.faceOf(text)??(own=>own?.own?.fill||own?.colors?.fill?D.faceOf(own):null)(D.under(blocks,text));
+    const below=D.under(blocks,text),ground=D.faceOf(text)??(own=>own?.own?.fill||own?.colors?.fill?D.faceOf(own):null)(below)??(below?null:page);
     if(ground)return theme.contrast(colors[text.colorTone+'Text']??colors[text.colorTone]??colors.text,ground)>=4.5?undefined:['text','onAccent'].sort((a,b)=>theme.contrast(colors[b],ground)-theme.contrast(colors[a],ground))[0];
     const under=blocks.slice(0,blocks.indexOf(text)).filter(b=>b.fillTone&&b.x<=cx&&b.x+b.w>=cx&&b.y<=cy&&b.y+b.h>=cy).at(-1);
     return dark[under?.fillTone];
   }
   // 利用者がブロックに選んだ色の引き継ぎ。中身が同じまま残ったブロックには、選んだ色を付け直す。
   // 中身が変わったもの、色についての指示があるときの文字と図形は、テーマの色のままにし、その名前を返す。部品の色はAIが変えられないので、指示があっても残す。
-  const asksColor=p=>pending(p).some(b=>/色|カラー|colou?r|(赤|青|緑|黄|黒|白|紫|橙|灰|ピンク|オレンジ|グレー)(く|に|で|の)/i.test(b.text??b.description??''));
+  const asksColor=p=>asked(p).some(b=>/色|カラー|colou?r|(赤|青|緑|黄|黒|白|紫|橙|灰|ピンク|オレンジ|グレー)(く|に|で|の)/i.test(b.text??b.description??''));
   // 中身が同じまま残ったブロックか。
   const kin=(o,n)=>n.type===o.type&&(o.type==='text'?n.text===o.text.trim():o.type==='part'?n.part===o.part&&JSON.stringify(n.data)===JSON.stringify(o.data):n.shape===o.shape&&['x','y','w','h'].every(k=>Math.abs(o[k]-n[k])<=12));
   // ブロックごとの設定の引き継ぎ。AIが元のブロックを示したもの（sources）と、中身が同じまま残ったものに付け直し、そのうえで、AIの返した変更（styles）を当てる。
@@ -241,7 +245,7 @@
       const {data,changed,rejected}=applyEdits(b,edits);edited.set(b,data);report.changes.push(...changed);report.missing.push(...rejected);
     });
     // アクセントの色は、テーマで選んだ資料だけで使える。
-    const extra=doc.design.theme?.accentColor?['highlight','onHighlight']:[];
+    const design=D.of(doc,p),extra=design.theme?.accentColor?['highlight','onHighlight']:[];
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
     const add=(b,s)=>{
       const o=before[(part?s.replaces:typed?s.source:0)-1];if(o&&b.type!=='part'&&!used.has(o))sources.set(b,o);if(s.style)styles.set(b,s.style);
@@ -284,7 +288,7 @@
     const answered=blocks.some(b=>!['shape','ink'].includes(b.type));
     for(const [original,data] of edited)if(!used.has(original)){used.add(original);const b={...M.copy(original),id:M.id(),data};blocks.push(b);slots.set(b.id,original)}
     // 図形ペンの図形と手描きの線は完成物。指示で消すと返答に書かれたもののほかは、返答から漏れても元の場所に残す。
-    const gone=pending(p).length&&Array.isArray(result?.removed)?result.removed:[];
+    const gone=asked(p).length&&Array.isArray(result?.removed)?result.removed:[];
     kept.forEach((b,i)=>{if(b.type!=='ink'||used.has(b)||gone.includes(i+1)||(part&&!part.targets.includes(b)))return;used.add(b);const same={...M.copy(b),id:M.id()};origin.set(same.id,b);blocks.push(same);slots.set(same.id,b)});
     // 手描きは、AIが後から面を敷いても隠れないように、いちばん前に置く。利用者が文字や図の後ろに回していたものは、面のすぐ前に置く。
     if(!part){
@@ -299,9 +303,9 @@
     report.recolored=carryColors(p,part?part.targets:finished(p),blocks,used,slots);
     const merge=fresh=>part?place(p,part,fresh,slots):fresh,all=merge(blocks);
     if(all.length>M.limits.blocks)throw new Error('AIの返答の要素が多すぎました。');
-    const colors=D.colorsOf(doc.design);
+    const colors=D.colorsOf(design),ground=p.tone||part||p.background===colors.bg?null:p.background;
     for(const b of blocks)if(b.type==='text'&&!b.own?.color){
-      const on=readable(all,b,colors);
+      const on=readable(all,b,colors,ground);
       if(on)b.colorTone=on;else if(['onAccent','onHighlight'].includes(b.colorTone))b.colorTone='text';
     }
     // 新しい表やグラフに置き換わった古い部品は、外れた素材に数えない。
@@ -354,10 +358,11 @@
     }
     if(report.restyled.length)findings.restyled=report.restyled.slice(0,20);
     if(report.recolored.length)findings.recolored=report.recolored.slice(0,20);
-    D.apply({design:doc.design,pages:[{blocks}]});
-    const aligned=part?blocks:align(blocks,doc.width,doc.design);
+    const design=D.of(doc,p);D.apply({design,pages:[{blocks}]});
+    const aligned=part?blocks:align(blocks,doc.width,design);
     const fitted=reflow(aligned,measure(aligned),part?part.limit:doc.height-(D.frame(doc,p)?.bottom??0));
-    const look=part?{background:p.background,...(p.tone?{tone:p.tone}:{})}:{background:p.background,tone:'bg'};
+    // 背景はスライドのデザインの範囲なので、ブロック配置では変えない。
+    const look={background:p.background,...(p.tone?{tone:p.tone}:{})};
     // 元は離れていた手描きに、文字や図の枠が重なったか。
     const all=merge(fitted),apart=finished(p).filter(b=>isHand(b)&&!marked(b,finished(p))).map(b=>JSON.stringify(b.points)),covered=all.some(b=>isHand(b)&&apart.includes(JSON.stringify(b.points))&&marked(b,all));
     return {candidate:{title:p.title,...look,blocks:M.copy(all),mode,...findings},dropped,...(covered?{covered}:{})};
@@ -396,13 +401,18 @@
     p.blocks=[...blocks,...(room?notes.slice(-room):[]).map(b=>({...b,done:true}))];
     p.background=background;
     if(tone)p.tone=tone;else delete p.tone;
+    if(p.asks?.layout?.text.trim())p.asks={...p.asks,layout:{...p.asks.layout,done:true}};
   }
   function revert(p){
     const {background,blocks,tone}=p.before;
-    Object.assign(p,{background,blocks});
-    if(tone)p.tone=tone;else delete p.tone;
+    p.blocks=blocks;
+    // このページだけのベースの色を選んでいれば、背景はデザインの側に任せる。
+    if(p.ownDesign?.theme?.bgColor){if(!tone&&!p.ownDesign.ground)p.ownDesign.ground=background}
+    else{p.background=background;if(tone)p.tone=tone;else delete p.tone}
+    // 生成前に戻すと、使った指示も、もう一度使える。
+    if(p.asks?.layout?.done)p.asks={...p.asks,layout:{text:p.asks.layout.text}};
     delete p.before;
   }
-  const exports={finished,pending,hasWork,shortage,range,request,convert,align,reflow,propose,adopt,revert};
+  const exports={finished,pending,asked,hasWork,shortage,range,request,convert,align,reflow,propose,adopt,revert};
   if(node)module.exports=exports;else root.PdfGeneration=exports;
 })(globalThis);
