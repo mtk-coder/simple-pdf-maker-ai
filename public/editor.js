@@ -207,7 +207,7 @@
   if(['underline','band','left'].includes(kind)){t.classList.add('heading-'+kind);t.style.setProperty('--accent',c.accent);if(kind==='band')t.style.color=c.onAccent;return}
   const wrap=make('div','heading-wrap heading-'+kind),deco=(name,color)=>{const e=make('i','heading-deco '+name);if(color)e.style.background=color;wrap.append(e);return e};
   Object.assign(wrap.style,{fontSize:t.style.fontSize,lineHeight:t.style.lineHeight});t.replaceWith(wrap);
-  const draw=(name,box,d,fill)=>{const svg=document.createElementNS(SVG,'svg'),shape=document.createElementNS(SVG,'path');svg.setAttribute('class','heading-deco '+name);svg.setAttribute('viewBox',box);svg.setAttribute('preserveAspectRatio','none');shape.setAttribute('d',d);shape.setAttribute('fill',fill);svg.append(shape);wrap.append(svg);return svg};
+  const draw=(name,box,d,fill,stroke,width)=>{const svg=document.createElementNS(SVG,'svg'),shape=document.createElementNS(SVG,'path');svg.setAttribute('class','heading-deco '+name);svg.setAttribute('viewBox',box);svg.setAttribute('preserveAspectRatio','none');shape.setAttribute('d',d);shape.setAttribute('fill',fill);if(stroke)for(const [k,v] of Object.entries({stroke,'stroke-width':width,'stroke-linecap':'round','stroke-linejoin':'round'}))shape.setAttribute(k,v);svg.append(shape);wrap.append(svg);return svg};
   if(kind==='tag'){deco('body',c.accent);draw('tip','0 0 16 100','M0 0L16 50L0 100Z',c.accent);t.style.color=c.onAccent}
   if(kind==='square'){deco('big',c.accent);deco('small',c.highlight)}
   if(kind==='double'){deco('thick',c.accent);deco('thin',c.accent)}
@@ -224,6 +224,20 @@
   if(kind==='penline'){deco('long',c.accent);deco('less',c.highlight)}
   if(kind==='stamp'){deco('body').style.borderColor=c.accent;t.style.color=c.accentText}
   if(kind==='angle')draw('tip','0 0 20 20','M0 1H5L12 10L5 19H0L7 10ZM8 1H13L20 10L13 19H8L15 10Z',c.accent);
+  // 季節と業種の飾り。小さい絵は grounds.js の icons を使う。
+  const art=(name,fill)=>draw('art','0 0 100 100',D.icons[name],fill);
+  if(kind==='blossom')art('blossom',c.accent);
+  if(kind==='buoy'){art('buoy',c.accent);art('ring',c.highlight)}
+  if(kind==='crystal')draw('art','0 0 100 100',D.icons.crystal,'none',c.accent,7);
+  if(kind==='tree'){art('tree',c.accent);art('star',c.highlight)}
+  if(kind==='leafline'){deco('line',c.accent);art('maple',c.highlight)}
+  if(kind==='cords'){deco('thick',c.accent);deco('thin',c.highlight);draw('tie','0 0 100 44',D.icons.knot,'none',c.accent,5)}
+  if(kind==='pulse'){deco('line',c.accent);draw('beat','0 0 70 24','M0 18H10Q15 10 20 18H25L28 21L34 2L40 23L44 18H49Q55 8 61 18H70','none',c.accent,2)}
+  if(kind==='dimension'){deco('line',c.accent);deco('tick from',c.accent);deco('tick to',c.accent);draw('arrow from','0 0 10 8','M0 4L10 0V8Z',c.accent);draw('arrow to','0 0 10 8','M10 4L0 0V8Z',c.accent)}
+  if(kind==='pencil'){deco('rubber',c.highlight);deco('metal','#b4bac1');deco('body',c.accent);draw('tip','0 0 16 6','M0 0L16 3L0 6Z','#ecd0a4');draw('lead','0 0 16 6','M10 1.9L16 3L10 4.1Z',H.mix(c.accent,'#000000',.45))}
+  if(kind==='cutlery'){deco('bar from',c.accent);deco('bar to',c.accent);draw('tools','0 0 44 10','M2 1H8Q12 1 12 5Q12 9 8 9H2M2 5H20M24 5H42Q38 .8 31 1.5V5','none',c.accent,1.5);t.style.textAlign='center'}
+  if(kind==='house'){deco('plate',c.accent);draw('home','0 0 100 100','M50 16L88 50H77V84H58V62H42V84H23V50H12Z',c.onAccent)}
+  if(kind==='tab'){deco('body',c.surface);deco('top',c.accent);deco('cursor',c.highlight)}
   // 点線と波線は、文字の長さに合わせて、点や波の数を決める。
   if(kind==='dotline'||kind==='wobble'){
    const step=kind==='dotline'?11:24,n=Math.max(3,Math.floor(Math.min(b.w-10,Math.max(...b.text.split('\n').map(l=>H.textWidth(l,b.font))))/step)),w=n*step;let d='';

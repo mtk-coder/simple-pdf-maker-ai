@@ -609,15 +609,31 @@
       const tall=side==='left'||side==='right',svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),p=document.createElementNS('http://www.w3.org/2000/svg','path');svg.setAttribute('class','card-deco');svg.setAttribute('viewBox',tall?'0 0 4 100':'0 0 100 4');svg.setAttribute('preserveAspectRatio','none');
       Object.assign(svg.style,{position:'absolute',display:'block',[side]:'0',...(tall?{top:'0',width:'4px',height:'100%'}:{left:'0',width:'100%',height:'4px'})});p.setAttribute('d',d);p.setAttribute('fill',look.line);svg.append(p);card.append(svg);
     }
+    // 季節と業種のカード。絵は、文字に届かない、上下の余白とカードの外側だけに描く。
+    const paint=(more,view,d,fill,stroke,width)=>{const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),p=document.createElementNS('http://www.w3.org/2000/svg','path');svg.setAttribute('class','card-deco');svg.setAttribute('viewBox',view);svg.setAttribute('preserveAspectRatio','none');Object.assign(svg.style,{position:'absolute',display:'block',...more});for(const [k,v] of Object.entries({d,fill,...(stroke?{stroke,'stroke-width':width,'stroke-linecap':'round'}:{})}))p.setAttribute(k,v);svg.append(p);card.append(svg)},off=marked?3:0,at=n=>px(n-off),wide=marked?'calc(100% + 6px)':'100%';
+    if(look.card==='petal'){line(1,'solid',colors.accent);paint({right:at(-7),top:at(-7),width:'24px',height:'24px'},'0 0 100 100',D.icons.blossom,second)}
+    if(look.card==='towel'){strip({left:out,right:out,top:out,height:'8px'},colors.accent);paint({left:out,top:out,width:wide,height:'8px'},'0 0 160 8',Array.from({length:8},(_,k)=>`M${k*20+10} 0h10v8h-10Z`).join(''),colors.highlight??colors.bg)}
+    if(look.card==='fold'&&!marked){strip({left:out,right:out,top:out,height:'2px'},colors.accent);paint({right:out,bottom:out,width:'16px',height:'16px'},'0 0 16 16','M16 0V16H0Z',colors.bg);paint({right:out,bottom:out,width:'16px',height:'16px'},'0 0 16 16','M0 16V0H16Z',T.mix(colors.surface,colors.accent,.45))}
+    if(look.card==='snowcap')paint({left:out,top:out,width:wide,height:'11px'},'0 0 200 11','M0 0H200V7Q194 12 186 7Q176 2 168 6Q160 12 150 8Q138 2 128 6Q118 13 106 8Q96 3 86 5Q76 7 68 10Q58 12 50 6Q40 2 30 7Q20 12 12 8Q6 5 0 7Z',T.contrast(colors.bg,'#ffffff')>T.contrast(colors.bg,'#000000')?D.snowOf(colors):'#ffffff');
+    if(look.card==='gift'){strip({left:out,right:out,top:out,height:'6px'},second);paint({left:'calc(50% - 18px)',top:at(-10),width:'36px',height:'16px'},'0 0 36 16','M18 11C10 -3 0 0 3 8C5 14 13 12 18 11C23 12 31 14 33 8C36 0 26 -3 18 11ZM15 8H21V14H15Z',second)}
+    if(look.card==='noshi'){line(1,'solid',T.mix(colors.bg,colors.accent,.4));strip({left:out,right:out,top:marked?'2px':'5px',height:'2px'},colors.accent);strip({left:out,right:out,top:marked?'-2px':'1px',height:'2px'},colors.highlight??colors.accent);paint({right:at(12),top:at(-4),width:'30px',height:'15px'},'0 0 100 44',D.icons.knot,'none',colors.accent,7)}
+    if(look.card==='capsule'){line(1,'solid',colors.accent);paint({left:at(16),top:at(-6),width:'19px',height:'12px'},'0 0 19 12','M19 0H6C-2 0 -2 12 6 12H19Z',colors.accent);paint({left:at(35),top:at(-6),width:'19px',height:'12px'},'0 0 19 12','M0 0H13C21 0 21 12 13 12H0Z',colors.highlight??colors.accent)}
+    if(look.card==='draft')for(const [side,near] of [['top','left'],['bottom','left'],['left','top'],['right','top']])strip({[side]:marked?'-3px':'0',[near]:at(-6),...(near==='left'?{right:at(-6),height:'2px'}:{bottom:at(-6),width:'2px'})},colors.accent);
+    if(look.card==='index'){strip({left:out,right:out,top:out,height:'3px'},second);paint({left:out,top:at(-9),width:'64px',height:'10px'},'0 0 64 10','M0 10V3Q0 0 3 0H52Q55 0 57 3L64 10Z',second)}
+    if(look.card==='course'){strip({left:out,right:out,top:out,height:'2px'},colors.accent);strip({left:out,right:out,top:marked?'1px':'4px',height:'1px'},colors.accent);strip({left:out,right:out,bottom:out,height:'1px'},colors.accent)}
+    if(look.card==='gable'){paint({left:out,top:at(-12),width:wide,height:'13px'},'0 0 100 13','M0 12L50 0L100 12V13H0Z',second);strip({left:out,right:out,top:out,height:'3px'},second)}
+    if(look.card==='window'){line(1,'solid',colors.accent);strip({left:out,right:out,top:out,height:'11px'},colors.accent);for(const k of [0,1,2])strip({left:at(7+k*9),top:at(3),width:'5px',height:'5px',borderRadius:'50%'},k?T.mix(colors.accent,colors.bg,.7):colors.bg)}
     if(look.card==='rule')strip({left:out,right:out,top:out,height:'2px'},colors.text);
   }
+  // カードの外へ出る影と飾りの分の、まわりの空き。
+  const GRID_ROOM={hard:'0 5px 7px 0',sticky:'0 5px 7px 0',paper:'0 5px 7px 0',pinned:'7px 5px 7px 2px',petal:'8px 8px 1px 1px',gift:'11px 0 0',noshi:'5px 0 0',capsule:'7px 0 0',draft:'7px',index:'10px 0 0',gable:'13px 0 0'};
   function cardsEl(data,width,height,design,colors,images,own){
     const {columns,gap,width:each}=cardLayout(data,width),{sizes,theme:t={}}=design,inner=each-CARD.pad*2,strong=colors.highlight??colors.accent,ink=colors.accentText??colors.accent;
     const look=D.cardLook(design,colors,own),radius=t.corner||look?D.cornerOf(design)+'px':'6px';
     const box=html('div',{width:px(width),minHeight:px(height),display:'flex',flexDirection:'column',color:colors.text,fontSize:px(sizes.h4)});
     if(data.title)box.append(html('div',{fontWeight:'700',lineHeight:'1.4',paddingBottom:'6px'},data.title));
     // 1列のときは中身の高さ、2列からは全部の高さをそろえる。
-    const grid=html('div',{display:'grid',flex:'1',gap:px(gap),gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`,gridAutoRows:columns>1?'1fr':'auto',...(look&&['hard','sticky','paper','pinned'].includes(look.card)?{padding:look.card==='pinned'?'7px 5px 7px 2px':'0 5px 7px 0'}:{})});
+    const grid=html('div',{display:'grid',flex:'1',gap:px(gap),gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`,gridAutoRows:columns>1?'1fr':'auto',...(look&&GRID_ROOM[look.card]?{padding:GRID_ROOM[look.card]}:{})});
     const photos=photoHeight(data,width,height,sizes,D.lineHeight(design));
     data.cards.forEach((c,i)=>{
       const marked=data.emphasis.includes(i),image=images[c.image],side=data.photo==='side'&&image,edge=marked?3:0;

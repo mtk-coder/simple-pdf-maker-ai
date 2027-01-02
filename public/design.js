@@ -103,7 +103,7 @@
   const margin=(width,design)=>Math.max(Math.round(width*margins[design?.theme?.margin??'normal']),baseOf(design)?.edge.x??0);
   // 見出しの飾り。共通デザインの色を使う h1 と h2 に、アプリが描くときだけ付ける。表紙、面の上の文字、個別に色を変えた文字には付けない。
   // 数は、1行に使えなくなる幅。土台の飾りには、利用者が選べる3つのほかに、土台だけのものがある。
-  const headingInset={band:20,left:16,tag:28,square:42,tape:20,sticker:28,lines:21,bracket:28,pill:36,stamp:24,ribbon:60,angle:34};
+  const headingInset={band:20,left:16,tag:28,square:42,tape:20,sticker:28,lines:21,bracket:28,pill:36,stamp:24,ribbon:60,angle:34,blossom:33,buoy:33,leafline:30,crystal:33,tree:33,cords:42,pulse:72,house:36,tab:41};
   const headingStyle=design=>design.theme?.headingStyle??baseOf(design)?.heading;
   // faces は、背景のうち、文字の色を変えて載せる面。その上の見出しは、面が飾りになる。
   function headingOf(doc,p,b,faces=[]){
@@ -277,7 +277,7 @@
   function ground(doc,p,blocks,side=p){
     const design=of(doc,p),base=baseOf(design);if(!base||side.tone!=='bg')return null;
     const {colors,strength}=tuned(design),cover=isCover(doc,doc.pages.indexOf(p)),{width:W,height:H}=doc,style=headingStyle(design);
-    const things=blocks.filter(b=>!b.note&&!(b.w>=W*.9&&b.h>=H*.9)),wide=b=>['band','underline','double','center','diamond'].includes(style)&&['h1','h2'].includes(b.level)&&!cover;
+    const things=blocks.filter(b=>!b.note&&!(b.w>=W*.9&&b.h>=H*.9)),wide=b=>['band','underline','double','center','diamond','leafline','cords','pulse','dimension','pencil','cutlery'].includes(style)&&['h1','h2'].includes(b.level)&&!cover;
     const avoid=[...things.map(b=>({...inkBox(b,wide(b)),ink:turns(b)&&!under(blocks,b),head:['h1','h2'].includes(b.level)})),...(frame(doc,p)?.items??[]).map(i=>({x:i.x,y:i.y,w:i.w,h:i.h,ink:i.kind!=='logo'}))];
     return N.draw(base.ground,{W,H,c:colors,cover,s:strength,avoid,M:margin(W,design)});
   }
@@ -309,9 +309,9 @@
     for(const p of doc.pages)if(!p.locked)followDocument(doc,p,['template',...(wanted.font?['font']:[]),...(three?T.three:[]),...baseTaken.filter(k=>!left.includes(k))]);
     return true;
   }
-  // 資料の目的、読み手、ページの種類から、おすすめを3つ選ぶ。AIは使わない。分類が重ならないように、点の高い順に取る。
+  // 資料の目的、読み手、ページの種類から、おすすめを3つ選ぶ。AIは使わない。分類が重ならないように、点の高い順に取る。季節・行事と業種の言葉は題材がはっきりしているので、「説明」「案内」などの広い言葉より重く数える。
   function recommend(doc,p,kind=''){
-    const t=doc.design.theme??{},text=[t.purpose,t.audience,doc.title,kind].filter(Boolean).join(' '),scored=Object.values(bases).map((b,i)=>({b,i,n:b.words.filter(w=>text.includes(w)).length})).sort((x,y)=>y.n-x.n||x.i-y.i),out=[];
+    const t=doc.design.theme??{},text=[t.purpose,t.audience,doc.title,kind].filter(Boolean).join(' '),score=(b,n)=>n&&['season','trade'].includes(b.cat)?n+1.5:n,scored=Object.values(bases).map((b,i)=>({b,i,n:score(b,b.words.filter(w=>text.includes(w)).length)})).sort((x,y)=>y.n-x.n||x.i-y.i),out=[];
     for(const {b} of scored)if(out.length<3&&!out.some(o=>o.cat===b.cat))out.push(b);return out.map(b=>b.id);
   }
   // 部品の配色。デザインの指定がない資料では、ビジネスの配色を使う。
@@ -374,6 +374,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={patterns,bases,designs,recommended,baseOf,derives,tuned,groundsOf,baseAdvice,ground,groundHits,onFace,inkOn,cardLook,tintOf,cornerOf,headingStyle,madeChanges,adoptBase,recommend,overlay,normalizeOwn,setOwn,ownKeys,followDocument,signsOf,templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
+  const exports={icons:N.icons,snowOf:N.snowOf,patterns,bases,designs,recommended,baseOf,derives,tuned,groundsOf,baseAdvice,ground,groundHits,onFace,inkOn,cardLook,tintOf,cornerOf,headingStyle,madeChanges,adoptBase,recommend,overlay,normalizeOwn,setOwn,ownKeys,followDocument,signsOf,templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

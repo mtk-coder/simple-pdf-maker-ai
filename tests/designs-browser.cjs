@@ -1,5 +1,5 @@
 // デザインの土台の画面操作と出力。選ぶ画面、全ページとこのページだけ、低いウィンドウ、読みやすさ、PDF、PPTX、AIのツール。Codexは模擬する。
-// 場面の名前（picker、scope、window、ai、a4-1〜3、a4-wide-1〜3、wide-1〜3、pptx-1〜3、weight-1〜4）か「1/3」を引数に付けると、分けて走らせられる。環境変数 SHOTS にフォルダーを指定すると、画像を残す。
+// 場面の名前（picker、scope、window、ai、a4-1〜4、a4-wide-1〜4、wide-1〜4、pptx-1〜4、weight-1〜6）か「1/3」を引数に付けると、分けて走らせられる。環境変数 SHOTS にフォルダーを指定すると、画像を残す。
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -14,12 +14,14 @@ async function picker({tab,load,saved,notice,shot}){
  await tab.setViewportSize({width:1440,height:900});await load(sample('a4-wide',{theme:{purpose:'提案',audience:'経営層'}}));const before=await saved();
  await tab.click('#chooseDesign');await tab.locator('.design-try img').nth(2).waitFor();await shot('picker');
  // おすすめ、分類、用途、検索。全部を見るときは、分類ごとに分ける。見本は、見えている所だけを先に描く。
- assert.equal((await cards()).length,30);assert.deepEqual(await tab.locator('.design-cards h3').evaluateAll(a=>a.map(e=>e.textContent)),['おすすめ目的、読み手、ページの種類から','単色・グラデーション4種','模様11種','素材7種','雰囲気8種']);assert.equal(await tab.locator('[data-place=advice] [data-base]').count(),3);assert.ok(await tab.locator('[data-place=advice] [data-base=set-biz]').count());
- assert.ok(await tab.locator('[data-place=list] .design-picture img').count()<30);await tab.locator('[data-base=set-mag]').scrollIntoViewIfNeeded();await tab.locator('[data-base=set-mag] img').waitFor();
- await filter('pattern');assert.deepEqual(await cards(),ids.filter(i=>D.bases[i].cat==='pattern'));await filter('use-tech');assert.deepEqual(await cards(),['set-grid']);await filter('use-tech');await filter('all');
- for(const [word,found] of [['セイガイハ',['set-seigaiha']],['こるく',['set-cork']],['和柄',['set-seigaiha','set-asanoha']]]){await tab.fill('#designPicker input[type=search]',word);assert.deepEqual(await cards(),found,word)}
+ assert.equal((await cards()).length,42);assert.deepEqual(await tab.locator('.design-cards h3').evaluateAll(a=>a.map(e=>e.textContent)),['おすすめ目的、読み手、ページの種類から','単色・グラデーション4種','模様11種','素材7種','雰囲気8種','季節・行事6種','業種6種']);assert.equal(await tab.locator('[data-place=advice] [data-base]').count(),3);assert.ok(await tab.locator('[data-place=advice] [data-base=set-biz]').count());
+ assert.ok(await tab.locator('[data-place=list] .design-picture img').count()<42);await tab.locator('[data-base=set-it]').scrollIntoViewIfNeeded();await tab.locator('[data-base=set-it] img').waitFor();
+ await filter('pattern');assert.deepEqual(await cards(),ids.filter(i=>D.bases[i].cat==='pattern'));await filter('use-tech');assert.deepEqual(await cards(),['set-grid']);await filter('use-tech');await filter('season');assert.deepEqual(await cards(),ids.filter(i=>D.bases[i].cat==='season'));await filter('trade');assert.equal((await cards()).length,6);await filter('all');
+ for(const [word,found] of [['セイガイハ',['set-seigaiha']],['こるく',['set-cork']],['和柄',['set-seigaiha','set-asanoha']],['しょうがつ',['set-newyear']],['病院',['set-medical']]]){await tab.fill('#designPicker input[type=search]',word);assert.deepEqual(await cards(),found,word)}
  await tab.fill('#designPicker input[type=search]','看板');assert.deepEqual(await cards(),['set-board']);await tab.fill('#designPicker input[type=search]','ない言葉');assert.match(await tab.textContent('.design-cards'),/見つかりません/);await tab.fill('#designPicker input[type=search]','');
  // お気に入りは、このブラウザーに残る。
+ // ☆は名前の行に出る。説明が2行になっても、見本の絵と説明に重ならない
+ assert.deepEqual(await tab.evaluate(()=>[...document.querySelectorAll('.design-cell')].filter(c=>{const s=document.createRange();s.selectNodeContents(c.querySelector('.design-star'));const r=s.getBoundingClientRect(),y=r.top+r.height/2,n=c.querySelector('strong').getBoundingClientRect(),t=c.querySelector('small').getBoundingClientRect();return y<n.top||y>n.bottom||y>t.top}).map(c=>c.querySelector('[data-base]').dataset.base)),[]);
  await tab.click('[data-place=list] [data-star=set-sticky]');await filter('liked');assert.deepEqual(await cards(),['set-sticky']);await filter('all');
  // 選んでも、やめれば何も変わらない。
  await tab.click('[data-place=list] [data-base=set-board]');await tab.locator('.design-try h3',{hasText:'黒板'}).waitFor();assert.match(await tab.textContent('.design-notes'),/インク/);
@@ -88,12 +90,12 @@ async function contrast(tab){
  },[image,spots]);
  return bad;
 }
-// part は、土台を分けて走らせる番号（3つに分ける）。
+// part は、土台を分けて走らせる番号（4つに分ける）。
 const looks=(size,part)=>async({tab,load,pdf,temp})=>{
  const [W,H]=sample.sizes[size],theme={pageNumber:'footerRight',docTitle:'footerLeft',companyText:'架空サービス株式会社',company:'headerRight'};let count=0;
  await tab.evaluate(()=>{window.print=()=>{}});
  for(const [n,id] of ids.entries()){
-  if(n%3!==part)continue;
+  if(n%4!==part)continue;
   // おすすめの3組を、土台ごとに順に試す。もう1組は、明るさが反対の色。合わないと知らせる組でも、文字は読める。
   const first=D.recommended[D.bases[id].colors[(n+Object.keys(sample.sizes).indexOf(size))%3]],other=D.recommended[first.tone==='dark'?['w-red','t-sky','t-lemon'][n%3]:['d-navy','d-wine','d-neon'][n%3]];
   for(const c of [first,other]){await load(sample(size,{template:id,font:D.bases[id].font,theme:{...theme,bgColor:c.base,mainColor:c.main,accentColor:c.accent}}));
@@ -113,7 +115,7 @@ const looks=(size,part)=>async({tab,load,pdf,temp})=>{
 const pptx=part=>async t=>{
  const {tab,load,notice}=t,theme={pageNumber:'footerRight',docTitle:'footerLeft'};
  for(const [n,id] of ids.entries()){
-  if(n%3!==part)continue;const size=Object.keys(sample.sizes)[n%3];await load(sample(size,{template:id,font:D.bases[id].font,theme}));const file=await save(t,'design-'+id),told=await tab.textContent('#notice'),r=await check(tab,file.data,5),papers=await printed(tab);
+  if(n%4!==part)continue;const size=Object.keys(sample.sizes)[n%3];await load(sample(size,{template:id,font:D.bases[id].font,theme}));const file=await save(t,'design-'+id),told=await tab.textContent('#notice'),r=await check(tab,file.data,5),papers=await printed(tab);
   r.slides.forEach((s,i)=>sameText(s,papers[i],`${id} ${i+1}ページ`));
   // 文字、カード、表、グラフは、編集できる形のまま。
   assert.equal(r.slides[1].charts.length,1);assert.equal(r.slides[2].tables.length,1);assert.equal(r.slides[1].kinds.pic,0);
@@ -149,7 +151,7 @@ async function ai({tab,load,saved,notice,idle,wish,openPage}){
 const weight=part=>async({tab,load,pdf})=>{
  const many=design=>{const d=sample('a4-wide',design);d.pages=Array.from({length:30},(_,i)=>JSON.parse(JSON.stringify(d.pages[i%5])));return d},rows=[];
  for(const [n,id] of ['business',...ids].entries()){
-  if(n%4!==part)continue;
+  if(n%6!==part)continue;
   const d=many({template:id,font:'gothic'}),ready=()=>tab.waitForFunction(()=>{const box=document.querySelector('#outline').getBoundingClientRect(),seen=[...document.querySelectorAll('#outline canvas.thumb')].filter(e=>{const r=e.getBoundingClientRect();return r.bottom>box.top&&r.top<box.bottom});return seen.length>3&&seen.every(e=>e.getContext('2d').getImageData(56,30,1,1).data[3]>0)},null,{polling:20});
   // 読み込み直して、見えている縮小図が全部そろうまで。描き始める前の待ち（0.25秒）を含む。
   await load(d);await tab.reload();const from=Date.now();await ready();const opened=Date.now()-from;
@@ -158,4 +160,4 @@ const weight=part=>async({tab,load,pdf})=>{
  }
  console.log(rows.map(r=>r.join('  ')).join('\n'));
 }
-run.scenes('designs',{picker,scope,window:window_,ai,...Object.fromEntries([0,1,2].flatMap(k=>[...Object.keys(sample.sizes).map(s=>[`${s}-${k+1}`,looks(s,k)]),[`pptx-${k+1}`,pptx(k)]])),...Object.fromEntries([0,1,2,3].map(k=>[`weight-${k+1}`,weight(k)]))});
+run.scenes('designs',{picker,scope,window:window_,ai,...Object.fromEntries([0,1,2,3].flatMap(k=>[...Object.keys(sample.sizes).map(s=>[`${s}-${k+1}`,looks(s,k)]),[`pptx-${k+1}`,pptx(k)]])),...Object.fromEntries([0,1,2,3,4,5].map(k=>[`weight-${k+1}`,weight(k)]))});

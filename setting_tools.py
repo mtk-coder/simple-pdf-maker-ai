@@ -412,7 +412,7 @@ class Settings:
     def read_designs(self, args):
         found = self.found["designs"]
         names = {c["id"]: c["label"] for c in found["colors"]}
-        return {"designs": [f"{b['id']} | {b['label']} | {found['categories'][b['cat']]} | {b['about']} | 合う色: {'、'.join(f'{c}（{names[c]}）' for c in b['colors'])}" + (f" | {b['needs']['why']}" if b.get("needs") else "") for b in found["bases"]],
+        return {"designs": [f"{b['id']} | {b['label']} | {found['categories'][b['cat']]} | {b['about']} | 向く言葉: {'、'.join(b['words'])} | 合う色: {'、'.join(f'{c}（{names[c]}）' for c in b['colors'])}" + (f" | {b['needs']['why']}" if b.get("needs") else "") for b in found["bases"]],
                 "colors": [f"{c['id']} | {c['label']} | {found['tones'][c['tone']]} | ベース {c['base']}、メイン {c['main']}、アクセント {c['accent']}" for c in found["colors"]]}
 
     def set_design(self, args):

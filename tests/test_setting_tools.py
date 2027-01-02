@@ -161,7 +161,12 @@ class TrackTest(unittest.TestCase):
     def test_a_design_base_is_proposed_as_ordinary_changes(self):
         s = board("黒板ふうにして", track="design")
         listed = s.call("read_designs", {})
-        self.assertEqual((30, 24), (len(listed["designs"]), len(listed["colors"])))
+        self.assertEqual((42, 24), (len(listed["designs"]), len(listed["colors"])))
+        # 季節や業種だけの指示からも選べるよう、用途と言葉を渡す。
+        for name, label, word in (("set-newyear", "正月", "年始"), ("set-medical", "医療", "病院")):
+            line = next(d for d in listed["designs"] if d.startswith(name))
+            self.assertIn(label, line)
+            self.assertIn(word, line)
         self.assertTrue(attempt(s, "set_design", target="document", design="set-board", note="p1d20", quote="黒板ふう")["ok"])
         self.assertEqual([("document", "template", "set-board"), ("document", "font", "kyokasho"), ("document", "bgColor", "#1e4434"), ("document", "mainColor", "#f3e6bd"), ("document", "accentColor", "#f5b070")], [(x["kind"], x["key"], x["value"]) for x in s.steps])
         # 同じ指示で、続けて1色だけ直せる。今の3色のままにもできる。
