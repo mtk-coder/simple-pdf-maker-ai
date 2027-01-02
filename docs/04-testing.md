@@ -46,7 +46,7 @@
 | 段階4の種類の生成、採用、PDF、手直し、固定 | `node tests/stage4-browser.cjs`（Codexは模擬）。場面は `charts`、`frames`、`relations` のそれぞれに `-tall`、`-wide`、`-edit` と、`lock`。`SHOTS` も使える | 実装済み |
 | 段階5の種類の生成、採用、PDF、手直し | `node tests/stage5-browser.cjs`（Codexは模擬）。場面は `wide`、`tall`、`edit` | 実装済み |
 | PPTXの組み立て（zip、特別な文字、単位、画像、グループ） | `node --test tests/pptx.test.cjs` | 実装済み |
-| 「PPTXで保存」の画面操作と、書き出したファイルの構造、文字、数値、付属情報（すべてのブロックの設定、すべてのテーマ設定、グラフの形、英語、画像、ペン、100ページ、失敗、読み直し） | `node tests/pptx-browser.cjs`（Codexは模擬）。場面は `look`、`designs`、`charts`、`english`、`images`、`ink`、`notes`、`many`、`rendered`、`failure`、`reopen`。`SHOTS` を指定すると、PPTXを残す | 実装済み |
+| 「PPTXで保存」の画面操作と、書き出したファイルの構造、文字、数値、付属情報（すべてのブロックの設定、すべてのテーマ設定、グラフの形、英語、画像、ペン、100ページ、失敗、読み直し） | `node tests/pptx-browser.cjs`（Codexは模擬）。場面は `look`、`designs`、`design-bases`、`charts`、`english`、`images`、`ink`、`notes`、`many`、`rendered`、`failure`、`reopen`。`SHOTS` を指定すると、PPTXを残す | 実装済み |
 | 115種類すべての選択、フォーム、生成、採用、PDF、横長と縦長のPPTX | `node tests/all-types-browser.cjs`（Codexは模擬）。`1/4` などで分けられる。引数がなければ、2つの資料に分けて続けて確かめる（資料は100ページまで）。`SHOTS` も使える | 実装済み |
 | 自動保存の控えの選び方 | `node --test tests/autosave.test.cjs` | 実装済み |
 | 自動保存の画面操作（再読込、再起動、大きい資料、容量不足、壊れたデータ、2つのタブ、以前の保存） | `node tests/autosave-browser.cjs`（Codexは模擬）。場面の名前の一部か `1/2` などで分けられる | 実装済み |
@@ -71,7 +71,7 @@
 | 画面のテストの待ち方と、場面の選び方 | `node --test tests/waiting.test.cjs` | 実装済み |
 | [画面の配置](10-screen.md)。対応表の全部品に決めた回数で届くこと、幅4つと高さ4つでの重なり、はみ出し、明るさの比、キーボードだけで種類の選択からPDFまで進めること | `node tests/screen-browser.cjs`（Codexは模擬）。場面の名前（`reach`、`keys`、`1000`、`1280`、`1440`、`1920`）を付けると、分けて走らせられる。設定の変更案の一覧が出ても、紙面が小さくならないことも見る。`SHOTS` も使える | 実装済み |
 | [デザインの土台](12-designs.md)の定義、どの3色でも読めること、資料への当て方、以前の資料が変わらないこと | `node --test tests/designs.test.cjs` | 実装済み |
-| 同じく、選ぶ画面、全ページとページだけ、低いウィンドウ、画素で測る読みやすさ、PDF、PPTX、AIのツール、重さと速さ | `node tests/designs-browser.cjs`（Codexは模擬）。場面は `picker`、`scope`、`window`、`a4`、`a4-wide`、`wide`、`pptx`、`ai`、`weight`。`SHOTS` も使える | 実装済み |
+| 同じく、選ぶ画面、全ページとページだけ、低いウィンドウ、画素で測る読みやすさ、PDF、PPTX、AIのツール、重さと速さ | `node tests/designs-browser.cjs`（Codexは模擬）。場面は `picker`、`scope`、`window`、`ai`、`a4-1`〜`3`、`a4-wide-1`〜`3`、`wide-1`〜`3`、`pptx-1`〜`3`、`weight-1`〜`4`（30種を分けて走らせる）。どの土台も、おすすめの色と、明るさが反対の色で描く。`SHOTS` も使える | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 
 画面のテストには、Node.js、Playwright、Chromium、`pdftotext` が必要です。ブラウザーとPythonの場所は、環境変数 `CHROMIUM` と `PYTHON` で指定できます。

@@ -16,6 +16,8 @@
   const sampleOf=id=>{const b=D.bases[id],width=1056,height=594,sizes={...D.defaultSizes(),h1:54,h3:27};
     return D.apply({width,height,title:'',design:{...D.normalize({template:id,font:b.font,line:'normal'}),sizes},pages:[{id,title:'',background:'#ffffff',tone:'bg',blocks:words.map(([text,y,h,font,level,colorTone,bold],i)=>({id:`${id}-${i}`,type:'text',x:84,y:Math.round(height*y),w:560,h:h+24,text,font,level,colorTone,color:'#000000',fill:'transparent',bold}))}]})};
   const cards=new Map();
+  // ひらがなとカタカナ、全角と半角の違いをそろえて探す。
+  const fold=t=>t.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
 
   // doc は今の資料、at は開いているページの番号。render(資料, 番号, 幅, 高さ) は、ページの画像を返す。names は設定の名前、kind はページの種類の名前。
   // 選んだら {id, colors, all, keep}、やめたら undefined を返す。
@@ -35,26 +37,31 @@
         const count=c=>bases.filter(b=>b.cat===c).length,focus=document.activeElement?.dataset?.filter;
         const views=[['all','すべて',bases.length],...Object.entries(categories).map(([k,v])=>[k,v,count(k)]),['liked','★ お気に入り',liked.size]];
         side.replaceChildren(make('h3',{textContent:'分類'}),...views.map(([k,text,n])=>{const b=button('',()=>{view=k;search.value='';draw()});b.dataset.filter=k;b.append(text,make('span',{className:'count',textContent:n}));return pressed(b,view===k)}),
-          make('h3',{textContent:'用途'}),...Object.entries(uses).map(([k,text])=>{const b=button(text,()=>{use=use===k?'':k;draw()});b.dataset.filter='use-'+k;return pressed(b,use===k)}));
+          make('h3',{textContent:'用途'}),...Object.entries(uses).map(([k,text])=>{const b=button('',()=>{use=use===k?'':k;draw()});b.append(text,make('span',{className:'count',textContent:bases.filter(x=>x.uses.includes(k)).length}));b.dataset.filter='use-'+k;return pressed(b,use===k)}));
         side.querySelector(`[data-filter="${focus}"]`)?.focus();
       }
+      const waiting=new Map(),seen=new IntersectionObserver(list=>{for(const e of list)if(e.isIntersecting){seen.unobserve(e.target);waiting.get(e.target)?.();waiting.delete(e.target)}},{root:grid,rootMargin:'160px'});
       function card(b,place){
-        const img=make('span',{className:'design-picture'}),choose=button('',()=>select(b.id),{className:'design-card',ondblclick:()=>apply.click()}),star=button('',()=>{like(b.id);draw();dialog.querySelector(`[data-place="${place}"] [data-star="${b.id}"]`)?.focus()},{className:'design-star'});
+        const img=make('span',{className:'design-picture'}),choose=button('',()=>select(b.id),{className:'design-card',ondblclick:()=>apply.click()}),star=button('',()=>{like(b.id);draw(true);dialog.querySelector(`[data-place="${place}"] [data-star="${b.id}"]`)?.focus()},{className:'design-star'});
         choose.dataset.base=b.id;star.dataset.star=b.id;choose.append(img,make('strong',{textContent:b.label}),make('small',{textContent:b.about}));
         star.textContent=liked.has(b.id)?'★':'☆';star.setAttribute('aria-label',`${b.label}をお気に入りに入れる`);pressed(star,liked.has(b.id));
-        if(!cards.has(b.id))cards.set(b.id,render(sampleOf(b.id),0,320,180));
-        cards.get(b.id).then(i=>{if(i)img.append(Object.assign(i.cloneNode(),{alt:''}));else cards.delete(b.id)});
+        // 見本は、見えている所から描く。一度描いたものは使い回す。
+        const fill=()=>{if(!cards.has(b.id))cards.set(b.id,render(sampleOf(b.id),0,320,180));cards.get(b.id).then(i=>{if(i)img.append(Object.assign(i.cloneNode(),{alt:''}));else cards.delete(b.id)})};
+        if(cards.has(b.id))fill();else{waiting.set(img,fill);seen.observe(img)}
         return make('div',{className:'design-cell'},choose,star);
       }
       const marks=()=>{for(const b of grid.querySelectorAll('[data-base]'))pressed(b,b.dataset.base===id)};
-      function draw(){
-        drawSide();
-        const word=search.value.trim().normalize('NFKC').toLowerCase(),hit=b=>[b.label,b.about,categories[b.cat],...b.words,...b.uses.map(u=>uses[u])].some(t=>t.normalize('NFKC').toLowerCase().includes(word));
+      // stay は、見ている位置を変えないとき。
+      function draw(stay=false){
+        const y=stay?grid.scrollTop:0;
+        drawSide();seen.disconnect();waiting.clear();
+        const word=fold(search.value.trim()),hit=b=>[b.label,b.about,categories[b.cat],...b.words,...b.uses.map(u=>uses[u])].some(t=>fold(t).includes(word));
         const list=bases.filter(b=>(view==='all'||(view==='liked'?liked.has(b.id):b.cat===view))&&(!use||b.uses.includes(use))&&(!word||hit(b)));
         const group=(name,title,hint,items)=>{const box=make('div',{className:'design-group'},...items.map(b=>card(b,name)));box.dataset.place=name;box.setAttribute('role','group');box.setAttribute('aria-label',title);return [make('h3',{},title,make('small',{textContent:hint})),box]};
         grid.replaceChildren(...(view==='all'&&!use&&!word?group('advice','おすすめ','目的、読み手、ページの種類から',advice.map(i=>D.bases[i])):[]),
-          ...(list.length?group('list',word?'検索の結果':view==='all'?'すべて':view==='liked'?'お気に入り':categories[view],`${list.length}種`,list):[make('p',{textContent:view==='liked'&&!word&&!use?'まだありません。見本の右上の ☆ を押すと、ここに入ります。':'見つかりません。別の言葉で探すか、左の分類を「すべて」にしてください。'})]));
-        marks();
+          // 全部を見るときは、分類ごとに分ける。
+          ...(list.length?(view==='all'&&!word?Object.entries(categories).map(([k,v])=>[v,list.filter(b=>b.cat===k)]).filter(([,l])=>l.length):[[word?'検索の結果':view==='liked'?'お気に入り':categories[view],list]]).flatMap(([title,items])=>group('list',title,`${items.length}種`,items)):[make('p',{textContent:view==='liked'&&!word&&!use?'まだありません。見本の右上の ☆ を押すと、ここに入ります。':'見つかりません。別の言葉で探すか、左の分類を「すべて」にしてください。'})]));
+        grid.scrollTop=y;marks();
       }
       function select(next){id=next;marks();drawForm();preview()}
       // 右側。おすすめの色は、押すと3色が入る。その後、1色ずつ変えられる。

@@ -1330,6 +1330,171 @@ article {
     border-radius: 10px
 }
 
+.heading-center .bar,
+.heading-diamond .bar {
+    left: calc(50% - 32px);
+    bottom: 0;
+    width: 64px;
+    height: 3px
+}
+
+.heading-diamond .bar {
+    left: calc(50% - 110px);
+    bottom: 4px;
+    width: 220px;
+    height: 1px
+}
+
+.heading-diamond .gem {
+    left: calc(50% - 4px);
+    bottom: 0;
+    width: 9px;
+    height: 9px
+}
+
+.heading-marker,
+.heading-brush,
+.heading-bracket,
+.heading-pill,
+.heading-stamp,
+.heading-ribbon {
+    width: fit-content;
+    margin-left: 5px
+}
+
+.heading-marker {
+    margin-left: 0
+}
+
+.heading-marker .body {
+    inset: auto 0 2px;
+    height: .5em
+}
+
+.heading-brush {
+    margin-left: 0
+}
+
+.heading-brush .body {
+    left: 0;
+    top: 0;
+    width: calc(100% + 10px);
+    height: 100%
+}
+
+.heading-lines .textbody {
+    padding-left: 21px
+}
+
+.heading-lines .thick {
+    inset: 2px auto 2px 5px;
+    width: 5px
+}
+
+.heading-lines .thin {
+    inset: 2px auto 2px 13px;
+    width: 2px
+}
+
+.heading-bracket .textbody {
+    padding-inline: 14px
+}
+
+.heading-bracket .across {
+    width: 16px;
+    height: 2px
+}
+
+.heading-bracket .down {
+    width: 2px;
+    height: 16px
+}
+
+.heading-bracket .top {
+    left: 0;
+    top: 0
+}
+
+.heading-bracket .end {
+    right: 0;
+    bottom: 0
+}
+
+.heading-pill .textbody {
+    padding-inline: 18px
+}
+
+.heading-pill .body {
+    inset: 0;
+    border-radius: 99px
+}
+
+.heading-penline .long {
+    left: 5px;
+    bottom: 4px;
+    width: min(100% - 10px, 13em);
+    height: 3px;
+    border-radius: 3px
+}
+
+.heading-penline .less {
+    left: 5px;
+    bottom: -1px;
+    width: 3em;
+    height: 3px;
+    border-radius: 3px
+}
+
+.heading-stamp .textbody {
+    padding-inline: 12px
+}
+
+.heading-stamp .body {
+    inset: 0;
+    border: 2px solid;
+    border-radius: 4px
+}
+
+.heading-ribbon .textbody {
+    padding-inline: 30px
+}
+
+.heading-ribbon .body {
+    inset: 0 14px
+}
+
+.heading-ribbon .tail {
+    top: 4px;
+    width: 20px;
+    height: calc(100% - 4px)
+}
+
+.heading-ribbon .left {
+    left: 0
+}
+
+.heading-ribbon .right {
+    right: 0
+}
+
+.heading-angle .textbody {
+    padding-left: 34px
+}
+
+.heading-angle .tip {
+    left: 5px;
+    top: calc(3px + .5em * var(--line, 1.18) - 10px);
+    width: 20px;
+    height: 20px
+}
+
+.heading-dotline .line,
+.heading-wobble .line {
+    left: 5px;
+    bottom: -1px;
+    height: 8px
+}
+
 .block.note {
     outline: 2px dashed #ce2545;
     outline-offset: -2px

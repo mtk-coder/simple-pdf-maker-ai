@@ -584,7 +584,7 @@
   }
   // 土台のカードの飾り。線や帯は要素で描き、PPTXでも図形として読めるようにする。強調したカードは、土台の枠の代わりに強調の枠を付ける。
   function dressCard(card,i,look,colors,marked){
-    const s=card.style,strip=(more,color)=>{const e=html('i',{position:'absolute',display:'block',background:color,...more});e.className='card-deco';card.append(e)},line=(width,kind,color)=>{if(!marked){s.border=`${width}px ${kind} ${color}`;s.padding=px(CARD.pad-width)}},out=marked?'-3px':'0',second=i%2?colors.highlight??colors.accent:colors.accent;
+    const s=card.style,strip=(more,color)=>{const e=html('i',{position:'absolute',display:'block',boxSizing:'border-box',background:color,...more});e.className='card-deco';card.append(e)},inner=()=>strip({inset:marked?'2px':'4px',border:`1px solid ${colors.accent}`},'transparent'),line=(width,kind,color)=>{if(!marked){s.border=`${width}px ${kind} ${color}`;s.padding=px(CARD.pad-width)}},out=marked?'-3px':'0',second=i%2?colors.highlight??colors.accent:colors.accent;
     s.background=look.face(i);
     if(look.card==='paper'&&!s.boxShadow)s.boxShadow='0 2px 10px rgba(0, 0, 0, .18)';
     if(look.card==='sticky'&&!s.boxShadow)s.boxShadow='2px 5px 7px rgba(0, 0, 0, .22)';
@@ -595,6 +595,20 @@
     if(look.card==='leftbar')strip({left:out,top:out,bottom:out,width:'7px'},colors.accent);
     if(look.card==='topline')strip({left:out,right:out,top:out,height:'5px'},colors.accent);
     if(look.card==='block')strip({left:out,right:out,top:out,height:'9px'},second);
+    if(look.card==='dashed')line(2,'dashed',colors.accent);
+    if(look.card==='fat')line(3,'solid',second);
+    if(look.card==='penbox')line(2,'solid',second);
+    if(look.card==='label'){line(1,'solid',colors.accent);inner()}
+    if(look.card==='double'){line(2,'solid',colors.accent);inner()}
+    if(look.card==='pinned'){if(!s.boxShadow)s.boxShadow='1px 3px 7px rgba(0, 0, 0, .25)';strip({left:'calc(50% - 6px)',top:marked?'-9px':'-6px',width:'12px',height:'12px',borderRadius:'50%'},second)}
+    if(look.card==='column')strip({left:out,top:out,bottom:out,width:'2px'},i%2?colors.accent:colors.text);
+    // 左上と右下のかぎ。
+    if(look.card==='ticks')for(const [x,y] of [['left','top'],['right','bottom']]){strip({[x]:out,[y]:out,width:'22px',height:'2px'},colors.accent);strip({[x]:out,[y]:out,width:'2px',height:'22px'},colors.accent)}
+    // 手で引いた線。長さの向きだけを伸ばすので、どの大きさのカードでも太さが変わらない。
+    if(look.card==='wobble'&&!marked)for(const [side,d] of [['top','M0 1.4Q30 -.4 62 1Q84 1.8 100 .6V2.6Q66 3.4 40 2.4Q18 1.6 0 3.4Z'],['bottom','M0 .8Q26 2.4 55 1Q80 0 100 1.6V3.4Q70 2.4 38 3.4Q16 4 0 2.8Z'],['left','M1 0Q-.2 34 1.2 60Q2 82 .8 100H2.8Q3.4 62 2.6 36Q2 16 3 0Z'],['right','M1.4 0Q2.4 28 1 58Q.2 82 1.6 100H3.6Q2.6 66 3.4 40Q4 18 3.2 0Z']]){
+      const tall=side==='left'||side==='right',svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),p=document.createElementNS('http://www.w3.org/2000/svg','path');svg.setAttribute('class','card-deco');svg.setAttribute('viewBox',tall?'0 0 4 100':'0 0 100 4');svg.setAttribute('preserveAspectRatio','none');
+      Object.assign(svg.style,{position:'absolute',display:'block',[side]:'0',...(tall?{top:'0',width:'4px',height:'100%'}:{left:'0',width:'100%',height:'4px'})});p.setAttribute('d',d);p.setAttribute('fill',look.line);svg.append(p);card.append(svg);
+    }
     if(look.card==='rule')strip({left:out,right:out,top:out,height:'2px'},colors.text);
   }
   function cardsEl(data,width,height,design,colors,images,own){
@@ -603,7 +617,7 @@
     const box=html('div',{width:px(width),minHeight:px(height),display:'flex',flexDirection:'column',color:colors.text,fontSize:px(sizes.h4)});
     if(data.title)box.append(html('div',{fontWeight:'700',lineHeight:'1.4',paddingBottom:'6px'},data.title));
     // 1列のときは中身の高さ、2列からは全部の高さをそろえる。
-    const grid=html('div',{display:'grid',flex:'1',gap:px(gap),gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`,gridAutoRows:columns>1?'1fr':'auto',...(look&&['hard','sticky','paper'].includes(look.card)?{padding:'0 5px 7px 0'}:{})});
+    const grid=html('div',{display:'grid',flex:'1',gap:px(gap),gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`,gridAutoRows:columns>1?'1fr':'auto',...(look&&['hard','sticky','paper','pinned'].includes(look.card)?{padding:look.card==='pinned'?'7px 5px 7px 2px':'0 5px 7px 0'}:{})});
     const photos=photoHeight(data,width,height,sizes,D.lineHeight(design));
     data.cards.forEach((c,i)=>{
       const marked=data.emphasis.includes(i),image=images[c.image],side=data.photo==='side'&&image,edge=marked?3:0;
