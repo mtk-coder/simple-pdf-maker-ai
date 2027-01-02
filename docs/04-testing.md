@@ -71,7 +71,7 @@
 | 画面のテストの待ち方と、場面の選び方 | `node --test tests/waiting.test.cjs` | 実装済み |
 | [画面の配置](10-screen.md)。対応表の全部品に決めた回数で届くこと、幅4つと高さ4つでの重なり、はみ出し、明るさの比、キーボードだけで種類の選択からPDFまで進めること | `node tests/screen-browser.cjs`（Codexは模擬）。場面の名前（`reach`、`keys`、`1000`、`1280`、`1440`、`1920`）を付けると、分けて走らせられる。設定の変更案の一覧が出ても、紙面が小さくならないことも見る。`SHOTS` も使える | 実装済み |
 | [デザインの土台](12-designs.md)の定義、どの3色でも読めること、資料への当て方、以前の資料が変わらないこと | `node --test tests/designs.test.cjs` | 実装済み |
-| 同じく、選ぶ画面、全ページとページだけ、低いウィンドウ、画素で測る読みやすさ、PDF、PPTX、AIのツール、重さと速さ | `node tests/designs-browser.cjs`（Codexは模擬）。場面は `picker`、`scope`、`window`、`ai`、`a4-1`〜`3`、`a4-wide-1`〜`3`、`wide-1`〜`3`、`pptx-1`〜`3`、`weight-1`〜`4`（30種を分けて走らせる）。どの土台も、おすすめの色と、明るさが反対の色で描く。`SHOTS` も使える | 実装済み |
+| 同じく、選ぶ画面、全ページとページだけ、低いウィンドウ、画素で測る読みやすさ、PDF、PPTX、AIのツール、重さと速さ | `node tests/designs-browser.cjs`（Codexは模擬）。場面は `picker`、`scope`、`window`、`ai`、`a4-1`〜`4`、`a4-wide-1`〜`4`、`wide-1`〜`4`、`pptx-1`〜`4`、`weight-1`〜`6`（42種を分けて走らせる）。どの土台も、おすすめの色と、明るさが反対の色で描く。`SHOTS` も使える | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 
 画面のテストには、Node.js、Playwright、Chromium、`pdftotext` が必要です。ブラウザーとPythonの場所は、環境変数 `CHROMIUM` と `PYTHON` で指定できます。

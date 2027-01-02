@@ -5,8 +5,8 @@ const D=require('../public/design.js'),T=require('../public/theme.js'),N=require
 const sample=require('./design-sample.cjs'),{patterns}=D,ids=Object.keys(D.bases);
 const open=(size,design)=>M.normalize(sample(size,design)),three=c=>({bgColor:c.base,mainColor:c.main,accentColor:c.accent});
 
-test('30種の定義が、選択肢、背景の描き方、おすすめの色とそろっている',()=>{
-  assert.deepEqual(patterns.bases.map(b=>b.label),['無地','グラデーション','2色分割','額縁','縦ストライプ','横ストライプ','斜めストライプ','ドット','方眼','チェック','波','幾何学','青海波','麻の葉','紙吹雪','黒板','ホワイトボード','ノート','クラフト紙','コルクボード','付箋','水彩','ビジネス','ミニマル','ポップ','手書き','レトロ','高級','サイバー','雑誌']);
+test('42種の定義が、選択肢、背景の描き方、おすすめの色とそろっている',()=>{
+  assert.deepEqual(patterns.bases.map(b=>b.label),['無地','グラデーション','2色分割','額縁','縦ストライプ','横ストライプ','斜めストライプ','ドット','方眼','チェック','波','幾何学','青海波','麻の葉','紙吹雪','黒板','ホワイトボード','ノート','クラフト紙','コルクボード','付箋','水彩','ビジネス','ミニマル','ポップ','手書き','レトロ','高級','サイバー','雑誌','桜','夏の海','紅葉','雪','クリスマス','正月','医療','建築の図面','学校','飲食店のメニュー','不動産','IT']);
   assert.equal(patterns.colors.length,24);assert.equal(new Set(patterns.colors.map(c=>[c.base,c.main,c.accent].join())).size,24);
   const options=V.document.get('template').options;
   for(const b of patterns.bases){
@@ -96,6 +96,14 @@ test('おすすめは3つで、分類が重ならず、目的と読み手で変�
   const report=of({purpose:'提案',audience:'経営層'}),class_=of({purpose:'教育',audience:'初心者'});
   for(const r of [report,class_])assert.equal(new Set(r.map(i=>D.bases[i].cat)).size,3);
   assert.ok(report.includes('set-biz'));assert.ok(class_.includes('set-board'));
+});
+test('季節・行事と業種は、絵、見出し、カードのどれもが、ほかの土台と違う',()=>{
+  const added=patterns.bases.filter(b=>['season','trade'].includes(b.cat));assert.deepEqual([added.filter(b=>b.cat==='season').length,added.length],[6,12]);
+  for(const k of ['ground','heading','card'])for(const b of added)assert.equal(patterns.bases.filter(x=>x[k]===b[k]).length,1,`${b.id} ${k}`);
+});
+test('季節、行事、業種の言葉から、合う土台をおすすめする',()=>{
+  const first=purpose=>{const d=open('a4',{theme:{purpose}});d.title='';return D.recommend(d,d.pages[0])[0]};
+  for(const [words,id] of [['お正月の案内','newyear'],['病院の説明資料','medical'],['入学と花見の案内','sakura'],['夏休みの旅行','beach'],['紅葉の行楽','momiji'],['冬のスキー','snow'],['クリスマスのケーキ','xmas'],['間取りと工事の図面','blueprint'],['学校の保護者会','school'],['レストランのメニュー','menu'],['賃貸マンションの物件','estate'],['クラウドのシステム','it']])assert.equal(first(words),'set-'+id,words);
 });
 test('カードの見せ方は、選んだ色を優先する',()=>{
   const design=D.normalize({template:'set-sticky'}),c=D.colorsOf(design),look=D.cardLook(design,c),own=D.cardLook(design,{...c,surface:'#abcdef'},{surface:'#abcdef'});

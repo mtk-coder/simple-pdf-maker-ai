@@ -14,6 +14,28 @@
   // 番号から決まる、並びのばらつき。
   const scatter=seed=>()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 
+  // ---- 季節と業種の小さい絵 ----
+  // 向きと大きさを変えて置く形。shape は、半径1の中に書いた線の並び。
+  const spot=(shape,x,y,r,t=0)=>{const C=Math.cos(t)*r,S=Math.sin(t)*r;return shape.map(([k,...p])=>{let d=k;for(let i=0;i<p.length;i+=2)d+=`${i?' ':''}${z(x+p[i]*C-p[i+1]*S)} ${z(y+p[i]*S+p[i+1]*C)}`;return d}).join('')};
+  const PETAL=[['M',.1,0],['C',.35,-.46,.8,-.46,1,-.14],['L',.85,0],['L',1,.14],['C',.8,.46,.35,.46,.1,0],['Z']];
+  const petal=(x,y,r,t)=>spot(PETAL,x-r*.5*Math.cos(t),y-r*.5*Math.sin(t),r,t),five=f=>[0,1,2,3,4].map(i=>f(i*Math.PI*.4-Math.PI/2)).join('');
+  const blossom=(x,y,r,turn=0)=>five(t=>spot(PETAL,x,y,r,t+turn)),plum=(x,y,r)=>five(t=>dot(x+r*.56*Math.cos(t),y+r*.56*Math.sin(t),r*.42));
+  // もみじの葉。7つに分かれた先と、その間のくびれ。
+  const LOBES=[[-128,.5],[-84,.8],[-42,.95],[0,1],[42,.95],[84,.8],[128,.5]],MAPLE=(()=>{const at=(a,k)=>[k*Math.sin(a*Math.PI/180),-k*Math.cos(a*Math.PI/180)],out=[[.03,.95],[-.03,.95],[-.025,.2]];LOBES.forEach(([a,k],i)=>{out.push(at(a-9,k*.62),at(a,k),at(a+9,k*.62));if(i<6)out.push(at((a+LOBES[i+1][0])/2,.3))});out.push([.025,.2]);return [['M',...out[0]],...out.slice(1).map(q=>['L',...q]),['Z']]})();
+  const maple=(x,y,r,t=0)=>spot(MAPLE,x,y,r,t);
+  // 雪の結晶。線で描く。
+  const crystal=(x,y,r)=>[0,1,2,3,4,5].map(i=>spot([['M',0,0],['L',0,-1],['M',-.24,-.9],['L',0,-.66],['L',.24,-.9],['M',-.24,-.6],['L',0,-.36],['L',.24,-.6]],x,y,r,i*Math.PI/3)).join('');
+  const LEAF=[['M',0,0],['Q',.45,-.34,1,0],['Q',.45,.34,0,0],['Z']];
+  const star=(x,y,r,turn=-Math.PI/2)=>poly(Array.from({length:10},(_,i)=>[x+r*(i%2?.42:1)*Math.cos(turn+i*Math.PI/5),y+r*(i%2?.42:1)*Math.sin(turn+i*Math.PI/5)]));
+  // 水引の結び目。輪を2つ重ねる。
+  const knot=(x,y,r)=>{const at=(u,v)=>`${z(x+u*r)} ${z(y+v*r)}`;return `M${at(-.15,0)}C${at(-.5,-.75)} ${at(-1.3,-.6)} ${at(-1.2,0)}C${at(-1.3,.6)} ${at(-.5,.75)} ${at(.15,0)}C${at(.5,-.75)} ${at(1.3,-.6)} ${at(1.2,0)}C${at(1.3,.6)} ${at(.5,.75)} ${at(-.15,0)}`};
+  const fir=(x,y,h)=>poly([[0,-1],[.2,-.62],[.1,-.62],[.28,-.3],[.14,-.3],[.36,0],[-.36,0],[-.14,-.3],[-.28,-.3],[-.1,-.62],[-.2,-.62]].map(([u,v])=>[x+u*h,y+v*h]));
+  // 積もった雪の色。濃い地と淡い地では白、白い紙では淡い影。
+  const snowOf=c=>isDark(c.bg)?mix(c.bg,'#ffffff',.86):T.contrast(c.bg,'#ffffff')>1.12?'#ffffff':mix(c.bg,c.accent,.13);
+  // 見出しとカードの飾りに使う、100×100 の中の絵。
+  const ring=[[-20,20],[70,110],[160,200],[250,290]].map(([p,q])=>{const at=(k,t)=>`${z(50+k*Math.cos(t*Math.PI/180))} ${z(50+k*Math.sin(t*Math.PI/180))}`;return `M${at(46,p)}A46 46 0 0 1 ${at(46,q)}L${at(22,q)}A22 22 0 0 0 ${at(22,p)}Z`}).join('');
+  const icons={buoy:circle(50,50,46)+'M28 50a22 22 0 1 1 44 0a22 22 0 1 1 -44 0Z',ring,knot:knot(50,22,40),blossom:blossom(50,52,50),maple:maple(50,50,50),crystal:crystal(50,50,48),tree:fir(50,98,82),star:star(50,16,15)};
+
   // ---- 文字が載りうる色 ----
   // s は模様の濃さ（1が標準、0で地だけ）。選んだ3色で文字が読めなくなるときに、design.js が下げる。
   const pale=(c,light,dark,s)=>mix(c.bg,c.accent,(isDark(c.bg)?dark:light)*s);
@@ -34,9 +56,10 @@
     sticky:(c,s)=>[mix(c.bg,c.highlight,.24*s),mix(c.bg,'#e9b800',.34*s),mix(c.bg,c.accent,.24*s)],
     outline:c=>[c.bg],hairline:c=>[c.bg],hard:(c,s)=>isDark(c.bg)?null:[mix(c.bg,'#ffffff',.6)],
     dashed:c=>[c.bg],penbox:c=>[c.bg],label:c=>[c.bg],pinned:(c,s)=>[mix(c.bg,isDark(c.bg)?'#ffffff':c.accent,.07*s)],fat:(c,s)=>isDark(c.bg)?null:[mix(c.bg,'#ffffff',.6)],
+    draft:c=>[c.bg],noshi:c=>isDark(c.bg)?null:[mix(c.bg,'#ffffff',.6)],petal:c=>isDark(c.bg)?null:[mix(c.bg,'#ffffff',.6)],window:c=>isDark(c.bg)?null:[mix(c.bg,'#ffffff',.6)],
   };
   // 地をそのまま見せるカードか。
-  const bare=card=>['chalk','rule','wobble','column'].includes(card);
+  const bare=card=>['chalk','rule','wobble','column','course'].includes(card);
   const cardFaces=(card,c,s=1)=>bare(card)?['transparent']:faces[card]?.(c,s)??null;
   // 見出しの文字の下に敷く、テープ、蛍光ペン、筆の跡の色。
   const tints={tape:[.3,.35],marker:[.32,.38],brush:[.22,.3]};
@@ -299,9 +322,206 @@
       if(at){const [x,y,R]=at;paths.push({d:star(x+9,y+9,R),fill:t},{d:star(x,y,R),fill:B,stroke:t,width:4},{d:circle(x,y,R*.46),fill:c.accent,stroke:t,width:4})}
       return {paths};
     },
+    // ---- 季節・行事 ----
+    sakura:({W,H,c,cover,a})=>{
+      const r=scatter(31),dark=isDark(c.bg),light=mix(c.bg,c.accent,dark?.45:.24),deep=mix(c.bg,c.accent,dark?.68:.42),wood=mix(c.bg,c.accent,.8),paths=[],by=['',''];let hearts='';
+      const k=cover?Math.min(1,W/900,H/594)*(H>W?1:1.15):.42,X=u=>W-u*k,Y=v=>v*k,flower=(u,v,R,i)=>{const x=X(u),y=Y(v),q=R*k;if(x+q>W||y-q<0||!a.free(x-q,y-q,2*q,2*q,4))return;by[i%2]+=blossom(x,y,q,i*.5);hearts+=dot(x,y,q*.16)};
+      // 右上から伸びる枝と花。
+      const twigs=[[[0,40],[90,30],[190,70],[330,62]],[[120,42],[170,100],[200,130],[250,190]],[[0,130],[50,150],[80,200],[110,270]]];
+      if(a.free(X(330),0,330*k,(cover?280:110)*k,4)){
+        twigs.slice(0,cover?3:1).forEach(([p,q,s,e],i)=>paths.push({d:`M${z(X(p[0]))} ${z(Y(p[1]))}C${z(X(q[0]))} ${z(Y(q[1]))} ${z(X(s[0]))} ${z(Y(s[1]))} ${z(X(e[0]))} ${z(Y(e[1]))}`,stroke:wood,width:z([9,5,6][i]*Math.max(.45,k)),round:true}));
+        [[40,40,34],[112,58,30],[78,92,26],[178,46,32],[238,78,28],[300,52,24],[150,20,18],[330,78,16],...(cover?[[170,118,28],[214,164,24],[252,200,18],[48,160,28],[84,214,26],[28,216,20],[112,262,17]]:[])].forEach(([u,v,R],i)=>flower(u,v,R,i));
+      }
+      // 舞う花びら。本文では、端だけに置く。
+      const n=cover?26:12,fall=['',''];for(let i=0,made=0;made<n&&i<n*12;i++){const x=16+r()*(W-32),y=cover?H*.3+r()*(H*.7-20):r()<.5?H-14-r()*26:60+r()*(H-90),q=(cover?9:6)+r()*5;if(!cover&&y<H-44&&x>20&&x<W-20||!a.free(x-q,y-q,2*q,2*q,cover?16:3))continue;fall[made++%2]+=petal(x,y,q,r()*6.28)}
+      return {paths:[...paths,...[by[0]+fall[0],by[1]+fall[1]].flatMap((d,i)=>d?[{d,fill:[light,deep][i]}]:[]),...(hearts?[{d:hearts,fill:wood}]:[])]};
+    },
+    beach:({W,H,c,cover,a})=>{
+      const dark=isDark(c.bg),paths=[],Y=Math.max(cover?H*.64:H-58,a.low+(cover?26:8)),k=H-Y,sand=mix(c.bg,c.highlight,dark?.5:.34);
+      // 太陽と、入道雲。
+      const R=cover?Math.min(62,W*.07):24,x=cover?W-R*2.6:W-R-22,y=cover?R*2:R+14;if(a.free(x-R*1.4,y-R*1.4,R*2.8,R*2.8,2))paths.push({d:circle(x,y,R*1.35),fill:mix(c.bg,c.highlight,dark?.35:.22)},{d:circle(x,y,R),fill:mix(c.highlight,'#ffffff',dark?0:.25)});
+      if(k<22)return {paths};
+      if(cover){const s=Math.min(W*.3,300),l=W-s*1.15,t=s*.42;if(a.free(l,Y-t,s,t,6)){let d='';for(const [u,v,q] of [[.14,.84,.15],[.3,.62,.2],[.48,.4,.24],[.66,.56,.2],[.84,.82,.16]])d+=circle(l+u*s,Y-t+v*t,Math.min(q*t*1.6,t*(1-v)+2));const fill=mix(c.bg,c.accent,dark?.3:.14);paths.push({d,fill},{d:box(l+s*.06,Y-t*.34,s*.88,t*.34),fill})}}
+      // 水平線のある海と、光。下は砂浜。
+      const shore=Y+k*.62,bend=u=>shore+k*.1*Math.sin(u*9)+k*.05*Math.sin(u*23),edge=low=>{let d='';const n=Math.ceil(W/20);for(let i=0;i<=n;i++)d+=`L${z(W*i/n)} ${z(Math.min(H,bend(i/n)+low))}`;return d};
+      paths.push({d:box(0,Y,W,k),fill:mix(c.bg,c.accent,.82)},{d:box(0,Y+k*.3,W,k*.7),fill:mix(c.bg,c.accent,.6)});
+      const r=scatter(12);let d='';for(let i=0;i<(cover?34:20);i++){const u=r()*W,v=Y+k*(.08+r()*.42),w=(cover?16:10)+r()*30;d+=`M${z(u)} ${z(v)}h${z(Math.min(w,W-u))}`}paths.push({d,stroke:mix(c.bg,c.accent,dark?1:.3),width:cover?2:1.2});
+      const foam=Math.max(3,k*.05);paths.push({d:`M0 ${H}`+edge(0)+`L${W} ${H}Z`,fill:dark?mix(c.bg,'#ffffff',.8):'#ffffff'},{d:`M0 ${H}`+edge(foam)+`L${W} ${H}Z`,fill:sand});
+      // ヨットと、砂浜のひとで。
+      const s=cover?58:17,v=Y+(cover?8:3),u=cover?W*.16:W*.72;if(a.free(u-s,v-s*1.3,s*2,s*1.3,2))paths.push({d:poly([[u-s*.05,v-s*1.2],[u-s*.05,v-s*.2],[u-s*.7,v-s*.2]])+poly([[u+s*.05,v-s],[u+s*.05,v-s*.2],[u+s*.55,v-s*.2]]),fill:dark?'#ffffff':c.highlight},{d:poly([[u-s*.8,v-s*.12],[u+s*.75,v-s*.12],[u+s*.5,v+s*.16],[u-s*.5,v+s*.16]]),fill:dark?c.highlight:mix(c.accent,'#000000',.3)});
+      const q=Math.min(15,k*.11);paths.push({d:star(W*.86,H-q*1.25,q,-1.3)+star(W*.1,H-q*1.1,q*.8,-1.9),fill:mix(c.highlight,c.bg,.15)});
+      return {paths};
+    },
+    momiji:({W,H,c,cover,a})=>{
+      const r=scatter(23),dark=isDark(c.bg),by=['','','',''],tones=[mix(c.bg,c.accent,.9),mix(c.bg,c.accent,dark?.45:.5),mix(c.bg,mix(c.accent,c.highlight,.45),.85),mix(c.bg,c.accent,dark?.68:.72)],put=(x,y,R,t,i,pad=4)=>{if(x-R<1||x+R>W-1||y-R<1||y+R>H-1||!a.free(x-R,y-R,2*R,2*R,pad))return;by[i%4]+=maple(x,y,R,t)};
+      // 下に積もった葉。中身に届かない高さまで。
+      const deep=Math.min(cover?H*.24:46,H-a.low-10),n=Math.round(W/(cover?15:19));
+      for(let i=0;i<n;i++){const x=W*(i+.5)/n,hill=cover?.35+.65*Math.abs(x/W-.4)/.6:.6+.4*Math.sin(x/90),R=(cover?24:14)+r()*(cover?16:6);if(deep>R*2)put(x+r()*10-5,H-R-2-r()*Math.max(0,deep*hill-R*2),R,r()*6.28,i,3)}
+      // 右上から散る葉。
+      (cover?[[70,70,52],[170,58,38],[112,150,34],[240,110,24],[58,232,28],[190,196,20],[320,54,18],[120,290,17]]:[[34,32,22],[78,24,15],[30,78,12],[112,38,9]]).forEach(([u,v,R],i)=>put(W-u,v,R,[.5,-.7,2.2,1.2,-1.6,.2,2.8,-.4][i],i));
+      return {paths:by.flatMap((d,i)=>d?[{d,fill:tones[i]}]:[])};
+    },
+    snow:({W,H,c,cover,a})=>{
+      const r=scatter(17),dark=isDark(c.bg),paths=[],far=mix(c.bg,dark?'#ffffff':c.accent,dark?.3:.2),flake=dark?mix(c.bg,'#ffffff',.75):mix(c.bg,c.accent,.42);
+      const Y=Math.max(cover?H*.68:H-60,a.low+(cover?30:8)),k=H-Y,top=(x,[y,high,long,turn])=>y+high*Math.sin((x/long+turn)*6.283);
+      const hill=line=>{let d=`M0 ${H}`;const n=Math.ceil(W/24);for(let i=0;i<=n;i++)d+=`L${z(W*i/n)} ${z(top(W*i/n,line))}`;return d+`V${H}Z`};
+      if(k>=24){
+        const one=[Y+k*.34,k*.12,W*1.1,.15],two=[Y+k*.62,k*.1,W*.8,.6];paths.push({d:hill(one),fill:far});
+        // 木。先に雪をかぶせる。
+        let wood='',cap='';for(const [u,h] of cover?[[.72,.72],[.79,1],[.87,.82],[.94,.62],[.08,.58],[.15,.4]]:[[.8,.62],[.85,.85],[.9,.7],[.06,.6],[.1,.45]]){const x=W*u,t=Math.min(k*(cover?.85:.62),W*.17)*h,y=top(x,two)+3;if(!a.free(x-t*.4,y-t,t*.8,t,3))continue;wood+=fir(x,y,t);cap+=poly([[x,y-t],[x+t*.13,y-t*.76],[x+t*.04,y-t*.8],[x-t*.03,y-t*.72],[x-t*.13,y-t*.76]])}
+        if(wood)paths.push({d:wood,fill:dark?mix(c.bg,'#ffffff',.5):mix(c.bg,c.accent,.85)},{d:cap,fill:dark?'#ffffff':mix(c.bg,'#ffffff',.9)});
+        paths.push({d:hill(two),fill:snowOf(c)});
+      }
+      // 結晶と、降る雪。
+      let big='',fine='';for(const [u,v,R] of cover?[[90,84,46],[210,60,26],[178,170,20],[60,210,18],[300,120,14]]:[[34,34,20],[78,26,11],[28,74,8]])if(a.free(W-u-R,v-R,2*R,2*R,4))big+=crystal(W-u,v,R);
+      for(let i=0;i<(cover?110:60);i++){const x=8+r()*(W-16),y=8+r()*(Y-20),q=1.3+r()*(cover?2.8:1.6);if((cover||x<46||x>W-46||y<30)&&a.free(x-q,y-q,2*q,2*q,cover?10:5))fine+=dot(x,y,q)}
+      if(fine)paths.push({d:fine,fill:flake});if(big)paths.push({d:big,stroke:flake,width:cover?2.2:1.5,round:true});
+      return {paths};
+    },
+    xmas:({W,H,c,cover,a})=>{
+      const dark=isDark(c.bg),paths=[],drop=Math.min(cover?66:36,a.top-16);
+      const gift=(x,y,w,f,b)=>paths.push({d:box(x,y-w*.8,w,w*.8),fill:f},{d:box(x+w*.42,y-w*.8,w*.16,w*.8),fill:b},{d:`M${z(x+w*.5)} ${z(y-w*.78)}q${z(-w*.34)} ${z(-w*.34)} ${z(-w*.34)} ${z(-w*.06)}ZM${z(x+w*.5)} ${z(y-w*.78)}q${z(w*.34)} ${z(-w*.34)} ${z(w*.34)} ${z(-w*.06)}Z`,fill:b});
+      // 上の端に下げた電球。
+      if(drop>=14){
+        const n=Math.max(2,Math.round(W/(cover?300:240))),w=W/n,s=Math.min(cover?9:6,drop*.2),sag=drop-s*2.6,bulbs=['','',''];let cord='M0 3',caps='',i=0;
+        for(let j=0;j<n;j++){cord+=`Q${z((j+.5)*w)} ${z(sag*2)} ${z((j+1)*w)} 3`;for(const t of [.1,.26,.42,.58,.74,.9]){const x=(j+t)*w,y=3*(1-2*t*(1-t))+sag*4*t*(1-t);caps+=box(x-s*.4,y-1,s*.8,s*.6);bulbs[i++%3]+=`M${z(x-s*.45)} ${z(y+s*.5)}C${z(x-s*1.1)} ${z(y+s*1.2)} ${z(x-s*.6)} ${z(y+s*2.3)} ${z(x)} ${z(y+s*2.5)}C${z(x+s*.6)} ${z(y+s*2.3)} ${z(x+s*1.1)} ${z(y+s*1.2)} ${z(x+s*.45)} ${z(y+s*.5)}Z`}}
+        paths.push({d:cord,stroke:mix(c.bg,c.accent,.75),width:cover?2.5:1.8},...bulbs.map((d,i)=>({d,fill:[c.highlight,c.accent,dark?'#ffffff':mix(c.bg,c.highlight,.5)][i]})),{d:caps,fill:mix(c.bg,dark?'#ffffff':'#000000',.5)});
+      }
+      if(cover){
+        // ツリーと、贈り物の箱。
+        const h=[.62,.5,.4,.32,.26].map(k=>H*k).find(h=>h*.8<W*.42&&a.free(W-h*.86,H-h*1.2,h*.86,h*1.2,6));
+        if(h){const x=W-h*.46,y=H-h*.12;let balls='',other='';for(const [i,[u,v]] of [[-.08,.5],[.06,.66],[-.16,.82],[.1,.87],[.19,.93],[-.02,.92],[.02,.38]].entries())if(i%2)other+=dot(x+u*h,y-h+v*h,h*.024);else balls+=dot(x+u*h,y-h+v*h,h*.024);
+          paths.push({d:box(x-h*.045,y,h*.09,h*.08),fill:mix(c.accent,'#000000',.35)},{d:fir(x,y,h),fill:c.accent},{d:`M${z(x-h*.1)} ${z(y-h*.6)}Q${z(x)} ${z(y-h*.52)} ${z(x+h*.12)} ${z(y-h*.58)}M${z(x-h*.2)} ${z(y-h*.28)}Q${z(x)} ${z(y-h*.16)} ${z(x+h*.2)} ${z(y-h*.26)}`,stroke:mix(c.accent,c.bg,.55),width:3,round:true},{d:balls,fill:c.highlight},{d:other,fill:mix(c.accent,c.bg,.78)},{d:star(x,y-h,h*.07),fill:c.highlight});
+          for(const [u,s,f,b] of [[-.36,.17,c.highlight,c.accent],[.26,.13,mix(c.bg,c.accent,.45),c.highlight]])if(x+u*h+s*h<W)gift(x+u*h,H-h*.04,s*h,f,b);
+          paths.push({d:box(0,H-h*.04,W,h*.04),fill:mix(c.bg,c.accent,dark?.3:.24)});
+        }
+        return {paths};
+      }
+      // 下の両端の、贈り物の箱。
+      for(const x of [18,W-60])if(a.free(x,H-36,42,30,3)){gift(x,H-7,24,c.highlight,c.accent);gift(x+26,H-7,16,mix(c.bg,c.accent,.5),c.highlight)}
+      return {paths};
+    },
+    newyear:({W,H,c,cover,a})=>{
+      const dark=isDark(c.bg),paths=[],two=mix(c.bg,c.highlight,dark?.85:.75);
+      // 霞。丸い端の帯を、ずらして重ねる。
+      const haze=list=>{const d=list.map(([x,y,w,h])=>{const l=Math.max(0,x),q=Math.min(W,x+w)-l;return q>h&&a.free(l,y,q,h,4)?round(l,y,q,h,z(h/2)):''}).join('');if(d)paths.push({d,fill:mix(c.bg,c.accent,dark?.24:.13)})};
+      if(cover){
+        const R=[.25,.2,.16].map(k=>Math.min(W,H)*k).find(R=>a.free(W-R*2.5,R*.5,R*2.2,R*2.2,8));if(R)paths.push({d:circle(W-R*1.4,R*1.6,R),fill:c.accent});
+        // 富士山。
+        const y=Math.max(H*.72,a.low+26),h=H-y;if(h>50){const w=Math.min(W*.62,h*3.6),x=W-w*1.02,at=(u,v)=>[x+u*w,y+v*h];paths.push({d:poly([at(0,1),at(.2,.72),at(.41,.06),at(.47,0),at(.53,.02),at(.58,.07),at(.8,.7),at(1,1)]),fill:mix(c.bg,dark?'#ffffff':c.highlight,dark?.35:.62)},{d:poly([at(.41,.06),at(.47,0),at(.53,.02),at(.58,.07),at(.655,.28),at(.6,.22),at(.56,.36),at(.5,.22),at(.45,.38),at(.41,.24),at(.345,.27)]),fill:dark?'#ffffff':mix(c.bg,c.highlight,.08)})}
+        haze([[W*.52,H*.3,W*.3,18],[W*.6,H*.3+24,W*.4,18],[W*.5,H*.84,W*.34,16],[W*.58,H*.84+22,W*.5,16],[-20,H*.88,W*.3,16],[-20,H*.88+22,W*.2,16]]);
+      }else{haze([[W-250,H-38,190,11],[W-180,H-22,200,11],[-20,H-30,130,11],[-20,H-16,80,9]]);let p='';for(const [x,y,R] of [[W-52,H-34,12],[W-24,H-24,9],[22,H-26,10]])if(a.free(x-R,y-R,2*R,2*R,3))p+=plum(x,y,R);if(p)paths.push({d:p,fill:mix(c.bg,c.accent,.75)})}
+      // 水引。上の端に通し、途中で結ぶ。
+      const y=cover?30:20,s=cover?17:11,x=cover?W*.3:W*.5;if(a.top>=y+s+8){const g=cover?4:3,l=x-s*1.1,q=x+s*1.1;paths.push(...[-1,0,1].map(i=>({d:`M0 ${y+i*g}H${z(l-4)}M${z(q+4)} ${y+i*g}H${W}`,stroke:i?c.accent:two,width:cover?2.4:1.8})),{d:knot(x,y,s),stroke:c.accent,width:cover?3:2.2,round:true},{d:knot(x,y,s*.72),stroke:two,width:cover?2.4:1.6,round:true})}
+      return {paths};
+    },
+    // ---- 業種 ----
+    // 赤十字の標章と紛れるため、どの色でも十字は描かない。
+    medical:({W,H,c,cover,a})=>{
+      const dark=isDark(c.bg),paths=[],soft=mix(c.bg,c.accent,dark?.3:.18);
+      // 心電図の線。
+      const s=cover?Math.min(74,(H-a.low-30)*.42):Math.min(17,(H-a.low-10)*.42),y=cover?Math.max(H*.8,a.low+s+22):H-s*1.15-4;
+      if(s>=8){let d=`M0 ${z(y)}`;const step=s*(cover?6.2:13),n=Math.ceil(W/step);for(let i=0;i<n;i++){const x=(i+.35)*step;if(x+s*2.3>W)break;d+=`H${z(x)}q${z(s*.2)} ${z(-s*.34)} ${z(s*.4)} 0h${z(s*.2)}l${z(s*.13)} ${z(s*.22)}l${z(s*.24)} ${z(-s*1.2)}l${z(s*.26)} ${z(s*1.75)}l${z(s*.2)} ${z(-s*.77)}h${z(s*.2)}q${z(s*.26)} ${z(-s*.5)} ${z(s*.54)} 0`}
+        if(cover)paths.push({d:box(0,y+s*.75,W,H-y-s*.75),fill:soft});paths.push({d:d+`H${W}`,stroke:c.accent,width:cover?3.5:1.8,round:true})}
+      // カプセルと錠剤。
+      const pill=(x,y,R,t)=>{const L=R*1.25,e=(L+R)*1.02;if(x+e>W||y-e<0||!a.free(x-e,y-e,2*e,2*e,3))return;const C=Math.cos(t),S=Math.sin(t),at=(u,v)=>`${z(x+u*C-v*S)} ${z(y+u*S+v*C)}`,k=R*.5523,half=m=>`M${at(0,-R)}L${at(m*L,-R)}C${at(m*(L+k),-R)} ${at(m*(L+R),-k)} ${at(m*(L+R),0)}C${at(m*(L+R),k)} ${at(m*(L+k),R)} ${at(m*L,R)}L${at(0,R)}Z`;paths.push({d:half(1),fill:c.accent},{d:half(-1),fill:mix(c.bg,c.highlight,dark?.8:.7)},{d:`M${at(-L*.8,-R*.45)}L${at(L*.8,-R*.45)}`,stroke:'#ffffff',width:z(R*.16),round:true})};
+      const tablet=(x,y,R)=>{if(x+R<=W&&a.free(x-R,y-R,2*R,2*R,3))paths.push({d:circle(x,y,R),fill:soft},{d:`M${z(x-R*.55)} ${z(y+R*.55)}L${z(x+R*.55)} ${z(y-R*.55)}`,stroke:mix(c.bg,c.accent,.55),width:z(Math.max(1.2,R*.08)),round:true})};
+      if(cover){const k=Math.min(1,W/1000);pill(W-130*k,130*k,46*k,-.7);tablet(W-270*k,92*k,40*k);tablet(W-92*k,286*k,52*k);pill(W-236*k,232*k,26*k,.5);tablet(W-340*k,180*k,20*k)}
+      else{pill(W-36,34,11,-.7);tablet(W-78,28,13);tablet(W-106,42,7)}
+      return {paths};
+    },
+    blueprint:({W,H,c,cover,a})=>{
+      const line=mix(c.bg,c.accent,.8),thin=mix(c.bg,c.accent,.5),paths=[],i=Math.min(22,a.left-12,a.top-12,W-a.right-12,H-a.low-12);
+      if(i>=12){
+        // 図面の枠と、区画の印。
+        let d='';for(let k=1;k<8;k++)d+=`M${z(W*k/8)} ${i-8}V${i}M${z(W*k/8)} ${H-i}V${H-i+8}`;for(let k=1;k<6;k++)d+=`M${i-8} ${z(H*k/6)}H${i}M${W-i} ${z(H*k/6)}H${W-i+8}`;
+        paths.push({d:box(i-8,i-8,W-2*i+16,H-2*i+16)+d,stroke:thin,width:.9},{d:box(i,i,W-2*i,H-2*i),stroke:line,width:2.4});
+        // 右下の表題欄。
+        const w=cover?330:270,h=cover?64:26,x=W-i-w,y=H-i-h;if(a.free(x,y,w,h,5)){let g=`M${x} ${y}V${H-i}M${x} ${y}H${W-i}M${z(x+w*.5)} ${y}V${H-i}M${z(x+w*.78)} ${y}V${H-i}`,t='';if(cover)g+=`M${x} ${y+h/2}H${W-i}`;for(const [u,v,q] of cover?[[.04,.25,.3],[.54,.25,.16],[.82,.25,.1],[.04,.75,.38],[.54,.75,.12],[.82,.75,.13]]:[[.05,.5,.32],[.55,.5,.15],[.83,.5,.1]])t+=`M${z(x+w*u)} ${z(y+h*v)}h${z(w*q)}`;paths.push({d:g,stroke:line,width:1.4},{d:t,stroke:thin,width:cover?4:3})}
+      }
+      if(!cover)return {paths};
+      // 表紙の間取り図。壁、戸の開き、窓、寸法線。
+      const spots=[1.25,1,.8,.62].flatMap(k=>[H*.13,H*.56].map(y=>[k,y])),[k,y]=spots.find(([k,y])=>a.free(W-i-36-270*k,y,270*k,236*k,8))??[];if(!k)return {paths};
+      const X=u=>z(W-i-36-270*k+u*k),Y=v=>z(y+v*k),seg=(list,more)=>paths.push({d:list.map(([p,q,s,t])=>`M${X(p)} ${Y(q)}L${X(s)} ${Y(t)}`).join(''),...more});
+      paths.push({d:box(X(30),Y(30),240*k,170*k),fill:mix(c.bg,c.accent,.1)});
+      seg([[30,30,90,30],[140,30,270,30],[270,26,270,90],[270,140,270,204],[270,200,200,200],[160,200,30,200],[30,204,30,26],[150,30,150,80],[150,112,150,200],[150,130,196,130],[228,130,270,130]],{stroke:c.accent,width:z(6*k)});
+      seg([[90,27,140,27],[90,33,140,33],[267,90,267,140],[273,90,273,140]],{stroke:line,width:1.2});
+      paths.push({d:`M${X(160)} ${Y(200)}V${Y(160)}A${z(40*k)} ${z(40*k)} 0 0 1 ${X(200)} ${Y(200)}M${X(150)} ${Y(112)}H${X(118)}A${z(32*k)} ${z(32*k)} 0 0 1 ${X(150)} ${Y(80)}M${X(196)} ${Y(130)}V${Y(162)}A${z(32*k)} ${z(32*k)} 0 0 0 ${X(228)} ${Y(130)}`,stroke:line,width:1.4});
+      seg([[30,12,270,12],[30,6,30,18],[150,6,150,18],[270,6,270,18],[10,30,10,200],[4,30,16,30],[4,200,16,200]],{stroke:c.highlight,width:1.4});
+      paths.push({d:circle(X(54),Y(222),11*k),stroke:line,width:1.4},{d:poly([[X(54),Y(208)],[X(59),Y(228)],[X(54),Y(224)],[X(49),Y(228)]]),fill:line});
+      return {paths};
+    },
+    school:({W,H,c,cover,a})=>{
+      const dark=isDark(c.bg),paths=[],h=Math.min(cover?44:28,a.top-12);
+      // 上の端の定規。
+      if(h>=14){let d='';for(let x=10,i=0;x<W-4;x+=8,i++)d+=`M${x} ${h}v${z(-h*(i%10?i%5?.24:.38:.58))}`;paths.push({d:box(0,0,W,h),fill:mix(c.bg,c.highlight,dark?.35:.24)},{d,stroke:mix(c.bg,dark?'#ffffff':'#000000',.6),width:1.1},{d:box(0,h,W,2),fill:mix(c.bg,c.highlight,.75)})}
+      const pencil=(x,y,w,t)=>{const tip=t*1.5;paths.push({d:box(x+t*1.1,y,w-tip-t*1.1,t),fill:c.accent},{d:box(x+t*1.1,y+t*.34,w-tip-t*1.1,t*.32),fill:mix(c.accent,dark?'#000000':'#ffffff',.3)},{d:box(x,y,t*.8,t),fill:c.highlight},{d:box(x+t*.8,y,t*.5,t),fill:'#b4bac1'},{d:poly([[x+w-tip,y],[x+w,y+t/2],[x+w-tip,y+t]]),fill:'#ecd0a4'},{d:poly([[x+w-tip*.36,y+t*.32],[x+w,y+t/2],[x+w-tip*.36,y+t*.68]]),fill:mix(c.accent,'#000000',.45)})};
+      if(!cover){
+        // 下の端の、鉛筆と消しゴム。
+        if(a.free(28,H-30,220,13,5))pencil(28,H-30,220,13);
+        const x=W-96;if(a.free(x,H-36,64,22,5))paths.push({d:round(x,H-34,58,20,4),fill:mix(c.bg,dark?'#ffffff':c.accent,.22)},{d:box(x+20,H-34,38,20),fill:c.highlight});return {paths};
+      }
+      // 表紙の校舎。時計の付いた塔と、並んだ窓。
+      const w=[.5,.42,.34].map(k=>W*k).find(w=>a.free(W-w-20,H-w*.56-30,w,w*.56+30,8));
+      if(!w){if(a.free(28,H-30,220,13,5))pencil(28,H-30,220,13);return {paths}}
+      const x=W-w-24,y=H-34,t=w*.3,glass=dark?mix(c.bg,'#000000',.2):mix(c.bg,'#ffffff',.85),X=x+w/2,b=w*.16;let win='',green='';for(let j=0;j<3;j++)for(let i=0;i<4;i++)for(const s of [x+w*.035+i*w*.088,X+b/2+w*.045+i*w*.088])win+=box(s,y-t+t*(.12+j*.3),w*.06,t*.17);
+      for(const u of [.1,.2,.8,.9])green+=dot(x+u*w,y-w*.035,w*.045);
+      paths.push({d:box(x,y-t,w,t),fill:mix(c.bg,c.accent,dark?.4:.26)},{d:box(x-5,y-t-7,w+10,7),fill:c.accent},{d:win,fill:glass},{d:box(X-b/2,y-t*1.5,b,t*1.5),fill:mix(c.bg,c.accent,dark?.55:.42)},{d:poly([[X-b*.66,y-t*1.5],[X,y-t*1.5-b*.42],[X+b*.66,y-t*1.5]]),fill:c.accent},{d:circle(X,y-t*1.18,b*.26),fill:glass,stroke:c.accent,width:2},{d:`M${z(X)} ${z(y-t*1.18-b*.17)}V${z(y-t*1.18)}H${z(X+b*.12)}`,stroke:c.accent,width:2,round:true},{d:box(X-b*.26,y-t*.42,b*.52,t*.42),fill:c.accent},{d:green,fill:mix(c.bg,c.highlight,.7)},{d:box(0,y,W,5),fill:mix(c.bg,c.accent,.6)});
+      return {paths};
+    },
+    eatery:({W,H,c,cover,a})=>{
+      const dark=isDark(c.bg),paths=[],h=Math.min(cover?92:40,a.top-12);
+      // 店先の日よけ。
+      if(h>=14){const n=Math.round(W/(cover?66:44)/2)*2+1,w=W/n,q=Math.min(w/2,h*.45),y=h-q,one=['',''];for(let i=0;i<n;i++)one[i%2]+=`M${z(i*w)} 0H${z((i+1)*w)}V${z(y)}C${z((i+1)*w)} ${z(y+q*1.33)} ${z(i*w)} ${z(y+q*1.33)} ${z(i*w)} ${z(y)}Z`;
+        paths.push({d:one[0],fill:c.accent},{d:one[1],fill:dark?mix(c.bg,c.accent,.3):mix(c.bg,'#ffffff',.7),stroke:c.accent,width:1},{d:box(0,0,W,cover?10:5),fill:mix(c.accent,'#000000',.25)})}
+      const line=mix(c.bg,c.accent,.75),fork=(x,y,s)=>`M${z(x-s*.18)} ${z(y-s)}V${z(y-s*.5)}Q${z(x-s*.18)} ${z(y-s*.25)} ${z(x)} ${z(y-s*.25)}Q${z(x+s*.18)} ${z(y-s*.25)} ${z(x+s*.18)} ${z(y-s*.5)}V${z(y-s)}M${z(x)} ${z(y-s)}V${z(y+s)}`,knife=(x,y,s)=>`M${z(x)} ${z(y+s)}V${z(y-s)}q${z(s*.24)} ${z(s*.3)} ${z(s*.2)} ${z(s*.95)}H${z(x)}`;
+      if(cover){
+        // 皿と、ナイフとフォーク。皿には葉を1枚。
+        const [R,y]=[.24,.2,.16,.13].flatMap(k=>[.56,.72].map(v=>[Math.min(W,H)*k,H*v])).find(([R,y])=>y+R<H-14&&a.free(W-R*3.4,y-R,R*3.2,R*2,8))??[];
+        if(R){const x=W-R*1.8;paths.push({d:circle(x,y,R),fill:dark?mix(c.bg,'#ffffff',.14):mix(c.bg,'#ffffff',.75),stroke:line,width:2.5},{d:circle(x,y,R*.68),stroke:mix(c.bg,c.accent,.4),width:1.5},{d:[-2.35,-1.57,-.79].map(t=>spot(LEAF,x,y+R*.3,R*.62,t)).join(''),fill:mix(c.bg,c.highlight,.75)},{d:fork(x-R*1.34,y,R*.82)+knife(x+R*1.24,y,R*.82),stroke:line,width:z(Math.max(3,R*.045)),round:true})}
+        return {paths};
+      }
+      const y=H-24;if(a.free(W/2-16,y-15,32,30,4))paths.push({d:fork(W/2-7,y,13)+knife(W/2+6,y,13),stroke:line,width:1.6,round:true});
+      const side=[[28,W/2-34],[W/2+34,W-28]].filter(([l,q])=>a.free(l,y-2,q-l,4,4)).map(([l,q])=>`M${z(l)} ${y}H${z(q)}`).join('');if(side)paths.push({d:side,stroke:mix(c.bg,c.accent,.5),width:1.2});
+      return {paths};
+    },
+    estate:({W,H,c,cover,a})=>{
+      const r=scatter(41),dark=isDark(c.bg),paths=[],k=Math.min(cover?H*.3:54,H-a.low-(cover?26:8));
+      if(k>=22){
+        const base=H-Math.max(6,k*.1);let back='',body='',roof='',win='',door='',tree='';
+        for(let x=-4;x<W;){const w=k*(.3+r()*.25),h=k*(.55+r()*.35),l=Math.max(0,x);back+=box(l,base-h,Math.min(W,x+w)-l,h);x+=w+k*.06}
+        // 手前の並び。家、木、集合住宅。
+        for(let x=k*.1,i=0;;i++){
+          const kind=i%4,w=k*[.62,.24,.46,.56][kind];if(x+w>W-4)break;
+          if(kind===1)tree+=dot(x+w/2,base-k*.3,w*.5)+box(x+w*.44,base-k*.19,w*.12,k*.19);
+          else if(kind===2){const h=k*.8;body+=box(x,base-h,w,h);for(let j=0;j<4;j++)for(let m=0;m<2;m++)win+=box(x+w*(.16+m*.4),base-h+h*(.1+j*.19),w*.28,h*.11);door+=box(x+w*.38,base-h*.16,w*.24,h*.16)}
+          else{const h=k*(kind?.42:.34),e=w*.1;body+=box(x+e,base-h,w-2*e,h);roof+=poly([[x,base-h],[x+w/2,base-h-w*.36],[x+w,base-h]]);win+=box(x+w*.2,base-h*.78,w*.22,h*.36);door+=box(x+w*.58,base-h*.68,w*.18,h*.68)}
+          x+=w+k*.12;
+        }
+        paths.push({d:back,fill:mix(c.bg,c.accent,dark?.28:.2)},{d:tree,fill:mix(c.bg,c.highlight,dark?.5:.55)},{d:body,fill:mix(c.bg,c.accent,dark?.6:.62)},{d:roof,fill:c.accent},{d:win,fill:dark?c.highlight:mix(c.bg,'#ffffff',.7)},{d:door,fill:mix(c.accent,'#000000',dark?.45:.3)},{d:box(0,base,W,H-base),fill:c.accent});
+      }
+      // 表紙の、地図の印。
+      if(cover){const s=Math.min(W*.085,88),x=W-s*1.7,y=s*.9;if(a.free(x-s,y-s*.7,s*2,s*2.5,6))paths.push({d:`M${z(x)} ${z(y+s*1.5)}C${z(x-s*.25)} ${z(y+s*1.05)} ${z(x-s*.75)} ${z(y+s*.6)} ${z(x-s*.75)} ${z(y+s*.1)}C${z(x-s*.75)} ${z(y-s*.9)} ${z(x+s*.75)} ${z(y-s*.9)} ${z(x+s*.75)} ${z(y+s*.1)}C${z(x+s*.75)} ${z(y+s*.6)} ${z(x+s*.25)} ${z(y+s*1.05)} ${z(x)} ${z(y+s*1.5)}Z`,fill:c.highlight},{d:poly([[x-s*.42,y+s*.06],[x,y-s*.36],[x+s*.42,y+s*.06],[x+s*.28,y+s*.06],[x+s*.28,y+s*.42],[x-s*.28,y+s*.42],[x-s*.28,y+s*.06]]),fill:c.bg})}
+      return {paths};
+    },
+    app:({W,H,c,cover,a})=>{
+      const dark=isDark(c.bg),paths=[],bar=Math.min(cover?36:28,a.top-10),foot=Math.min(18,H-a.low-10),mid=mix(c.bg,c.accent,.45),side=Math.min(34,a.left-12),top=bar>=14?bar:0,low=foot>=8?foot:0,l=side>=16?side:20;
+      // 編集画面の枠。上の帯、行番号の列、下の帯。
+      if(top){const q=top*.17,w=cover?196:146;paths.push({d:box(0,0,W,top),fill:mix(c.bg,c.accent,dark?.22:.14)},{d:box(l,top*.28,w,top*.72),fill:c.bg},{d:box(l,top*.22,w,2.5),fill:c.accent},{d:box(l+14,top*.56,70,4)+circle(W-20-q*3.6,top/2,q)+circle(W-20-q*7.2,top/2,q),fill:mid},{d:circle(W-20,top/2,q),fill:c.highlight})}
+      if(side>=16){let d='';for(let y=top+18,i=0;y<H-low-8;y+=20,i++)d+=box(side-6-(i%7===3?12:8),y,i%7===3?12:8,3);paths.push({d:box(0,top,side,H-top-low),fill:mix(c.bg,c.accent,dark?.1:.06)},{d,fill:mix(c.bg,c.accent,.34)})}
+      if(low)paths.push({d:box(0,H-low,W,low),fill:c.accent},{d:box(l,H-low/2-1.5,60,3)+box(W-90,H-low/2-1.5,30,3)+box(W-50,H-low/2-1.5,30,3),fill:mix(c.accent,c.bg,.6)});
+      if(!cover)return {paths};
+      // 表紙の、つながる点と、色分けした行。
+      const k=[1,.8,.62].find(k=>a.free(W-340*k,top+20,310*k,180*k,6));
+      if(k){const X=u=>z(W-340*k+u*k),Y=v=>z(top+20+v*k),N=[[40,60],[130,24],[150,112],[232,60],[290,130],[60,150]];paths.push({d:[[0,1],[0,2],[1,3],[2,3],[3,4],[2,5],[1,2]].map(([i,j])=>`M${X(N[i][0])} ${Y(N[i][1])}L${X(N[j][0])} ${Y(N[j][1])}`).join(''),stroke:mid,width:2},...N.map(([u,v],i)=>({d:circle(X(u),Y(v),[13,10,18,13,10,9][i]*k),fill:[c.accent,mid,c.accent,c.highlight,c.accent,mid][i]})))}
+      const w=Math.min(W*.4,380),h=170,x=W-w-34,y=H-low-h-26;
+      if(a.free(x,y,w,h,8)){const r=scatter(6),d=['','',''];for(let j=0;j<6;j++){let u=x+22+[0,18,36,36,18,0][j];for(let i=0;i<4&&u<x+w-70;i++){const q=18+r()*60;d[(i+j)%3]+=round(u,y+40+j*20,Math.min(q,x+w-20-u),7,3.5);u+=q+9}}
+        paths.push({d:round(x,y,w,h,8),fill:dark?mix(c.bg,'#000000',.35):mix(c.bg,c.accent,.08),stroke:mid,width:1.2},{d:[0,1,2].map(i=>circle(x+18+i*14,y+17,4)).join(''),fill:mid},...d.map((v,i)=>({d:v,fill:[c.accent,mid,c.highlight][i]})))}
+      return {paths};
+    },
   };
   // id は背景の番号、c は配色、s は模様の濃さ、M は左右の余白。
   function draw(id,{W,H,c,cover=false,s=1,avoid=[],M=64}){return {faces:[],solid:[],...makers[id]({W,H,c,s,cover,avoid,M,a:around(avoid,W,H)})}}
-  const exports={draw,under,cardFaces,bare,headTint,isDark,ids:Object.keys(makers)};
+  const exports={draw,under,cardFaces,bare,headTint,isDark,icons,snowOf,ids:Object.keys(makers)};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfGrounds=exports;
 })(globalThis);

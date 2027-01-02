@@ -41,7 +41,19 @@
    "set-retro",
    "set-lux",
    "set-cyber",
-   "set-mag"
+   "set-mag",
+   "set-sakura",
+   "set-beach",
+   "set-momiji",
+   "set-snow",
+   "set-xmas",
+   "set-newyear",
+   "set-medical",
+   "set-blueprint",
+   "set-school",
+   "set-menu",
+   "set-estate",
+   "set-it"
   ],
   "font": [
    "original",

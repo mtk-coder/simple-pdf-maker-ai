@@ -1495,6 +1495,184 @@ article {
     height: 8px
 }
 
+/* 季節と業種の見出しの飾り */
+.heading-blossom .textbody,
+.heading-buoy .textbody,
+.heading-crystal .textbody,
+.heading-tree .textbody {
+    padding-left: 38px
+}
+
+.heading-wrap .art {
+    left: 5px;
+    top: calc(3px + .5em * var(--line, 1.18) - 13px);
+    width: 26px;
+    height: 26px
+}
+
+.heading-leafline .textbody {
+    padding-right: 35px
+}
+
+.heading-leafline .line {
+    inset: auto 5px 1px;
+    height: 2px
+}
+
+.heading-leafline .art {
+    left: auto;
+    right: 5px;
+    top: auto;
+    bottom: 3px
+}
+
+.heading-cords .textbody {
+    padding-right: 47px
+}
+
+.heading-cords .thick,
+.heading-cords .thin {
+    inset: auto 42px 4px 5px;
+    height: 2px
+}
+
+.heading-cords .thin {
+    bottom: 0
+}
+
+.heading-cords .tie {
+    right: 3px;
+    bottom: -5px;
+    width: 40px;
+    height: 17px
+}
+
+.heading-pulse .textbody {
+    padding-right: 77px
+}
+
+.heading-pulse .line {
+    inset: auto 75px 2px 5px;
+    height: 2px
+}
+
+.heading-pulse .beat {
+    right: 5px;
+    bottom: -3px;
+    width: 70px;
+    height: 24px
+}
+
+.heading-dimension .line {
+    inset: auto 5px 3px;
+    height: 1.5px
+}
+
+.heading-dimension .tick {
+    bottom: -1px;
+    width: 1.5px;
+    height: 10px
+}
+
+.heading-dimension .arrow {
+    bottom: 0;
+    width: 10px;
+    height: 8px
+}
+
+.heading-dimension .from {
+    left: 5px
+}
+
+.heading-dimension .to {
+    right: 5px
+}
+
+.heading-pencil .heading-deco {
+    bottom: -1px;
+    height: 6px
+}
+
+.heading-pencil .rubber {
+    left: 5px;
+    width: 7px
+}
+
+.heading-pencil .metal {
+    left: 12px;
+    width: 4px
+}
+
+.heading-pencil .body {
+    left: 16px;
+    right: 21px
+}
+
+.heading-pencil .tip,
+.heading-pencil .lead {
+    right: 5px;
+    width: 16px
+}
+
+.heading-cutlery .bar {
+    bottom: 3px;
+    width: 84px;
+    height: 1px
+}
+
+.heading-cutlery .from {
+    left: calc(50% - 116px)
+}
+
+.heading-cutlery .to {
+    left: calc(50% + 32px)
+}
+
+.heading-cutlery .tools {
+    left: calc(50% - 22px);
+    bottom: -2px;
+    width: 44px;
+    height: 10px
+}
+
+.heading-house .textbody {
+    padding-left: 41px
+}
+
+.heading-house .plate,
+.heading-house .home {
+    left: 5px;
+    top: calc(3px + .5em * var(--line, 1.18) - 14px);
+    width: 28px;
+    height: 28px;
+    border-radius: 5px
+}
+
+.heading-tab {
+    width: fit-content;
+    margin-left: 5px
+}
+
+.heading-tab .textbody {
+    padding-inline: 14px 32px
+}
+
+.heading-tab .body {
+    inset: 0
+}
+
+.heading-tab .top {
+    inset: 0 0 auto;
+    height: 3px
+}
+
+.heading-tab .cursor {
+    right: 14px;
+    bottom: calc(3px + .5em * var(--line, 1.18) - .45em);
+    width: 9px;
+    height: .9em
+}
+
 .block.note {
     outline: 2px dashed #ce2545;
     outline-offset: -2px
@@ -2749,7 +2927,8 @@ dialog textarea {
 #designPicker .design-star:hover:not(:disabled) {
     position: absolute;
     right: 5px;
-    bottom: 26px;
+    top: 0;
+    margin-top: calc(56.25% - 3px);
     min-height: 28px;
     width: 30px;
     padding: 0;
