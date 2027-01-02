@@ -190,7 +190,7 @@
    el.style.background=b.fill;
    const t=make('div','textbody');if(b.look?.list)t.append(...L.lines(b.text,b.look.list).map(listLine));else t.textContent=b.text;t.style.fontSize=px(b.font);t.style.color=b.color;t.style.fontWeight=b.bold?'700':'400';el.append(t);
    const heading=p&&D.headingOf(doc,p,b,faces),face=p&&D.onFace(faces,b),ink=face&&D.inkOn(design,face,b);if(ink)t.style.color=ink;
-   if(heading)dressHeading(t,heading,design);
+   if(heading)dressHeading(t,heading,design,b);
    // 見出しの飾りは左右の余白を使うので、余白の設定は上下だけに効かせる。
    const {padding,...text}=look.text;Object.assign(t.style,text,padding===undefined?{}:heading?{paddingBlock:padding}:{padding});
   }else if(b.type==='shape'){
@@ -202,25 +202,41 @@
   Object.assign(el.style,look.box);return el;
  }
   // 見出しの飾り。下線、帯、左線は文章の箱に付け、土台だけの飾りは、文章を包む箱の中の要素で描く。PPTXでも、要素を図形として読む。
- function dressHeading(t,kind,design){
+ function dressHeading(t,kind,design,b){
   const c=D.colorsOf(design);
   if(['underline','band','left'].includes(kind)){t.classList.add('heading-'+kind);t.style.setProperty('--accent',c.accent);if(kind==='band')t.style.color=c.onAccent;return}
   const wrap=make('div','heading-wrap heading-'+kind),deco=(name,color)=>{const e=make('i','heading-deco '+name);if(color)e.style.background=color;wrap.append(e);return e};
   Object.assign(wrap.style,{fontSize:t.style.fontSize,lineHeight:t.style.lineHeight});t.replaceWith(wrap);
-  if(kind==='tag'){deco('body',c.accent);const tip=document.createElementNS(SVG,'svg'),shape=document.createElementNS(SVG,'path');tip.setAttribute('class','heading-deco tip');tip.setAttribute('viewBox','0 0 16 100');tip.setAttribute('preserveAspectRatio','none');shape.setAttribute('d','M0 0L16 50L0 100Z');shape.setAttribute('fill',c.accent);tip.append(shape);wrap.append(tip);t.style.color=c.onAccent}
+  const draw=(name,box,d,fill)=>{const svg=document.createElementNS(SVG,'svg'),shape=document.createElementNS(SVG,'path');svg.setAttribute('class','heading-deco '+name);svg.setAttribute('viewBox',box);svg.setAttribute('preserveAspectRatio','none');shape.setAttribute('d',d);shape.setAttribute('fill',fill);svg.append(shape);wrap.append(svg);return svg};
+  if(kind==='tag'){deco('body',c.accent);draw('tip','0 0 16 100','M0 0L16 50L0 100Z',c.accent);t.style.color=c.onAccent}
   if(kind==='square'){deco('big',c.accent);deco('small',c.highlight)}
   if(kind==='double'){deco('thick',c.accent);deco('thin',c.accent)}
   if(kind==='chalk'){deco('long',c.accent);deco('less',c.accent)}
   if(kind==='short')deco('bar',c.accent);
-  if(kind==='tape')deco('body',D.tapeOf(design));
+  if(kind==='tape')deco('body',D.tintOf(design));
   if(kind==='sticker'){const e=deco('body',c.highlight);e.style.borderColor=c.text;t.style.color=c.onHighlight}
+  if(['marker','brush'].includes(kind)){const fill=D.tintOf(design);if(kind==='marker')deco('body',fill);else draw('body',`0 0 100 40`,'M1 9Q24 2 52 5Q78 8 99 6Q101 14 97 22Q94 29 98 35Q70 39 44 36Q20 34 3 37Q-1 30 2 22Q4 15 1 9Z',fill)}
+  if(kind==='center'){deco('bar',c.accent);t.style.textAlign='center'}
+  if(kind==='diamond'){deco('bar',c.accent);draw('gem','0 0 12 12','M6 0L12 6L6 12L0 6Z',c.accent);t.style.textAlign='center'}
+  if(kind==='lines'){deco('thick',c.accent);deco('thin',c.highlight)}
+  if(kind==='bracket')for(const n of ['top across','top down','end across','end down'])deco(n,c.accent);
+  if(kind==='pill'||kind==='ribbon'){if(kind==='ribbon'){const tail=H.mix(c.accent,'#000000',.25);draw('tail left','0 0 20 40','M0 0H20V40H0L9 20Z',tail);draw('tail right','0 0 20 40','M0 0H20L11 20L20 40H0Z',tail)}deco('body',c.accent);t.style.color=c.onAccent}
+  if(kind==='penline'){deco('long',c.accent);deco('less',c.highlight)}
+  if(kind==='stamp'){deco('body').style.borderColor=c.accent;t.style.color=c.accentText}
+  if(kind==='angle')draw('tip','0 0 20 20','M0 1H5L12 10L5 19H0L7 10ZM8 1H13L20 10L13 19H8L15 10Z',c.accent);
+  // 点線と波線は、文字の長さに合わせて、点や波の数を決める。
+  if(kind==='dotline'||kind==='wobble'){
+   const step=kind==='dotline'?11:24,n=Math.max(3,Math.floor(Math.min(b.w-10,Math.max(...b.text.split('\n').map(l=>H.textWidth(l,b.font))))/step)),w=n*step;let d='';
+   for(let i=0;i<n;i++)d+=kind==='dotline'?`M${i*step} 3a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z`:`${i?'':'M0 4'}Q${i*step+step/2} ${i%2?8:0} ${(i+1)*step} 4`;
+   const line=draw('line',`0 0 ${w} 8`,d,kind==='dotline'?c.accent:'none');line.style.width=px(w);if(kind==='wobble'){const p=line.firstChild;p.setAttribute('stroke',c.accent);p.setAttribute('stroke-width','2.6');p.setAttribute('stroke-linecap','round')}
+  }
   wrap.append(t);
  }
  // 土台の背景。ページの中身をよけて描くので、中身が変わるたびに作り直す。
  function groundEl(g){
   const svg=document.createElementNS(SVG,'svg');svg.setAttribute('class','ground');svg.setAttribute('aria-hidden','true');svg.setAttribute('viewBox',`0 0 ${doc.width} ${doc.height}`);svg.setAttribute('width',doc.width);svg.setAttribute('height',doc.height);
   if(g.fade){svg.style.background=`linear-gradient(to bottom right, ${g.fade.join(', ')})`;svg.dataset.fade=g.fade.join()}
-  for(const {d,fill='none',stroke,width,round} of g.paths){const e=document.createElementNS(SVG,'path');for(const [k,v] of Object.entries({d,fill,...(stroke?{stroke,'stroke-width':width}:{}),...(round?{'stroke-linecap':'round','stroke-linejoin':'round'}:{})}))e.setAttribute(k,v);svg.append(e)}
+  for(const {d,fill='none',stroke,width,round,dash} of g.paths){const e=document.createElementNS(SVG,'path');for(const [k,v] of Object.entries({d,fill,...(stroke?{stroke,'stroke-width':width}:{}),...(round?{'stroke-linecap':'round','stroke-linejoin':'round'}:{}),...(dash?{'stroke-dasharray':dash.join(' ')}:{})}))e.setAttribute(k,v);svg.append(e)}
   return svg;
  }
  // 箇条書きの1行。印も文字として出すので、PDFでも選べる。

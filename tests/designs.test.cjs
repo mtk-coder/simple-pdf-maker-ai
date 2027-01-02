@@ -5,8 +5,8 @@ const D=require('../public/design.js'),T=require('../public/theme.js'),N=require
 const sample=require('./design-sample.cjs'),{patterns}=D,ids=Object.keys(D.bases);
 const open=(size,design)=>M.normalize(sample(size,design)),three=c=>({bgColor:c.base,mainColor:c.main,accentColor:c.accent});
 
-test('12種の定義が、選択肢、背景の描き方、おすすめの色とそろっている',()=>{
-  assert.deepEqual(patterns.bases.map(b=>b.label),['無地','グラデーション','2色分割','縦ストライプ','斜めストライプ','方眼','幾何学','黒板','付箋','ビジネス','ミニマル','ポップ']);
+test('30種の定義が、選択肢、背景の描き方、おすすめの色とそろっている',()=>{
+  assert.deepEqual(patterns.bases.map(b=>b.label),['無地','グラデーション','2色分割','額縁','縦ストライプ','横ストライプ','斜めストライプ','ドット','方眼','チェック','波','幾何学','青海波','麻の葉','紙吹雪','黒板','ホワイトボード','ノート','クラフト紙','コルクボード','付箋','水彩','ビジネス','ミニマル','ポップ','手書き','レトロ','高級','サイバー','雑誌']);
   assert.equal(patterns.colors.length,24);assert.equal(new Set(patterns.colors.map(c=>[c.base,c.main,c.accent].join())).size,24);
   const options=V.document.get('template').options;
   for(const b of patterns.bases){
@@ -21,7 +21,7 @@ test('12種の定義が、選択肢、背景の描き方、おすすめの色と
 function worst(design){
   const c=D.colorsOf(design),under=D.groundsOf(design),base=D.baseOf(design),look=D.cardLook(design,c),all=[];
   for(const on of [c.bg,c.surface,...under,...[0,1,2].map(look.face).filter(T.isHex)])for(const k of ['text','muted','accentText'])all.push(T.contrast(c[k],on));
-  if(base.heading==='tape')all.push(T.contrast(c.text,D.tapeOf(design)));
+  if(D.tintOf(design))all.push(T.contrast(c.text,D.tintOf(design)));
   return Math.min(...all,T.contrast(c.onAccent,c.accent),T.contrast(c.onHighlight,c.highlight));
 }
 test('おすすめの24組と、自由に選んだ3色で、どの土台でも文字が読める',()=>{
@@ -40,7 +40,7 @@ test('大きく塗った面の上では、文字の色を面に合わせる。�
 test('中身のない所だけに飾りを置き、どの用紙でも紙面からはみ出さない数で描く',()=>{
   for(const size of Object.keys(sample.sizes))for(const id of ids){
     const d=open(size,{template:id});
-    for(const p of d.pages){const g=D.ground(d,p,p.blocks);assert.ok(g,id);assert.ok(g.paths.length<=60,`${id} ${g.paths.length}`);assert.ok(!/NaN|undefined|Infinity/.test(JSON.stringify(g)),id);assert.deepEqual(JSON.stringify(D.ground(d,p,p.blocks)),JSON.stringify(g),'同じ資料では同じ絵');assert.deepEqual(D.groundHits(d,p),[],`${id} ${size}`)}
+    for(const p of d.pages){const g=D.ground(d,p,p.blocks);assert.ok(g,id);assert.ok(g.paths.length<=60,`${id} ${g.paths.length}`);assert.ok(!/NaN|undefined|Infinity/.test(JSON.stringify(g)),id);assert.ok(g.paths.reduce((n,q)=>n+q.d.length,0)<64*1024,`${id} 絵が重い`);for(const q of g.paths)assert.match(q.d,/^M[MLHVCQAZmlhvcqaz0-9 .,-]*$/,`${id} PPTXで読める線だけを使う`);assert.deepEqual(JSON.stringify(D.ground(d,p,p.blocks)),JSON.stringify(g),'同じ資料では同じ絵');assert.deepEqual(D.groundHits(d,p),[],`${id} ${size}`)}
   }
   // 中身を枠に重ねると、知らせる。
   const d=open('wide',{template:'set-board'});d.pages[1].blocks[0].y=0;assert.equal(D.groundHits(d,d.pages[1]).length,1);
@@ -88,6 +88,8 @@ test('AIには、土台の説明、使える幅と、飾りをアプリが描く
 test('合わない明るさのベースでは知らせるが、止めない',()=>{
   const at=(id,c)=>D.baseAdvice(D.normalize({template:id,theme:three(D.recommended[c])}));
   assert.match(at('set-board','w-navy'),/黒板/);assert.equal(at('set-board','d-navy'),'');assert.match(at('set-sticky','d-navy'),/付箋/);assert.equal(at('set-sticky','t-mist'),'');assert.equal(at('set-pop','d-navy'),'');
+  // 先頭のおすすめの色では、どの土台でも知らせない。
+  for(const b of patterns.bases)for(const c of b.colors)assert.equal(at(b.id,c),'',`${b.id} ${c}`);
 });
 test('おすすめは3つで、分類が重ならず、目的と読み手で変わる',()=>{
   const of=theme=>{const d=open('a4',{theme});d.title='';return D.recommend(d,d.pages[0])};

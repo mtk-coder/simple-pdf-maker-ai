@@ -103,7 +103,7 @@
   const margin=(width,design)=>Math.max(Math.round(width*margins[design?.theme?.margin??'normal']),baseOf(design)?.edge.x??0);
   // 見出しの飾り。共通デザインの色を使う h1 と h2 に、アプリが描くときだけ付ける。表紙、面の上の文字、個別に色を変えた文字には付けない。
   // 数は、1行に使えなくなる幅。土台の飾りには、利用者が選べる3つのほかに、土台だけのものがある。
-  const headingInset={band:20,left:16,tag:28,square:42,tape:20,sticker:28};
+  const headingInset={band:20,left:16,tag:28,square:42,tape:20,sticker:28,lines:21,bracket:28,pill:36,stamp:24,ribbon:60,angle:34};
   const headingStyle=design=>design.theme?.headingStyle??baseOf(design)?.heading;
   // faces は、背景のうち、文字の色を変えて載せる面。その上の見出しは、面が飾りになる。
   function headingOf(doc,p,b,faces=[]){
@@ -277,7 +277,7 @@
   function ground(doc,p,blocks,side=p){
     const design=of(doc,p),base=baseOf(design);if(!base||side.tone!=='bg')return null;
     const {colors,strength}=tuned(design),cover=isCover(doc,doc.pages.indexOf(p)),{width:W,height:H}=doc,style=headingStyle(design);
-    const things=blocks.filter(b=>!b.note&&!(b.w>=W*.9&&b.h>=H*.9)),wide=b=>['band','underline','double'].includes(style)&&['h1','h2'].includes(b.level)&&!cover;
+    const things=blocks.filter(b=>!b.note&&!(b.w>=W*.9&&b.h>=H*.9)),wide=b=>['band','underline','double','center','diamond'].includes(style)&&['h1','h2'].includes(b.level)&&!cover;
     const avoid=[...things.map(b=>({...inkBox(b,wide(b)),ink:turns(b)&&!under(blocks,b),head:['h1','h2'].includes(b.level)})),...(frame(doc,p)?.items??[]).map(i=>({x:i.x,y:i.y,w:i.w,h:i.h,ink:i.kind!=='logo'}))];
     return N.draw(base.ground,{W,H,c:colors,cover,s:strength,avoid,M:margin(W,design)});
   }
@@ -286,9 +286,9 @@
   // カードの見せ方。own は、そのカードに選んだ色があるとき。土台のない資料では null。
   function cardLook(design,colors,own){
     const base=baseOf(design);if(!base)return null;const {strength}=tuned(design),faces=own?null:N.cardFaces(base.card,colors,strength);
-    return {card:base.card,face:i=>faces?faces[i%faces.length]:['chalk','rule'].includes(base.card)&&!own?.surface?'transparent':colors.surface,line:base.card==='chalk'?T.mix(colors.bg,colors.text,.7):colors.accent};
+    return {card:base.card,face:i=>faces?faces[i%faces.length]:N.bare(base.card)&&!own?.surface?'transparent':colors.surface,line:base.card==='chalk'?T.mix(colors.bg,colors.text,.7):colors.accent};
   }
-  const tapeOf=design=>N.tape(colorsOf(design),baseOf(design)?tuned(design).strength:1);
+  const tintOf=design=>N.headTint(headingStyle(design),colorsOf(design),baseOf(design)?tuned(design).strength:1);
   // ---- 土台を選ぶ ----
   // 土台に合わせるために外す項目。文字サイズ、行間、余白、ロゴ、ヘッダーとフッター、ブロックごとに選んだ色は、いつも残す。
   const baseTaken=['headingStyle','corner','shadow','chartColors'],startFont=design=>baseOf(design)?.font??(design.template==='original'?'original':'gothic');
@@ -374,6 +374,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={patterns,bases,designs,recommended,baseOf,derives,tuned,groundsOf,baseAdvice,ground,groundHits,onFace,inkOn,cardLook,tapeOf,cornerOf,headingStyle,madeChanges,adoptBase,recommend,overlay,normalizeOwn,setOwn,ownKeys,followDocument,signsOf,templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
+  const exports={patterns,bases,designs,recommended,baseOf,derives,tuned,groundsOf,baseAdvice,ground,groundHits,onFace,inkOn,cardLook,tintOf,cornerOf,headingStyle,madeChanges,adoptBase,recommend,overlay,normalizeOwn,setOwn,ownKeys,followDocument,signsOf,templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);

@@ -27,6 +27,30 @@ async function exported(t,doc,name){await t.load(doc);if(process.env.SHOTS)await
 const numbers=a=>a.map(v=>v===null?null:Number(v));
 
 module.exports={save,check,printed,sameText};
+// 共通デザインの設定を1つずつ変えて書き出す。時間がかかるので、デザインの土台（based）を別の場面に分ける。
+async function designs(t,onlyBased){
+  const pages=[[heading('来客が増えました'),text(60,90,420,60,'2027年4月の売上は1,250万円でした。'),{type:'shape',shape:'rect',x:60,y:170,w:200,h:80,fill:'#eaf1f8',fillTone:'surface'},
+    part('cards',500,90,480,200,{title:'まとめ',cards:[{head:'来客数',body:'1日に1350人'},{head:'客単価',body:'1,260円'}]}),
+    part('table',60,290,420,200,{title:'売上の表',columns:[{label:'月'},{label:'売上',align:'right',unit:'円'}],rows:[['2027年4月','12500'],['2027年5月','13500']]}),
+    part('chart',500,300,480,220,{title:'月ごとの来客',unit:'人',kind:'bar',categories:['4月','5月'],series:[{name:'昼',values:[1100,1250]},{name:'夜',values:[900,1000]}]})],
+   {title:'流れ',blocks:[heading('申し込みの手順'),text(60,420,300,30,'はみ出す見出し',{level:'h2',font:24}),text(60,320,300,60,'飾りの付く見出し',{level:'h1',font:28,bold:true,look:{align:'center'}}),part('flow',60,90,900,200,{title:'申し込みの流れ',shape:'arrow',steps:[{head:'申し込む',body:'画面から'},{head:'確かめる'},{head:'届ける',body:'毎日'}]})]}];
+  const values={text:f=>f.key==='title'?null:'架空の言葉',words:()=>'言葉',date:()=>'2027-04-01',color:()=>'#aa3366',flag:()=>true,number:f=>sizes[f.key]+3,logo:()=>({id:'logo-1',ratio:2})};let n=0;
+  // デザインの土台の飾り。1つの見出しに付く図形の数は、飾りによって違う。帯の上の見出しと、箱からはみ出す下線には付かない。
+  const based={'set-muji':3,'set-split':2,'set-vstripe':4,'set-dstripe':3,'set-grid':6,'set-geo':6,'set-board':4,'set-sticky':3,'set-biz':3,'set-mini':2,'set-pop':3,'set-frame':2,'set-hstripe':2,'set-dots':3,'set-check':2,'set-seigaiha':6,'set-asanoha':11,'set-confetti':3,'set-white':4,'set-note':3,'set-kraft':3,'set-aqua':3,'set-hand':2,'set-retro':9,'set-lux':4,'set-cyber':3,'set-mag':2};
+  for(const size of [[1056,594],[794,1123],[1123,794]])for(const f of defs){
+   for(const value of f.kind==='choice'||f.kind==='font'?Object.keys(f.options??{}):[values[f.kind](f)]){
+    if(onlyBased!==String(value).startsWith('set-')||value===null||f.key==='paper'||(size[0]!==1056&&!['template','pageNumber','headingStyle'].includes(f.key)))continue;
+    const design={template:'business',font:'gothic',line:'normal',sizes:{...sizes},theme:{companyText:'架空商店',dateText:'2027-04-01',labelText:'社外秘',pageNumber:'footerRight',docTitle:'footerCenter'}};if(f.at==='sizes')design.sizes[f.key]=value;else if(f.at==='theme')design.theme[f.key]=value;else design[f.key]=value;
+    if(f.key.startsWith('logo'))design.theme.logo={id:'logo-1',ratio:2};
+    const r=await exported(t,deck(pages,{design,width:size[0],height:size[1],...(design.theme.logo?{assets:{'logo-1':PHOTO}}:{})}),`design-${f.key}-${value}`.replace(/[^\w-]/g,''));n++;
+    assert.deepEqual(r.slides.map(s=>s.fields),[design.theme.frameOnCover?['1']:[],['2']],f.key);assert.deepEqual(r.slides.map(s=>s.title),['来客が増えました','飾りの付く見出し']);
+    // 見出しの飾りは、表紙のほかの h1 と h2 に付く。箱からはみ出した下線は、画面と同じように出さない。
+    const deco=r.raw.filter(([x])=>/slides\/slide\d\.xml$/.test(x)).map(([,x])=>x.split('見出しの飾り').length-1),style=design.theme.headingStyle;assert.deepEqual(deco,[0,{band:3,left:3,underline:2}[style]??based[design.template]??0],`${f.key} ${value}`);assert.deepEqual(r.slides[0].charts[0].series.map(s=>numbers(s.values)),[[1100,1250],[900,1000]]);
+    if(design.theme.logo)assert.deepEqual(r.slides.map(s=>s.pics.length),[1,design.theme.logoPages==='cover'?0:1],`${f.key} ${value}`);
+   }
+  }
+  assert.ok(n>(onlyBased?80:50),String(n));
+ }
 if(require.main===module)run.scenes('pptx',{
  // ブロックごとの設定をすべて使った見本。
  look:async t=>{
@@ -37,29 +61,7 @@ if(require.main===module)run.scenes('pptx',{
   assert.equal(s.kinds.chart,0,'傾けたグラフは、図形で書き出す');assert.ok(s.kinds.group>=1);
  },
  // すべてのテーマ設定を、選べる値ごとに試す。
- designs:async t=>{
-  const pages=[[heading('来客が増えました'),text(60,90,420,60,'2027年4月の売上は1,250万円でした。'),{type:'shape',shape:'rect',x:60,y:170,w:200,h:80,fill:'#eaf1f8',fillTone:'surface'},
-    part('cards',500,90,480,200,{title:'まとめ',cards:[{head:'来客数',body:'1日に1350人'},{head:'客単価',body:'1,260円'}]}),
-    part('table',60,290,420,200,{title:'売上の表',columns:[{label:'月'},{label:'売上',align:'right',unit:'円'}],rows:[['2027年4月','12500'],['2027年5月','13500']]}),
-    part('chart',500,300,480,220,{title:'月ごとの来客',unit:'人',kind:'bar',categories:['4月','5月'],series:[{name:'昼',values:[1100,1250]},{name:'夜',values:[900,1000]}]})],
-   {title:'流れ',blocks:[heading('申し込みの手順'),text(60,420,300,30,'はみ出す見出し',{level:'h2',font:24}),text(60,320,300,60,'飾りの付く見出し',{level:'h1',font:28,bold:true,look:{align:'center'}}),part('flow',60,90,900,200,{title:'申し込みの流れ',shape:'arrow',steps:[{head:'申し込む',body:'画面から'},{head:'確かめる'},{head:'届ける',body:'毎日'}]})]}];
-  const values={text:f=>f.key==='title'?null:'架空の言葉',words:()=>'言葉',date:()=>'2027-04-01',color:()=>'#aa3366',flag:()=>true,number:f=>sizes[f.key]+3,logo:()=>({id:'logo-1',ratio:2})};let n=0;
-  // デザインの土台の飾り。矢羽と四角と二重線は1つの見出しに2つずつ。帯の上の見出しと、箱からはみ出す下線には付かない。
-  const based={'set-muji':3,'set-split':2,'set-vstripe':4,'set-dstripe':3,'set-grid':6,'set-geo':6,'set-board':4,'set-sticky':3,'set-biz':3,'set-mini':2,'set-pop':3};
-  for(const size of [[1056,594],[794,1123],[1123,794]])for(const f of defs){
-   for(const value of f.kind==='choice'||f.kind==='font'?Object.keys(f.options??{}):[values[f.kind](f)]){
-    if(value===null||f.key==='paper'||(size[0]!==1056&&!['template','pageNumber','headingStyle'].includes(f.key)))continue;
-    const design={template:'business',font:'gothic',line:'normal',sizes:{...sizes},theme:{companyText:'架空商店',dateText:'2027-04-01',labelText:'社外秘',pageNumber:'footerRight',docTitle:'footerCenter'}};if(f.at==='sizes')design.sizes[f.key]=value;else if(f.at==='theme')design.theme[f.key]=value;else design[f.key]=value;
-    if(f.key.startsWith('logo'))design.theme.logo={id:'logo-1',ratio:2};
-    const r=await exported(t,deck(pages,{design,width:size[0],height:size[1],...(design.theme.logo?{assets:{'logo-1':PHOTO}}:{})}),`design-${f.key}-${value}`.replace(/[^\w-]/g,''));n++;
-    assert.deepEqual(r.slides.map(s=>s.fields),[design.theme.frameOnCover?['1']:[],['2']],f.key);assert.deepEqual(r.slides.map(s=>s.title),['来客が増えました','飾りの付く見出し']);
-    // 見出しの飾りは、表紙のほかの h1 と h2 に付く。箱からはみ出した下線は、画面と同じように出さない。
-    const deco=r.raw.filter(([x])=>/slides\/slide\d\.xml$/.test(x)).map(([,x])=>x.split('見出しの飾り').length-1),style=design.theme.headingStyle;assert.deepEqual(deco,[0,{band:3,left:3,underline:2}[style]??based[design.template]??0],`${f.key} ${value}`);assert.deepEqual(r.slides[0].charts[0].series.map(s=>numbers(s.values)),[[1100,1250],[900,1000]]);
-    if(design.theme.logo)assert.deepEqual(r.slides.map(s=>s.pics.length),[1,design.theme.logoPages==='cover'?0:1],`${f.key} ${value}`);
-   }
-  }
-  assert.ok(n>60,String(n));
- },
+ designs:t=>designs(t,false),'design-bases':t=>designs(t,true),
  // 本物のグラフ。画面の数値、並び、合計が、グラフの表と同じ。
  charts:async t=>{
   const two=[{name:'昼',values:[1200,1450.5,null]},{name:'夜',values:[800,820,790]}],full=[{name:'昼',values:[1200,1450,1600]},{name:'夜',values:[800,820,790]}],one=[{name:'来客',values:[1100,1250,1350]}];
@@ -169,7 +171,7 @@ if(require.main===module)run.scenes('pptx',{
  reopen:async t=>{
   const d=deck([...lookDeck().pages,...[[heading('流れ'),part('flow',60,90,900,200,{title:'',shape:'arrow',steps:[{head:'申し込む'},{head:'届ける'}]})],[heading('数'),chart({kind:'bar',series:[{name:'来客',values:[1,2,3]}]})]]].map((p,i)=>Array.isArray(p)?p:p.blocks),{width:794,height:1123});
   await t.load(d);const {data}=await save(t,'reopen');await t.tab.setInputFiles('#pptx',{name:'開き直し.pptx',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation',buffer:data});
-  await t.tab.waitForFunction(()=>!/書き出し|PPTXを保存/.test(document.querySelector('#notice').textContent));const back=await t.saved(),all=plain(JSON.stringify(back));console.log(await t.tab.textContent('#notice'));
+  await t.tab.waitForFunction(()=>document.querySelector('#notice').textContent.includes('PPTXを読み込みました'));const back=await t.saved(),all=plain(JSON.stringify(back));console.log(await t.tab.textContent('#notice'));
   assert.equal(back.title,'開き直し');assert.equal(back.pages.length,3);assert.ok(Math.abs(back.width/back.height-794/1123)<.001);
   // 図と表の中身は、まとめてあるので、読み込みでは省かれる（読み込みの決まりは変えない）。
   for(const word of ['ブロックごとの設定の見本','明朝の書体','傾けた言葉','流れ'])assert.ok(all.includes(plain(word)),word);assert.ok(back.pages[0].blocks.filter(b=>b.type==='image').length>=4);
