@@ -68,7 +68,7 @@ test('手描きを、分ける、まとめる、整える、消す。位置と�
  const box=[[[450,420],[600,421],[601,500],[450,500],[450,423]]],e=signed(hand(0,box));e.pages[0].blocks.splice(1,2);const tidy=run(e,{kind:'block',block:'p1b2',key:'asDrawn',value:false});
  assert.deepEqual(tidy.failed,[]);assert.deepEqual([tidy.lines[0].from,tidy.lines[0].to],['オン','オフ']);assert.equal(all(tidy)[0].form,'rect');assert.deepEqual(all(tidy)[0].points,e.pages[0].blocks[1].points);
  const same=run(e,{kind:'block',block:'p1b2',key:'asDrawn',value:true});assert.deepEqual([same.lines,same.failed],[[],[]]);assert.equal(run(d,{kind:'block',block:'p1b2',key:'asDrawn',value:false}).failed.length,1);
- assert.equal(all(run(d,{kind:'blocks',page:1,op:'delete',blocks:['p1b2']})).length,1);assert.deepEqual(S.request(d,[0],'page').pages[0].blocks.map(b=>b.hand),[undefined,true,true,undefined]);
+ assert.equal(all(run(d,{kind:'blocks',page:1,op:'delete',blocks:['p1b2']})).length,1);assert.deepEqual(S.request(d,[0],'page','layout').pages[0].blocks.map(b=>b.hand),[undefined,true,true,undefined]);
 });
 test('消すブロックや並べ替えがあっても、番号は元の並びのものを指す',()=>{
  const r=run(doc(),{kind:'blocks',page:1,op:'delete',blocks:['p1b1']},{kind:'block',block:'p1b3',key:'x',value:111},{kind:'blocks',page:1,op:'front',blocks:['p1b2']});
@@ -111,7 +111,7 @@ test('保存したデータの案は検証し、壊れた案は捨てる。資�
  for(const bad of [1,[],{},{...plan([]),steps:[{kind:'eval'}]},{...plan([]),pages:'x'}])assert.ok(!M.normalize({...JSON.parse(JSON.stringify(d)),settingPlan:bad}).settingPlan?.steps?.length,JSON.stringify(bad));
 });
 test('AIへ渡す一覧は、対象のページの指示とブロックだけを含み、画像の中身を含まない',()=>{
- const d=doc(),q=S.request(d,[0],'page');assert.equal(q.pages.length,3);assert.ok(!q.pages[1].blocks&&!q.pages[1].notes);assert.deepEqual(q.pages[0].notes.map(n=>n.ref),['p1n6','p1n7']);assert.deepEqual(q.pages[0].blocks.map(b=>b.ref),['p1b1','p1b2','p1b3','p1b4','p1b5']);assert.ok(!JSON.stringify(q).includes('data:image'));
+ const d=doc(),q=S.request(d,[0],'page','layout');assert.equal(q.pages.length,3);assert.ok(!q.pages[1].blocks&&!q.pages[1].notes);assert.deepEqual(q.pages[0].notes.map(n=>n.ref),['p1n6','p1n7']);assert.deepEqual(q.pages[0].blocks.map(b=>b.ref),['p1b1','p1b2','p1b3','p1b4','p1b5']);assert.ok(!JSON.stringify(q).includes('data:image'));
 });
 test('docs の表が、設定の一覧と同じ',()=>{
  const md=fs.readFileSync(path.join(__dirname,'../docs/09-ai-settings.md'),'utf8');assert.ok(md.replaceAll('\r\n','\n').includes(require('./settings-table.cjs')),'node tests/settings-table.cjs の出力を docs/09-ai-settings.md に貼る');

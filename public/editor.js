@@ -27,6 +27,7 @@
  // ペンを使っている間に、右パネルで色か太さを変えたら、次の線にも使う。
  function keepPen(b){const k=b.type!=='ink'?null:b.note?'pen':b.hand?'hand':'shape';if(k&&k===tool)setPen(k,{color:b.note||b.own?b.color:null,stroke:b.stroke})}
  const notify=(text='',error=false)=>{$('notice').textContent=text;$('notice').dataset.error=String(error)};
+ const on=(k,fn)=>$(k).addEventListener('click',fn),field=(k,fn)=>$(k).addEventListener('change',e=>fn(e.target.value));
  // 保存するJSONには、生成前の内容と採用前の修正案を含めない。
  const without=(...keys)=>(k,v)=>keys.includes(k)?undefined:v;
  const page=()=>doc.pages[pi], selected=()=>page().blocks.find(b=>b.id===sel);
@@ -270,10 +271,11 @@
   $('compareTitle').textContent=at<0?`${pi+1}ページ目は消します`:old===null?`新しい${at+1}ページ目`:`${old+1}ページ目の変更前と変更後${at===old?'':`（変更後は${at+1}ページ目）`}`;
   $('panes').replaceChildren(pane('変更前',before,before,'新しいページです'),inDoc(next,()=>pane('変更後',after,after?.candidate??after,'このページは消えます')));
  }
- // 案を見比べるときに、何を頼んだかを横に出す。
+ // 案を見比べるときに、何を頼んだかを横に出す。右パネルの欄の文は、番号の代わりに欄の名前を付ける。
  function renderAsked(p){
-  const notes=p?G.pending(p):[],numbers=noteNumbers(p),seen=new Set();$('asked').hidden=!notes.length;
-  $('asked').querySelector('ol').replaceChildren(...notes.filter(b=>!seen.has(numbers.get(b.id))&&seen.add(numbers.get(b.id))).map(b=>{const li=make('li');li.value=numbers.get(b.id);li.textContent=nameOf(b);return li}));
+  const notes=p?G.pending(p):[],numbers=noteNumbers(p),seen=new Set(),asks=p?TRACKS.map(t=>[t,V.ask(p,t)]).filter(([,a])=>a):[];$('asked').hidden=!notes.length&&!asks.length;
+  const words=asks.map(([t,a])=>{const li=make('li','asked-words'),name=make('strong');name.textContent=`${V.tracks[t].ask}${a.all?'（全ページ）':''}：`;li.append(name,a.text.trim().slice(0,300));return li});
+  $('asked').querySelector('ol').replaceChildren(...words,...notes.filter(b=>!seen.has(numbers.get(b.id))&&seen.add(numbers.get(b.id))).map(b=>{const li=make('li');li.value=numbers.get(b.id);li.textContent=nameOf(b);return li}));
  }
  // まだ送っていない指示の番号。紙面と一覧で同じ番号を出す。続けて書いたペンの線は、最初の線と同じ番号にする。
  function noteNumbers(p){
@@ -396,6 +398,10 @@
    const f=L.fields.stroke,row=make('div','size-line');box.append(row);input('ペンの色',b.color,'color',v=>{set('color',v);keepPen(b)},row,{note:true});input(f.label,b.stroke,'number',v=>{set('stroke',L.value('stroke',M.num(v,b.stroke)));keepPen(b)},row,{min:f.min,max:f.max,note:true});
   }
   placeEditor(b,box);
+  if(b.type==='text'&&!b.done&&b.text.trim())press('「デザインへの指示」に移す',()=>{
+   const was=V.ask(page(),'design')?.text.trim(),text=[was,b.text.trim()].filter(Boolean).join('\n');if(text.length>M.limits.ask){notify(`「デザインへの指示」は${M.limits.ask}文字までなので、移せません。元のままです。`,true);return}
+   change(()=>{setAsk(page(),'design',{text});page().blocks=page().blocks.filter(q=>q!==b);sel=null});notify('「デザインへの指示」に移しました。');$('askDesign').focus();
+  },box);
   input('反映済み（次の生成に使わない）',b.done===true,'checkbox',v=>change(()=>{if(v)b.done=true;else delete b.done}),box,{note:true});
  }
  // 位置と大きさ、角度の欄。
@@ -591,6 +597,38 @@
   for(const a of names.more??[])button(a.label,()=>{openRows.add(b.id+':'+a.key(b.data));save(a.run,true)},box);
   if(page().slideType&&page().input)say('「内容を入力」に同じ項目があるときは、次のAI生成でフォームの値に戻ります。フォームも直してください。');
  }
+ // ---- 2つの指示欄 ----
+ const TRACKS=['layout','design'],askField={layout:'askLayout',design:'askDesign'};
+ // 欄の文を直したら、反映済みの印を外す。空にしたら欄ごと消す。
+ function setAsk(p,track,more){
+  const {done,...a}={text:'',...p.asks?.[track],...more},asks={...p.asks,[track]:a};if(!a.all)delete a.all;
+  if(!a.text.trim()&&!a.all)delete asks[track];if(Object.keys(asks).length)p.asks=asks;else delete p.asks;
+ }
+ for(const t of TRACKS){
+  $(askField[t]).addEventListener('change',e=>{const text=e.target.value;if(text!==(page().asks?.[t]?.text??''))change(()=>setAsk(page(),t,{text}))});
+  on(t==='layout'?'reuseLayout':'reuseDesign',()=>{change(()=>setAsk(page(),t,{}));$(askField[t]).focus()});
+ }
+ $('designAll').addEventListener('change',e=>{const all=e.target.checked;change(()=>setAsk(page(),'design',{all}))});
+ // 3色。「全ページに適用」を選んでいれば資料全体、選んでいなければこのページだけを変える。全体の値は「設定」の「色」と同じもの。
+ const threeFields=H.three.map(k=>V.document.get(k)),wideDesign=()=>page().asks?.design?.all===true;
+ for(const f of threeFields){
+  const label=make('label'),el=make('input');label.textContent=f.label;el.type='color';el.id='look-'+f.key;label.append(el);$('threeColors').append(label);
+  el.addEventListener('change',()=>{
+   const v=el.value;
+   if(wideDesign())setTheme(f,v,()=>{for(const p of doc.pages)if(!p.locked)D.followDocument(doc,p,[f.key])});
+   else restyle(()=>D.setOwn(doc,page(),f.key,v),()=>colorMessages(D.of(doc,page()),[pi]));
+  });
+ }
+ on('followDesign',()=>{restyle(()=>D.followDocument(doc,page()));notify('このページだけのデザインをやめ、資料全体に合わせました。')});
+ function renderAsks(comparing){
+  const p=page(),locked=p.locked===true,own=D.ownKeys(p),colors=D.colorsOf(D.of(doc,p)),names=[...new Set(own.map(k=>{const f=V.document.get(k);return ['色','文字サイズ'].includes(f.group)?f.group:f.label}))];
+  for(const t of TRACKS){$(askField[t]).value=p.asks?.[t]?.text??'';$(askField[t]).disabled=comparing;$(t+'Done').hidden=!p.asks?.[t]?.done}
+  $('designAll').checked=wideDesign();$('designAll').disabled=comparing;
+  for(const f of threeFields){const el=$('look-'+f.key);el.value=colors[f.tone]??colors.accent;el.disabled=comparing||locked&&!wideDesign()}
+  $('threeColors').title=wideDesign()?'全ページの色を変えます':'このページだけの色を変えます';
+  $('ownDesign').hidden=!own.length||locked;$('ownDesign').firstElementChild.textContent=`このページだけの設定：${names.join('、')}`;
+  for(const id of ['generateLayout','generateDesign'])$(id).disabled=comparing||locked;
+ }
  function render(){
   const plan=Boolean(doc.settingPlan),comparing=plan||Boolean(page().candidate),locked=page().locked===true,waiting=plan||doc.pages.some(p=>p.candidate);
   if(comparing){sel=null;tool='move'}
@@ -605,9 +643,9 @@
   for(const k of ['addText','addShape','move','draw','drawHand','drawShape','image','layers','noteLayers','background'])$(k).disabled=comparing;
   $('image').parentElement.classList.toggle('disabled',comparing);
   $('generate').disabled=$('generateRange').disabled=comparing||locked;$('size').disabled=waiting;
-  $('lockHint').hidden=!locked;$('sentLine').hidden=locked;
+  renderAsks(comparing);$('lockHint').hidden=!locked;$('sentLine').hidden=locked;
   const kind=page().slideType,group=make('small');group.textContent=kind?`${T.group(T.find(kind)?.group)?.label??'不明'} / `:'';
-  $('typeName').replaceChildren(...(kind?[group]:[]),kind?T.label(kind):'AIに任せる');$('typeSketch').hidden=!T.find(kind)?.sketch;$('typeSketch').replaceChildren(...(T.find(kind)?[PdfTypeDialogs.sketch(T.find(kind))]:[]));
+  $('typeName').replaceChildren(...(kind?[group]:[]),kind?T.label(kind):'AIに任せる');$('typeSketch').hidden=!T.find(kind)?.sketch;$('typeSketch').replaceChildren(...(T.find(kind)?[PdfTypeDialogs.sketch(T.find(kind),sampleColors(D.of(doc,page())))]:[]));
   $('fillState').textContent=!T.ready(kind)?'種類を選ぶと入力できます':T.hasInput(page())?'入力済み':'未入力';
   $('chooseType').disabled=comparing;$('fillType').disabled=comparing||!T.ready(kind);
   renderOutline();
@@ -624,7 +662,7 @@
   outline.replaceChildren(...doc.pages.map((p,i)=>{
    const li=make('li',i===pi?'current':''),number=make('span','page-number'),b=make('button',i===pi?'active':''),title=make('span','page-title'),kind=make('small','page-type'),ai=make('button','page-ai');
    number.textContent=i+1;number.setAttribute('aria-hidden','true');title.textContent=p.title;kind.textContent=p.slideType?T.label(p.slideType):'AIに任せる';b.title=p.title;b.append(title,kind);
-   const notes=new Set(noteNumbers(p).values()).size,states=[...(p.locked?['固定']:[]),...(p.candidate?['未採用の案']:notes?[`指示 ${notes}件`]:[])];
+   const notes=new Set(noteNumbers(p).values()).size+TRACKS.filter(t=>V.ask(p,t)).length,states=[...(p.locked?['固定']:[]),...(p.candidate?['未採用の案']:notes?[`指示 ${notes}件`]:[])];
    if(states.length){const state=make('small','page-state');state.textContent=states.join('、');b.append(state)}
    b.setAttribute('aria-label',[`${i+1}ページ目`,p.title,kind.textContent,...states].join('、'));if(i===pi)b.setAttribute('aria-current','page');
    b.addEventListener('click',()=>{pi=i;sel=null;render()});
@@ -731,7 +769,6 @@
  stage.addEventListener('pointercancel',e=>end(e,true));
  // 指やペンの長押しで、書いている途中にメニューを出さない。
  stage.addEventListener('contextmenu',e=>{if(tool!=='move')e.preventDefault()});
- const on=(k,fn)=>$(k).addEventListener('click',fn),field=(k,fn)=>$(k).addEventListener('change',e=>fn(e.target.value));
  field('docTitle',v=>change(()=>doc.title=v.trim()||'無題の資料'));
  field('pageTitle',v=>change(()=>page().title=v.trim()||'無題のページ'));
  field('background',v=>change(()=>{page().background=v;delete page().tone}));field('zoom',renderStage);
@@ -739,9 +776,11 @@
  field('size',v=>{if(v==='custom')return; const [w,h]=v.split(',').map(Number);change(()=>V.resize(doc,w,h));notifyCut()});
  // 一覧で選ぶのは、直すか動かすため。移動の道具に戻す。
  for(const id of ['layers','noteLayers'])$(id).addEventListener('change',()=>{pick([...$(id).selectedOptions].map(o=>o.value));if(id==='noteLayers')$('showNotes').checked=true;setTool('move')});
+ // 種類の見本図の色。3色を変えた資料とページだけ、紙面と同じ配色で描く。
+ const sampleColors=design=>design.theme?.colorSet?D.colorsOf(design):undefined;
  // 新しく作るページは、先に種類を選ぶ。やめたときは作らない。作ることと種類の選択は、1回の履歴にする。
  async function startPage(make,{used=[],declined=''}={}){
-  const from=document.activeElement,type=await PdfTypeDialogs.pick({used,isNew:true});
+  const from=document.activeElement,type=await PdfTypeDialogs.pick({used,isNew:true,colors:sampleColors(doc.design)});
   if(type===undefined){if(declined)notify(declined);from?.focus?.();return}
   if(make||type)change(()=>{make?.();if(type)page().slideType=type;notify(type?`種類を「${T.label(type)}」にしました。種類と内容は、右側の「AIに頼む」で変えられます。`:'')});
   if(type)await fillForm(undefined,true);else from?.focus?.();
@@ -831,7 +870,7 @@
  readFile('image',async f=>put(await readImage(f)));
  // ページの種類と、フォームの入力。どちらも保存するだけで、紙面は変えない。
  on('chooseType',async()=>{
-  const p=page(),choice=await PdfTypeDialogs.pick({current:p.slideType,used:doc.pages.map(q=>q.slideType)});
+  const p=page(),choice=await PdfTypeDialogs.pick({current:p.slideType,colors:sampleColors(D.of(doc,p)),used:doc.pages.map(q=>q.slideType)});
   if(choice!==undefined&&choice!==(p.slideType??null))change(()=>{if(choice)p.slideType=choice;else delete p.slideType;notify()});
   $('chooseType').focus();
  });
@@ -927,15 +966,14 @@
 
  // テーマ設定の画面。項目は theme.js の定義から作る。
  const themeInputs=new Map();
- function setTheme(f,value){
-  restyle(()=>H.set(doc.design,f.key,value),()=>{
-   if(f.type!=='color')return [];
-   const names=H.colorWarnings(D.colorsOf(doc.design)),colors=D.colorsOf(doc.design),messages=[];
+ const setTheme=(f,value,more=()=>{})=>restyle(()=>{H.set(doc.design,f.key,value);more()},()=>f.kind==='color'?colorMessages(doc.design,doc.pages.keys()):[]);
+ // 色を変えた後に知らせること。選んだ3色は変えず、文字の側で読めるようにする。only は、見るページ。
+ function colorMessages(design,only){
+   const names=H.colorWarnings(D.colorsOf(design)),colors=D.colorsOf(design),messages=[],seen=new Set(only);
    if(names.length)messages.push(`${names.join('と')}の色は、背景の上では文字が読みにくいため、文字に使うときだけ読める濃さに変えています。`);
-   const own=doc.pages.flatMap((p,i)=>!p.locked&&p.tone&&G.finished(p).some(b=>b.type==='text'&&!b.colorTone&&!M.hex(b.fill,'')&&H.contrast(b.color,colors.bg)<3)?[i+1]:[]);
+   const own=doc.pages.flatMap((p,i)=>seen.has(i)&&!p.locked&&p.tone&&G.finished(p).some(b=>b.type==='text'&&!b.colorTone&&!M.hex(b.fill,'')&&H.contrast(b.color,colors.bg)<3)?[i+1]:[]);
    if(own.length)messages.push(`${own.join('、')}ページ目に、個別に色を付けた文字で読みにくいものがあります。文字色を直すか、「AIによる生成」で整えてください。`);
    return messages;
-  });
  }
  const readLogo=async f=>logoFrom((await readImage(f)).src);
  async function logoFrom(source){
@@ -959,7 +997,7 @@
    }
    if(more.children.length>1)$(panel).append(more);
   }
-  for(const [k,text] of [['色','「背景」は、共通デザインの色を使うページに反映します。取り込んだPPTXや以前の資料の色は変わりません。'],['ヘッダー・フッター','表紙は、種類が「タイトル（表紙）」のページです。そのページがない資料では、種類を選んでいない1ページ目を表紙とみなします。固定したページは、ページ番号だけが今の番号に変わります。'],['ロゴ','ロゴ、ヘッダー、フッターはアプリが描きます。'],
+  for(const [k,text] of [['色','面積の目安は、ベース70%、メイン25%、アクセント5%です。文字、淡い面、罫線、グラフの色は、この3色から読みやすい濃さに計算します。「ベース」は、共通デザインの色を使うページに反映します。取り込んだPPTXや以前の資料の色は変わりません。'],['ヘッダー・フッター','表紙は、種類が「タイトル（表紙）」のページです。そのページがない資料では、種類を選んでいない1ページ目を表紙とみなします。固定したページは、ページ番号だけが今の番号に変わります。'],['ロゴ','ロゴ、ヘッダー、フッターはアプリが描きます。'],
    ['余白','ヘッダーとフッターの左右の位置は、すぐに変わります。'],['見出し','表題（h1）と見出し（h2）に、アプリが描きます。表紙、面に載せた文字、個別に色を変えた文字には付きません。AIが前に描いた線や帯は、次のAI生成で整います。'],['図形','共通デザインの色を使う面に反映します。紙面の端まで伸ばした帯は変わりません。'],['表とグラフ','「系列の色」は、系列が2つ以上のグラフに使います。選べる色は、色覚の違いがあっても見分けられる組み合わせです。'],
    ['言語','AIが書く文章だけに効きます。アプリの画面、資料名、ヘッダーとフッターの文字は変わりません。'],['表記のルール','表、グラフ、ヘッダーの日付は、アプリがすぐにこの書き方で表示します。入力した値は変わりません。']]){
    const box=[...document.querySelectorAll('fieldset.theme')].find(b=>b.firstChild.textContent===k),hint=make('p','hint');hint.textContent=text;box.append(hint);
@@ -1046,15 +1084,16 @@
   return result;
  }
  // 書いた指示のうち、設定の変更で済むものを案にする。全ページの修正でも1回だけ聞くので、資料全体の設定は1つに決まる。なければ null。
- async function requestSettings(targets,mode,signal,provider,spent){
-  const part=mode==='range'?G.range(doc,doc.pages[targets[0]]).targets:null,result=await post('settings',JSON.stringify(V.request(doc,targets,mode,part)),signal,provider,spent);
+ // track は、ブロック配置（layout）かスライドのデザイン（design）。サーバーは、その系統の道具だけをAIに渡す。
+ async function requestSettings(targets,mode,track,signal,provider,spent){
+  const part=mode==='range'?G.range(doc,doc.pages[targets[0]]).targets:null,result=await post('settings',JSON.stringify(V.request(doc,targets,mode,track,part)),signal,provider,spent);
   if(!result.steps?.length&&!result.unable?.length)return null;
   const assets={},steps=[];
   for(const s of result.steps){
-   const at=s.kind==='document'&&s.key==='logo'&&typeof s.value==='string'?/^p(\d+)b(\d+)$/.exec(s.value):null;if(!at){steps.push(s);continue}
+   const at=['document','look'].includes(s.kind)&&s.key==='logo'&&typeof s.value==='string'?/^p(\d+)b(\d+)$/.exec(s.value):null;if(!at){steps.push(s);continue}
    const {src,ratio}=await logoFrom(doc.pages[at[1]-1].blocks[at[2]-1].src),id='logo-'+M.id().slice(0,13);assets[id]=src;steps.push({...s,value:{id,ratio}});
   }
-  return {mode,page:targets[0],pages:targets.map(i=>i+1),steps,unable:result.unable,layout:result.layout,...(Object.keys(assets).length?{assets}:{})};
+  return {pages:targets.map(i=>i+1),steps,unable:result.unable,layout:result.layout,...(Object.keys(assets).length?{assets}:{})};
  }
  // base は、設定の変更案を当てた資料の写し。なければ今の資料。i はその中の番号。
  async function requestPage(base,i,mode,signal,provider,spent,applied,share){
@@ -1073,12 +1112,14 @@
   for(const el of document.querySelectorAll('header,main'))el.inert=Boolean(busy);
   if(busy)$('cancelAi').focus();
  }
- async function generate(targets,mode,redo=false){
+ // run は、どちらの系統を実行するか。both は、ブロック配置、スライドのデザインの順に行う。片方が失敗しても、もう片方の案は残す。
+ async function generate(targets,mode,redo=false,run='both'){
   if(busy||drag)return;
-  // デザインのない古い資料では、紙面を作れない。言葉の指示があれば、デザインを選ぶ指示かもしれないので、読み分けてから確かめる。
-  const plainDoc=d=>!D.templates[d.design.template].colors,choose='先に、「設定」でデザインを選んでください。',toDesign=()=>{showSettings(true);showSetting('setLook');$('designTemplate').focus()};
+  // デザインのない古い資料では、紙面を作れない。デザインは、「設定」か「デザインへの指示」で選べる。
+  const plainPage=(d,i)=>!D.templates[D.of(d,d.pages[i]).template].colors,choose='先に、「設定」か「デザインへの指示」でデザインを選んでください。',toDesign=()=>{showSettings(true);showSetting('setLook');$('designTemplate').focus()};
   // 全ページの案のうち1ページだけをやり直すときは、設定の案を残し、その上で紙面だけを作り直す。
   const old=redo?doc.settingPlan:null,keep=old?.mode==='all'&&targets.length===1&&doc.pages[targets[0]].candidate?old:null;
+  if(mode==='range'||keep)run='layout';
   if(doc.settingPlan&&!redo){notify('先に、設定の変更案を「採用」するか「元のままにする」を選んでください。',true);return}
   const open=targets.filter(i=>!doc.pages[i].locked&&(redo||!doc.pages[i].candidate));
   if(!open.length){notify(targets.some(i=>doc.pages[i].candidate)?'先に、修正案を「採用」するか「元のままにする」を選んでください。':'ページが固定されています。「固定を外す」を押すと、AIで生成できます。',true);return}
@@ -1087,36 +1128,40 @@
    if(!part.outlines){notify('先に、直したい部分を指示ペンか図形の指示で囲んでください。',true);return}
    if(!part.targets.length){notify('囲みの中に、直せる要素がありません。囲みの位置を確かめてください。',true);return}
   }
-  const work=open.filter(i=>G.hasWork(doc.pages[i])||(mode!=='range'&&doc.pages[i].slideType&&!T.ready(doc.pages[i].slideType)));
-  if(!work.length){notify(mode!=='range'&&open.some(i=>doc.pages[i].slideType)?'先に、「内容を入力」で入力するか、ページ上へテキスト・図形の指示・指示ペンで指示を書いてください。':'先に、ページ上へテキスト・図形の指示・指示ペンで指示を書いてください。',true);return}
+  const styled=run==='layout'?[]:open.filter(i=>V.ask(doc.pages[i],'design'));
+  if(run==='design'&&!styled.length){notify(mode==='all'?'「デザインへの指示」を書いたページがありません。変えたいことを書いてから、もう一度実行してください。':'先に、「デザインへの指示」に変えたいことを書いてください。',true);if(mode!=='all')$('askDesign').focus();return}
+  // 1ページの両方の実行で、配置への指示がなければ、できている紙面は作り直さず、デザインだけを変える。
+  const needless=i=>run==='both'&&mode==='page'&&styled.length>0&&!G.asked(doc.pages[i]).length&&G.finished(doc.pages[i]).length>0;
+  const work=run==='design'?[]:open.filter(i=>!needless(i)&&(G.hasWork(doc.pages[i])||(mode!=='range'&&doc.pages[i].slideType&&!T.ready(doc.pages[i].slideType))));
+  if(!work.length&&!styled.length){notify(mode!=='range'&&open.some(i=>doc.pages[i].slideType)?'先に、「内容を入力」で入力するか、「ブロック配置への指示」の欄か紙面に指示を書いてください。':'先に、「ブロック配置への指示」の欄か紙面に指示を書いてください。',true);return}
   const from=document.activeElement;
   const started=Date.now(),source=doc,controller=new AbortController(),results=new Map(),errors=new Map();
   // 明らかに足りないページは、利用枠を使わずに知らせる。言葉の指示があるページは、設定だけの指示かもしれないので、読み分けてから確かめる。
-  const asked=keep?[]:work.filter(i=>G.pending(doc.pages[i]).some(V.spoken)),lacks=(p,i)=>{const short=mode==='range'?null:G.shortage(p);if(short)errors.set(i,short)};
-  if(plainDoc(doc)&&!asked.length){notify(choose,true);toDesign();return}
-  for(const i of work)if(!asked.includes(i))lacks(doc.pages[i],i);
-  if(errors.size===work.length){report(mode,work,results,errors,null);return}
+  const asked=keep?[]:work.filter(i=>V.asked(doc.pages[i],'layout')),lacks=(d,i,at=i)=>{const short=mode==='range'?null:G.shortage(d.pages[at]);if(short)errors.set(i,short);else if(plainPage(d,at))errors.set(i,choose)};
+  for(const i of work)if(!asked.includes(i))lacks(doc,i);
+  if(work.length&&errors.size===work.length&&!styled.length){report({mode,run,work,results,errors});if([...errors.values()].includes(choose))toDesign();return}
   // 途中で選び直されても、この生成は始めたときのAIだけを使う。違っていれば、サーバーが止める。
-  const {chosen:provider,limit}=connection.state,spent=[],extra=[],count=work.length-errors.size;
-  if(provider==='claude'&&mode==='all'&&!confirm(`Claudeで${count}ページを生成しますか？\n\n使った分の料金がかかります。上限は1ページ約${connection.money(limit)}、${count}ページで約${connection.money(limit*count)}です（最後の返答の分だけ、少し超えることがあります）。`)){notify('生成しませんでした。元の内容は変わっていません。');return}
-  let cancelled=false,stopped=null,connect=false,plan=keep,reading=asked.length>0;
+  const {chosen:provider,limit,settings:small}=connection.state,spent=[],extra=[],count=work.length-errors.size;
+  if(provider==='claude'&&mode==='all'&&!confirm(count?`Claudeで${count}ページを生成しますか？\n\n使った分の料金がかかります。上限は1ページ約${connection.money(limit)}、${count}ページで約${connection.money(limit*count)}です（${styled.length?'デザインの変更も含みます。':''}最後の返答の分だけ、少し超えることがあります）。`:`Claudeで、デザインの変更案を作りますか？\n\n使った分の料金がかかります。上限は約${connection.money(small)}です（最後の返答の分だけ、少し超えることがあります）。`)){notify('生成しませんでした。元の内容は変わっていません。');return}
+  let cancelled=false,stopped=null,connect=false,layoutPlan=keep,designPlan=null,designError=null,stage=asked.length?'read':'page';
   const progress=()=>{
-   const where=reading&&mode==='all'?'全ページの指示を読み分けています…':mode==='all'?`全ページを修正中… ${results.size+errors.size} / ${work.length}ページ`:`${work[0]+1}ページ目${mode==='range'?'の範囲を修正':'を生成'}中…`;
+   const where=stage==='design'?'デザインの変更案を作成中…':stage==='read'&&mode==='all'?'全ページの指示を読み分けています…':mode==='all'?`全ページを修正中… ${results.size+errors.size} / ${work.length}ページ`:`${open[0]+1}ページ目${mode==='range'?'の範囲を修正':'を生成'}中…`;
    $('busyText').textContent=`${where}（${Math.floor((Date.now()-started)/1000)}秒）`;
   };
+  if(!work.length)stage='design';
   notify();progress();const timer=setInterval(progress,1000);
   setBusy({cancel(){cancelled=true;controller.abort()}});
-  let queue=[],base=doc,origins=null,applied=[],share=0;
+  let queue=[],base=doc,origins=null,applied=[],share=0,readFailed=false;
   const fail=(e,list)=>{for(const i of list)errors.set(i,e.message);if(e.stop)stopped=e.message;connect||=Boolean(e.connect)};
   // 設定の案を当てた写しを作り、紙面も作り直すページを決める。設定だけの指示なら、本文と配置には触れない。
   const prepare=()=>{
-   queue=work.filter(i=>!errors.has(i));if(!plan){for(const i of asked)lacks(doc.pages[i],i);queue=queue.filter(i=>!errors.has(i));return}
-   const r=V.apply(doc,plan,{work:true}),at=i=>r.origins.indexOf(i);base=r.doc;origins=r.origins;applied=r.lines.filter(l=>plan.layout.includes(l.note)).map(l=>`${l.page?l.page+'ページ目の':'資料全体の'}${l.block?l.block+'の':''}${l.label}：${[l.from,l.to].filter(Boolean).join(' → ')}`);
-   queue=queue.filter(i=>at(i)>=0&&G.hasWork(base.pages[at(i)])&&(keep||plan.layout.length||!G.finished(base.pages[at(i)]).length));
-   for(const i of queue)lacks(base.pages[at(i)],i);queue=queue.filter(i=>!errors.has(i));
+   queue=work.filter(i=>!errors.has(i));if(!layoutPlan){for(const i of asked)lacks(doc,i);queue=queue.filter(i=>!errors.has(i));return}
+   const r=V.apply(doc,layoutPlan,{work:true}),at=i=>r.origins.indexOf(i);base=r.doc;origins=r.origins;applied=r.lines.filter(l=>layoutPlan.layout.includes(l.note)).map(l=>`${l.page?l.page+'ページ目の':'資料全体の'}${l.block?l.block+'の':''}${l.label}：${[l.from,l.to].filter(Boolean).join(' → ')}`);
+   queue=queue.filter(i=>at(i)>=0&&G.hasWork(base.pages[at(i)])&&(keep||layoutPlan.layout.length||!G.finished(base.pages[at(i)]).length));
+   for(const i of queue)lacks(base,i,at(i));queue=queue.filter(i=>!errors.has(i));
   };
   // 今の値と同じ変更しかなければ、案にしないで知らせる。
-  const useful=next=>{if(!next?.steps.length)return next;const r=V.apply(doc,next);return r.lines.length?next:{...next,steps:[],unable:[...next.unable,...(r.failed.length?r.failed.map(f=>({what:f.what,reason:f.reason+'変えませんでした'})):[{what:'指示の設定は、もうその値になっています',reason:''}])]}};
+  const useful=(next,track)=>{if(!next?.steps.length)return next;const r=V.apply(doc,{...next,tracks:[track]});return r.lines.length?next:{...next,steps:[],unable:[...next.unable,...(r.failed.length?r.failed.map(f=>({what:f.what,reason:f.reason+'変えませんでした'})):[{what:'指示の設定は、もうその値になっています',reason:''}])]}};
   const worker=async()=>{
    while(queue.length&&!cancelled&&!stopped){
     const i=queue.shift();
@@ -1126,33 +1171,58 @@
    }
   };
   try{
-   if(asked.length)try{plan=useful(await requestSettings(asked,mode,controller.signal,provider,extra))}catch(e){if(!cancelled)fail(e,work.filter(i=>!errors.has(i)))}
-   reading=false;if(extra.length)share=extra[0]/count;if(!cancelled&&!stopped){prepare();if(plainDoc(base)){for(const i of queue)errors.set(i,choose);queue=[]}progress()}
-   await Promise.all(Array.from({length:Math.min(3,work.length)},worker));
+   if(asked.length)try{layoutPlan=useful(await requestSettings(asked,mode,'layout',controller.signal,provider,extra),'layout')}catch(e){if(!cancelled){readFailed=true;fail(e,work.filter(i=>!errors.has(i)))}}
+   // 1ページの上限を超えないよう、読み分けで使った分と、この後のデザインの分を、先に引いておく。
+   stage='page';if(count>0)share=((extra[0]??0)+(styled.length&&provider==='claude'?small:0))/count;
+   if(work.length&&!cancelled&&!stopped){prepare();progress();await Promise.all(Array.from({length:Math.min(3,work.length)},worker))}
+   if(styled.length&&!cancelled){
+    stage='design';progress();
+    if(stopped)designError=stopped;
+    else try{designPlan=useful(await requestSettings(styled,mode,'design',controller.signal,provider,extra),'design')}catch(e){if(!cancelled){designError=e.message;connect||=Boolean(e.connect)}}
+   }
   }
   finally{clearInterval(timer);setBusy(null);backTo(from)}
   if(cancelled||doc!==source){notify('生成を中止しました。元の内容は変わっていません。'+(provider==='claude'?'中止するまでに使った分の料金は、かかることがあります。':''));return}
   // 足りない情報だけが返ったページ。元の内容は変えない。
   const lacking=new Map([...results].filter(([,r])=>!r.candidate));for(const i of lacking.keys())results.delete(i);
-  const kept=plan?.steps.length?plan:null,read=!errors.size||plan;
+  // やり直しで片方だけが失敗したときは、その系統の前の案を残す。
+  const before=track=>{const steps=old&&!keep?old.steps.filter(s=>(s.track??'layout')===track):[];return steps.length?{steps,pages:old.pages,unable:[],layout:track==='layout'?old.layout:[],...(old.assets?{assets:old.assets}:{})}:null};
+  const layoutKept=readFailed?before('layout'):layoutPlan,designKept=designError?before('design'):designPlan,parts=[['layout',layoutKept,work.length>0&&!readFailed],['design',designKept,styled.length>0&&!designError]].filter(([,p])=>p);
+  const steps=parts.flatMap(([track,p])=>p.steps.map(s=>s.track||p===old?s:{...s,track})),unable=parts.flatMap(([,p])=>p.unable);
+  const made=keep??(!parts.length?null:{mode,run,page:targets[0],pages:[...new Set(parts.flatMap(([,p])=>p.pages))].sort((a,b)=>a-b),steps,unable,layout:layoutKept?.layout??[],tracks:parts.filter(([,p,ok])=>ok||p.steps.length).map(([t])=>t),...(parts.some(([,p])=>p.assets)?{assets:Object.assign({},...parts.map(([,p])=>p.assets))}:{})});
+  const kept=made?.steps.length?made:null,read=work.length>0&&(!errors.size||layoutPlan);
   if(results.size||kept)change(()=>{
    sel=null;if(old&&!keep&&read)for(const i of work)delete doc.pages[i].candidate;
    if(kept)doc.settingPlan=kept;else delete doc.settingPlan;
-   for(const [i,r] of results)doc.pages[i].candidate=r.candidate;if(results.size&&!page().candidate&&!kept)pi=Math.min(...results.keys());
+   for(const [i,r] of results)doc.pages[i].candidate=r.candidate;if(designPlan?.steps.length)refit([...results.keys()]);
+   if(results.size&&!page().candidate&&!kept)pi=Math.min(...results.keys());
   });
   backTo(from);
-  report(mode,plan&&!keep?work.filter(i=>results.has(i)||errors.has(i)||lacking.has(i)):work,results,errors,stopped,lacking,provider==='claude'?{spent,extra,count:results.size+lacking.size}:null,keep?null:plan);
-  if(connect)guideToConnection();else if([...errors.values()].includes(choose))toDesign();
+  report({mode,run,work:layoutPlan&&!keep?work.filter(i=>results.has(i)||errors.has(i)||lacking.has(i)):work,results,errors,stopped,lacking,paid:provider==='claude'?{spent,extra,count:results.size+lacking.size}:null,plan:keep?null:made,designError,styled,tried:work.length>0});
+  if(connect)guideToConnection();else if([...errors.values()].includes(choose)&&!designPlan?.steps.length)toDesign();
  }
- function report(mode,work,results,errors,stopped,lacking=new Map(),paid=null,plan=null){
-  const messages=[],failed=work.filter(i=>!results.has(i)&&!lacking.has(i)).map(i=>i+1);
-  if(plan?.steps.length)messages.push('設定の変更案ができました。'+(results.size?'紙面の修正案と一緒に採用します。':`${plan.layout.length||errors.size?'':'設定だけの指示なので、本文と配置は変えていません。'}見比べて選んでください。採用するまで、元の内容は変わりません。`));
-  else if(plan&&!results.size)messages.push('変えられる設定がありませんでした。元の内容は変わっていません。');
+ // デザインの案で文字や行間が大きくなるときに、できたばかりの紙面の案の枠を、新しい大きさに合わせて広げる。
+ function refit(list){
+  const r=planned();if(!r)return;
+  for(const i of list){
+   const at=r.origins.indexOf(i),p=r.doc.pages[at],c=p?.candidate,own=doc.pages[i].candidate;if(!c)continue;
+   const foot=D.frame(r.doc,p)?.bottom??0,next=inDoc(r.doc,()=>G.reflow(c.blocks,textHeights(c.blocks,p),r.doc.height-foot));
+   if(next.length===own.blocks.length)next.forEach((b,k)=>{for(const key of ['x','y','w','h'])own.blocks[k][key]=b[key]});
+  }
+ }
+ function report({mode,run,work,results,errors,stopped=null,lacking=new Map(),paid=null,plan=null,designError=null,styled=[],tried=true}){
+  const messages=[],failed=work.filter(i=>!results.has(i)&&!lacking.has(i)).map(i=>i+1),both=tried&&styled.length>0,sheet=mode==='all'&&work.length>1?`${results.size}ページの修正案`:`${work[0]+1}ページ目の修正案`;
+  const layoutSteps=plan?.steps.some(s=>s.track!=='design'),designSteps=plan?.steps.some(s=>s.track==='design'),what=layoutSteps||!designSteps?'設定の変更案':'デザインの変更案';
+  if(plan?.steps.length)messages.push(`${what}ができました。`+(results.size?'紙面の修正案と一緒に採用します。':`${plan.layout.length||errors.size||!layoutSteps&&tried?'':layoutSteps?'設定だけの指示なので、本文と配置は変えていません。':run==='both'&&mode==='page'&&!tried?'配置への指示がないので、本文と配置は変えていません。':'本文と配置は変えていません。'}見比べて選んでください。採用するまで、元の内容は変わりません。`));
+  else if(plan&&!results.size&&!designError)messages.push('変えられる設定がありませんでした。元の内容は変わっていません。');
   if(plan&&!plan.steps.length)messages.push(...plan.unable.map(u=>'・'+[u.what,u.reason].filter(Boolean).join(' — ')));
-  if(results.size)messages.push((mode==='all'&&work.length>1?`${results.size}ページの修正案ができました。`:`${work[0]+1}ページ目の修正案ができました。`)+'見比べて選んでください。'+(plan?.steps.length?'':'採用するまで、元の内容は変わりません。'));
+  if(results.size)messages.push(`${sheet}ができました。見比べて選んでください。`+(plan?.steps.length?'':'採用するまで、元の内容は変わりません。'));
   // 設定と紙面の両方の案は、1行で知らせる。行が増えると、見比べる紙面が小さくなる。
   if(plan?.steps.length&&results.size)messages.splice(0,2,messages.slice(0,2).join(''));
-  if(failed.length)messages.push(`${failed.join('、')}ページ目は${mode==='all'?'修正':'生成'}できませんでした。元の内容は変わっていません。${stopped??[...new Set(errors.values())].join(' ')}`);
+  // 両方を頼んで片方だけができなかったときは、どちらが失敗したかを、系統の名前で知らせる。
+  const reasons=stopped??[...new Set(errors.values())].join(' '),left=ok=>ok?'できた案は残しています。':'元の内容は変わっていません。';
+  if(failed.length)messages.push(both?`「ブロック配置」は、${failed.join('、')}ページ目で失敗しました。${left(results.size||designSteps)}${reasons}`:`${failed.join('、')}ページ目は${mode==='all'?'修正':'生成'}できませんでした。元の内容は変わっていません。${reasons}`);
+  if(designError)messages.push(both?`「スライドのデザイン」は${stopped?'実行しませんでした':'失敗しました'}。${left(results.size||layoutSteps)}${stopped&&failed.length?'':designError}${stopped?'':'採用した後、「デザインだけ実行」でもう一度試せます。'}`:`デザインの変更案を作れませんでした。元の内容は変わっていません。${designError}`);
   for(const [i,r] of lacking)messages.push(`${i+1}ページ目は、情報が足りないため作りませんでした。元の内容は変わっていません。\n${r.missing.map(m=>`・${[m.what,m.reason].filter(Boolean).join(' — ')}`).join('\n')}`);
   const dropped=[...results].filter(([,r])=>r.dropped).map(([i])=>i+1);
   if(dropped.length)messages.push(`${dropped.join('、')}ページ目で、画像、手描き、表、グラフのどれかが外されました。意図と違うときは「やり直し」を使ってください。`);
@@ -1162,11 +1232,12 @@
   if(!doc.settingPlan){const over=overflowing().filter(n=>results.has(n-1));if(over.length)messages.push(overflowMessage(over));messages.push(...frameMessages(i=>results.has(i)))}
   if(paid?.spent.length||paid?.extra?.length){const total=[...paid.spent,...paid.extra].reduce((a,b)=>a+b,0);messages.push(`今回の費用の目安: 約${connection.money(total)}${paid.spent.length<paid.count?'（分かった分だけ）':''}。実際の請求は、Claude Consoleで確かめてください。`)}
   else if(paid&&results.size)messages.push('今回の費用は確かめられませんでした。Claude Consoleで確かめてください。');
-  notify(messages.join('\n'),failed.length+lacking.size>0||Boolean(plan&&!plan.steps.length&&!results.size));
+  notify(messages.join('\n'),failed.length+lacking.size>0||Boolean(designError)||Boolean(plan&&!plan.steps.length&&!results.size));
  }
  on('generate',()=>generate([pi],'page'));
+ on('generateLayout',()=>generate([pi],'page',false,'layout'));on('generateDesign',()=>generate([pi],'page',false,'design'));
  on('generateRange',()=>generate([pi],'range'));
- on('generateAll',()=>generate(doc.pages.map((_,i)=>i),'all'));
+ on('generateAll',()=>generate(doc.pages.map((_,i)=>i),'all',false,$('allTrack').value));
  on('cancelAi',()=>busy?.cancel());
  // 前後比較
  const nextWaiting=()=>{const i=doc.pages.findIndex((p,n)=>n>pi&&p.candidate);const j=i<0?doc.pages.findIndex(p=>p.candidate):i;if(j>=0)pi=j};
@@ -1186,7 +1257,7 @@
  on('adopt',()=>{if(doc.settingPlan)adoptPlan(false);else if(page().candidate)change(()=>{const n=pi+1;G.adopt(page());nextWaiting();notifyAdopted([n],`${n}ページ目の修正案を採用しました。`)});backTo()});
  on('dropPlan',()=>{change(()=>{delete doc.settingPlan;notify('設定の変更だけをやめました。紙面の修正案は残っています。')});backTo()});
  on('adoptAll',()=>{if(doc.settingPlan)adoptPlan(true);else change(()=>{const waiting=doc.pages.flatMap((p,i)=>p.candidate?[i+1]:[]);waiting.forEach(n=>G.adopt(doc.pages[n-1]));notifyAdopted(waiting,`${waiting.length}ページの修正案を採用しました。`)});backTo()});
- on('redoAi',()=>{const plan=doc.settingPlan;if(plan&&!(plan.mode==='all'&&page().candidate))generate(plan.mode==='all'?doc.pages.map((_,i)=>i):[plan.page],plan.mode,true);else if(page().candidate)generate([pi],page().candidate.mode,true)});
+ on('redoAi',()=>{const plan=doc.settingPlan;if(plan&&!(plan.mode==='all'&&page().candidate))generate(plan.mode==='all'?doc.pages.map((_,i)=>i):[plan.page],plan.mode,true,plan.run??(plan.steps.some(s=>s.track!=='design')||doc.pages.some(p=>p.candidate)?'layout':'design'));else if(page().candidate)generate([pi],page().candidate.mode,true,'layout')});
  // 設定の案は、紙面の案を残したまま「設定の変更だけやめる」でもやめられる。
  on('discard',()=>{
   const plan=doc.settingPlan;

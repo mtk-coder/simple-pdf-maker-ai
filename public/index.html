@@ -50,7 +50,7 @@
   <div id="panelFrame" role="tabpanel" aria-labelledby="setFrame" hidden></div>
   <div id="panelAi" role="tabpanel" aria-labelledby="setAi" hidden></div>
  </div>
- <div id="allTools" role="group" aria-label="全ページ"><button id="generateAll">全ページをAIで修正</button><button id="revertAll">全ページを戻す</button></div>
+ <div id="allTools" role="group" aria-label="全ページ"><label id="allTrackLabel">全ページで変えるもの<select id="allTrack"><option value="both">配置とデザイン</option><option value="layout">ブロック配置だけ</option><option value="design">デザインだけ</option></select></label><button id="generateAll">全ページをAIで修正</button><button id="revertAll">全ページを戻す</button></div>
 </aside>
 <article aria-label="紙面">
  <div id="toolbar">
@@ -75,12 +75,20 @@
    <h2 id="askHead" tabindex="-1">AIに頼む</h2>
    <div id="typeBox" role="group" aria-labelledby="typeHead"><span id="typeSketch"></span><span class="type-now"><span id="typeHead">ページの種類</span><strong id="typeName"></strong></span><button id="chooseType">種類を選ぶ</button></div>
    <div id="fillBox" role="group" aria-label="内容"><span>内容<span id="fillState"></span></span><button id="fillType">内容を入力</button></div>
-   <section id="noteBox" aria-labelledby="noteHead"><div class="note-head"><h3 id="noteHead">AIへの指示</h3><label><input type="checkbox" id="showNotes" checked>指示を表示</label></div>
-    <select id="noteLayers" size="4" multiple aria-label="指示の一覧"></select><p id="noNotes">このページに指示はありません。</p>
+   <section id="noteBox" aria-labelledby="noteHead"><div class="note-head"><h3 id="noteHead">ブロック配置への指示</h3><label><input type="checkbox" id="showNotes" checked>指示を表示</label></div>
+    <textarea id="askLayout" rows="2" maxlength="4000" aria-labelledby="noteHead" placeholder="例: 表を上に、写真を右に大きく"></textarea>
+    <p id="layoutDone" class="asked-done" hidden>反映済みです。直すか<button id="reuseLayout">もう一度使う</button></p>
+    <select id="noteLayers" size="4" multiple aria-label="紙面に置いた指示の一覧"></select><p id="noNotes">紙面に置いた指示はありません。</p>
     <div id="noteTools"><button id="addText">＋ テキスト</button><button id="addShape" title="場所や囲みを示す、AIへの指示の枠。PDFには出ません">＋ 図形の指示</button></div>
-    <p class="hint" id="noteHint">「AIによる生成」などを押すと、AIに送られます。書いただけでは送られず、PDFにも出ません。</p></section>
+    <p class="hint" id="noteHint">「AIによる生成」などを押すと、AIに送られます。書いただけでは送られず、PDFにも出ません。</p>
+    <div class="run"><button id="generateLayout">配置だけ実行</button><button id="generateRange">囲んだ範囲をAIで修正</button></div></section>
+   <section id="designBox" aria-labelledby="designHead"><div class="note-head"><h3 id="designHead">デザインへの指示</h3><label title="外すと、このページだけを変えます"><input type="checkbox" id="designAll">全ページに適用</label></div>
+    <textarea id="askDesign" rows="2" maxlength="4000" aria-labelledby="designHead" placeholder="例: アクセントをオレンジに、余白を広く"></textarea>
+    <p id="designDone" class="asked-done" hidden>反映済みです。直すか<button id="reuseDesign">もう一度使う</button></p>
+    <div class="run"><div id="threeColors" role="group" aria-label="3色"></div><button id="generateDesign">デザインだけ実行</button></div>
+    <p id="ownDesign" hidden><span></span><button id="followDesign">資料全体に合わせる</button></p></section>
   </div>
-  <div class="send"><button id="generate" class="primary">AIによる生成</button><button id="generateRange">囲んだ範囲をAIで修正</button>
+  <div class="send"><button id="generate" class="primary">AIによる生成<small>配置 → デザイン</small></button>
    <p id="lockHint" hidden>固定したページです。「固定を外す」を押すと、AIで生成できます。</p><p id="sentLine">ページの内容が<span id="sentTo">OpenAIのCodexへ送られます。</span></p></div>
  </section>
  <section id="blockBox" aria-labelledby="blockHead">

@@ -15,7 +15,7 @@ globalThis.PdfConnection=(panel,chosenChanged)=>{
     claude:{cli:'Claude Code',site:'https://code.claude.com/docs/en/setup',
       hint:'「ログイン」を押すと、公式のClaude Consoleのログイン画面がブラウザーで開きます。使った分の料金が、そのConsoleの組織にかかります。ProやMaxなどの契約の枠は使いません。会社のSSOは、Consoleの組織で設定してあれば使えます。ログインはこのアプリ専用で、普段お使いのClaude Codeとは別に保存されます。このアプリは、パスワードや認証情報を扱いません。',
       logout:'Claudeからログアウトしますか？\n\nこのアプリ専用のログインだけを消します。普段お使いのClaude Codeのログインは変わりません。もう一度使うには、ログインが必要です。編集中の資料は変わりません。'}};
-  const cards=new Map(),state={chosen:'codex',limit:0,model:''};let working=false,latest=0,timer=null;
+  const cards=new Map(),state={chosen:'codex',limit:0,settings:0,model:''};let working=false,latest=0,timer=null;
 
   const choices=make('fieldset','','connection choices'),picks=new Map(),picked=make('p');picked.setAttribute('role','status');
   choices.append(make('legend','生成に使うAI'));

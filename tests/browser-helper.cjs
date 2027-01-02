@@ -62,6 +62,8 @@ async function run(name,test){
   tab.on('request',r=>{if(r.url().endsWith('/api/ai/page'))requests.push(r.postDataJSON())});
   const saved=()=>raw(tab).then(JSON.parse);
   const note=async value=>{await tab.click('#addText');await tab.fill('#inspector textarea',value);await tab.press('#inspector textarea','Tab')};
+  // 「デザインへの指示」の欄に書く。all は「全ページに適用」。
+  const wish=async(value,all=true)=>{await tab.setChecked('#designAll',all);await tab.fill('#askDesign',value);await tab.press('#askDesign','Tab')};
   const openPage=n=>tab.locator('#outline li').nth(n-1).locator('button').first().click();
   const setSize=async(level,value)=>{await tab.click('#tabSettings');await tab.fill('#size-'+level,String(value));await tab.press('#size-'+level,'Tab')};
   // 資料の座標で、ペンの線を引く。
@@ -86,7 +88,7 @@ async function run(name,test){
    return {text:plain(text),sheets:text.split('\f').map(plain),pages:text.split('\f').length-1,raw:(await fs.readFile(target)).toString('latin1')};
   };
   await tab.goto(url);
-  await test({tab,temp,requests,saved,notice:text=>notice(tab,text),idle:()=>idle(tab),note,openPage,pen,load,pdf,setSize,raw:()=>raw(tab),put:json=>put(tab,json)});
+  await test({tab,temp,requests,saved,notice:text=>notice(tab,text),idle:()=>idle(tab),note,wish,openPage,pen,load,pdf,setSize,raw:()=>raw(tab),put:json=>put(tab,json)});
   assert.deepEqual(errors,[]);
   console.log('PASS: '+name);
  }finally{if(browser)await browser.close();server.kill();await fs.rm(temp,{recursive:true,force:true})}

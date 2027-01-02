@@ -21,7 +21,7 @@ run('instructions have their own box; Delete removes notes and blocks, never whi
  await load(doc());await shot('instructions-page');
  assert.deepEqual(await options('noteLayers'),['［反映済み］済んだ指示','ペン線','ペン線','ペン線','図形','上端の指示','秘密の指示']);
  assert.deepEqual(await options('layers'),['本文の三つ目','本文の二つ目','本文の一つ目']);
- assert.equal(await tab.getByRole('region',{name:'AIへの指示'}).locator('#noteLayers').count(),1);assert.equal(await tab.getByRole('region',{name:'ブロック'}).locator('#layers').count(),1);
+ assert.equal(await tab.getByRole('region',{name:'ブロック配置への指示'}).locator('#noteLayers').count(),1);assert.equal(await tab.getByRole('region',{name:'ブロック'}).locator('#layers').count(),1);
  assert.deepEqual(await tab.locator('.note-tag').allTextContents(),Array(5).fill('AIへの指示'),'続けて書いたペンの線は1つにまとめ、離れた線には付ける');
  assert.equal(await tab.locator('#stage .preview-block:not(.note) .note-tag').count(),0);
  const paper=await tab.locator('#stage').boundingBox();

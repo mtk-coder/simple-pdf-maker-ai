@@ -25,8 +25,11 @@
 
   // ---- 選択画面 ----
   // 見本図。80×44の枠に、定義の四角を並べる。文字列で始まるものは線で、3つ目が true なら塗る。
-  function sketch(type){
-    const svg=document.createElementNS(SVG,'svg');svg.setAttribute('viewBox','0 0 80 44');svg.setAttribute('aria-hidden','true');
+  // colors は、そのページの配色（3色と、そこから導いた色）。渡すと、見本図も同じ色で描く。
+  function sketch(type,colors){
+    const svg=document.createElementNS(SVG,'svg');svg.setAttribute('class','type-sketch');
+    if(colors)for(const [k,v] of [['main',colors.accent],['pale',colors.line??colors.muted],['base',colors.bg]])svg.style.setProperty('--sketch-'+k,v);
+    svg.setAttribute('viewBox','0 0 80 44');svg.setAttribute('aria-hidden','true');
     for(const [x,y,width,height,tone] of type.sketch??[]){
       if(typeof x==='string'){
         const line=document.createElementNS(SVG,'path');line.setAttribute('d',x);line.setAttribute('class',(width?'tone':'stroke')+y);if(height)line.setAttribute('stroke-width',height);svg.append(line);continue;
@@ -38,7 +41,7 @@
     return svg;
   }
   // 選んだ種類のID、「AIに任せる」なら null、取り消しなら undefined を返す。isNew は、これから作るページの種類を選ぶとき。
-  function pick({current,used,isNew=false}){
+  function pick({current,used,colors,isNew=false}){
     const dialog=$('typePicker');
     return open(dialog,close=>{
       const groups=T.groups.filter(g=>T.available.some(t=>t.group===g.id)),inUse=T.available.filter(t=>used.includes(t.id));
@@ -48,7 +51,7 @@
       search.setAttribute('aria-label','種類を探す');grid.setAttribute('role','group');
       const needs=t=>[t.numbers==='required'?'数値が必要です。「内容を入力」の表か、ページ上の指示で渡します。':'',t.assets==='required'?'画像が必要です。「＋ 画像」か、「内容を入力」で追加します。':''].join('');
       // 見ているカードの種類を、右側に大きく出す。
-      const explain=t=>{foot.textContent=needs(t)||'数値や画像がなくても作れます。';about.replaceChildren(sketch(t),make('strong',{textContent:t.label}),make('p',{textContent:t.description}),foot)};
+      const explain=t=>{foot.textContent=needs(t)||'数値や画像がなくても作れます。';about.replaceChildren(sketch(t,colors),make('strong',{textContent:t.label}),make('p',{textContent:t.description}),foot)};
       function draw(){
         const word=search.value.trim(),types=word?T.search(word):view.types;
         side.replaceChildren(...views.map(v=>{
@@ -58,7 +61,7 @@
         grid.replaceChildren(...types.map((t,i)=>{
           const b=button('',()=>close(t.id),{className:'picker-type',onfocus:()=>explain(t),onmouseenter:()=>explain(t)});
           b.dataset.type=t.id;b.tabIndex=i?-1:0;if(t.id===current)b.setAttribute('aria-current','true');
-          b.append(sketch(t),make('strong',{textContent:t.label}),make('span',{className:'sr',textContent:t.description}));return b;
+          b.append(sketch(t,colors),make('strong',{textContent:t.label}),make('span',{className:'sr',textContent:t.description}));return b;
         }));
         if(types.length)explain(types.find(t=>t.id===current)??types[0]);
         else{grid.append(make('p',{textContent:'見つかりません。別の言葉で探すか、左から選んでください。'}));about.replaceChildren()}

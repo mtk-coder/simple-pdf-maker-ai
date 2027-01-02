@@ -14,7 +14,7 @@
   const freshPage=(n)=>({title:`ページ ${n}`,background:'#ffffff',tone:'bg',method:'tools',blocks:[]});
   const fresh=()=>({version:1,title:'無題の資料',width:794,height:1123,design:D.fresh(),pages:[freshPage(1)]});
   const copy=v=>JSON.parse(JSON.stringify(v));
-  const limits=Object.freeze({pages:100,blocks:400,text:16000,points:2500,title:140,description:1000});
+  const limits=Object.freeze({pages:100,blocks:400,text:16000,points:2500,title:140,description:1000,ask:4000});
   function checkedString(value,fallback,max,label){
     if(value===undefined)return fallback;
     if(typeof value!=='string')throw new Error(label+'は文字列で指定してください。');
@@ -83,8 +83,20 @@
     const out={missing:list(s?.missing,['what','reason','handling']),conflicts:list(s?.conflicts,['field','detail']),unverified:list(s?.unverified),unused:list(s?.unused),changed:list(s?.changed),recolored:list(s?.recolored),restyled:list(s?.restyled)};
     return Object.fromEntries(Object.entries(out).filter(([,v])=>v.length));
   }
+  // 右パネルの2つの指示欄。layout はブロック配置、design はデザインへの指示。done は反映済みの印、all は全ページに適用する印（デザインだけ）。
+  // 以前の資料の指示は、紙面のブロック（note）のまま残り、ブロック配置への指示として扱う。
+  function asksOf(asks,page){
+    const out={};if(asks===null||typeof asks!=='object')return null;
+    for(const [k,label] of [['layout','ブロック配置への指示'],['design','デザインへの指示']]){
+      const a=asks[k];if(a===null||typeof a!=='object')continue;
+      const text=checkedString(a.text,'',limits.ask,`${page}の「${label}」`),all=k==='design'&&a.all===true;
+      if(text.trim()||all)out[k]={text,...(a.done===true&&text.trim()?{done:true}:{}),...(all?{all:true}:{})};
+    }
+    return Object.keys(out).length?out:null;
+  }
   function pageExtras(p,page,title,design,blocks){
     const out=p.locked===true?{locked:true,design:D.normalize(design),...(p.frame&&typeof p.frame==='object'?{frame:{title:str(p.frame.title),cover:p.frame.cover===true}}:{})}:{};
+    const asks=asksOf(p.asks,page),own=D.normalizeOwn(p.ownDesign);if(asks)out.asks=asks;if(own)out.ownDesign=own;
     if(p.before)try{out.before=pageBody(p.before,page,title,design)}catch{}
     if(p.candidate)out.candidate=candidateBody(p,page,title,design,blocks);
     return out;
@@ -93,17 +105,17 @@
   function settingPlan(s,pages){
     if(!s||typeof s!=='object')return null;
     const simple=(v,depth=0)=>v===null||['string','boolean'].includes(typeof v)||Number.isFinite(v)||depth<5&&typeof v==='object'&&Object.values(v).every(x=>simple(x,depth+1));
-    const list=(v,max)=>(Array.isArray(v)?v:[]).slice(0,max),refs=v=>list(v,1000).filter(x=>typeof x==='string'&&/^p\d+n\d+$/.test(x)),kinds=['document','page','form','block','blocks','pages'];
+    const list=(v,max)=>(Array.isArray(v)?v:[]).slice(0,max),refs=v=>list(v,1000).filter(x=>typeof x==='string'&&/^p\d+[nd]\d+$/.test(x)),kinds=['document','page','look','form','block','blocks','pages'],tracks=list(s.tracks,2).filter(t=>['layout','design'].includes(t));
     const steps=list(s.steps,300).filter(x=>x&&typeof x==='object'&&kinds.includes(x.kind)&&simple(x)&&(x.kind!=='blocks'||Array.isArray(x.blocks)&&x.blocks.length)).map(copy);
     const unable=list(s.unable,20).filter(x=>x&&typeof x==='object').map(x=>({note:str(x.note,'',20),what:str(x.what,'',200),reason:str(x.reason,'',300)}));if(!steps.length)return null;
     const assets=Object.fromEntries(Object.entries(s.assets&&typeof s.assets==='object'?s.assets:{}).filter(([k,v])=>/^[\w-]{1,40}$/.test(k)&&typeof v==='string'&&v.length<=1500000&&imageShape.test(v)).slice(0,5));
-    return {mode:['page','all','range'].includes(s.mode)?s.mode:'page',page:clamp(Math.trunc(num(s.page,0)),0,pages-1),pages:list(s.pages,100).filter(Number.isInteger),steps,unable,layout:refs(s.layout),...(Object.keys(assets).length?{assets}:{})};
+    return {mode:['page','all','range'].includes(s.mode)?s.mode:'page',page:clamp(Math.trunc(num(s.page,0)),0,pages-1),pages:list(s.pages,100).filter(Number.isInteger),steps,unable,layout:refs(s.layout),...(tracks.length?{tracks}:{}),...(['layout','design','both'].includes(s.run)?{run:s.run}:{}),...(Object.keys(assets).length?{assets}:{})};
   }
   // ロゴの画像。固定したページの写しと分け合えるよう、資料に1つだけ置き、設定からは番号で指す。使っていないものは残さない。
   const imageShape=/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
   function withAssets(doc,source){
     const kept={};
-    for(const design of [doc.design,...doc.pages.map(p=>p.design)]){
+    for(const design of [doc.design,...doc.pages.flatMap(p=>[p.design,p.ownDesign])]){
       const id=design?.theme?.logo?.id;if(!id)continue;
       const src=source&&Object.hasOwn(source,id)?source[id]:undefined;
       if(src===undefined){const {logo,...rest}=design.theme;if(Object.keys(rest).length)design.theme=rest;else delete design.theme;continue}
@@ -122,7 +134,10 @@
       return {...body,...(p.method==='tools'?{method:'tools'}:{}),...T.normalizePage(p,page),...pageExtras(p,page,title,design,body.blocks)};
     })};
     const plan=settingPlan(m.settingPlan,doc.pages.length);if(plan)doc.settingPlan=plan;
-    return withAssets(doc,m.assets);
+    withAssets(doc,m.assets);
+    // ロゴの画像がなかったページだけの設定は、空になったら外す。
+    for(const p of doc.pages)if(p.ownDesign&&!D.normalizeOwn(p.ownDesign))delete p.ownDesign;
+    return doc;
   }
   // 何本かの線（ページの座標）を、1つの絵にする。
   function fromStrokes(strokes,color,stroke=L.fields.stroke.default,square=false){

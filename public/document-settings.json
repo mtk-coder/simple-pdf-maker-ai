@@ -1,9 +1,24 @@
 {
-  "note": "資料全体とページの設定の一覧。画面、検証、AIの道具（setting_tools.py）、docs/09-ai-settings.md の表が、同じものを読む。ブロックの設定は block-settings.json にある。公開後に key と選択肢を変えたり消したりしない。control は画面の欄の場所で、対応のない欄があるとテストが失敗する。now はすぐに紙面へ反映する項目、fixed は「指定なし」に戻せない項目、confirm は採用の前にもう一度確かめる操作。",
+  "note": "資料全体とページの設定の一覧。画面、検証、AIの道具（setting_tools.py）、docs/09-ai-settings.md の表が、同じものを読む。ブロックの設定は block-settings.json にある。公開後に key と選択肢を変えたり消したりしない。control は画面の欄の場所で、対応のない欄があるとテストが失敗する。tracks は、AIの2つの系統（ブロック配置とスライドのデザイン）への割り当て。どちらの系統のツールで変えるかは、ここだけで決める。* は全部。whole は、1ページだけには変えられない項目。now はすぐに紙面へ反映する項目、fixed は「指定なし」に戻せない項目、confirm は採用の前にもう一度確かめる操作。",
+  "tracks": {
+    "layout": {
+      "label": "ブロック配置", "ask": "ブロック配置への指示",
+      "tools": ["read_settings", "change_settings", "change_form", "arrange_blocks", "edit_pages", "report_unable", "finish"],
+      "document": ["audience", "purpose", "tone", "amount", "language", "formality", "era", "digits", "useWords", "avoidWords"],
+      "page": ["slideType", "title", "locked"], "form": true, "block": "*", "blocks": "*", "pages": "*"
+    },
+    "design": {
+      "label": "スライドのデザイン", "ask": "デザインへの指示",
+      "tools": ["read_settings", "change_settings", "report_unable", "finish"],
+      "document": ["title", "paper", "template", "font", "line", "h1", "h2", "h3", "h4", "h5", "bgColor", "mainColor", "accentColor", "margin", "headingStyle", "corner", "shadow", "rules", "chartColors",
+        "logo", "logoPosition", "logoPages", "pageNumber", "docTitle", "companyText", "company", "dateText", "date", "labelText", "label", "frameOnCover"],
+      "page": ["background"], "form": false, "block": [], "blocks": [], "pages": []
+    }
+  },
   "document": [
-    {"key": "title", "label": "資料名", "at": "doc", "kind": "text", "limit": 140, "now": true, "control": "#docTitle"},
-    {"key": "paper", "label": "ページサイズ", "at": "doc", "kind": "choice", "now": true, "fixed": true, "options": {"794,1123": "A4 縦", "1123,794": "A4 横", "1056,594": "16:9 横"}, "control": "#size"},
-    {"key": "template", "label": "デザイン", "at": "design", "kind": "choice", "now": true, "fixed": true, "options": {"original": "指定なし（元の見た目）", "business": "ビジネス", "simple": "シンプル", "natural": "ナチュラル", "pop": "ポップ"}, "control": "#designTemplate"},
+    {"key": "title", "label": "資料名", "at": "doc", "kind": "text", "limit": 140, "now": true, "whole": true, "control": "#docTitle"},
+    {"key": "paper", "label": "ページサイズ", "at": "doc", "kind": "choice", "now": true, "whole": true, "fixed": true, "options": {"794,1123": "A4 縦", "1123,794": "A4 横", "1056,594": "16:9 横"}, "control": "#size"},
+    {"key": "template", "label": "デザイン", "at": "design", "kind": "choice", "now": true, "fixed": true, "options": {"original": "指定なし（元の見た目）", "business": "ビジネス", "simple": "シンプル", "natural": "ナチュラル", "pop": "ポップ"}, "control": "#designTemplate, #followDesign"},
     {"key": "font", "label": "フォント", "at": "design", "kind": "choice", "now": true, "fixed": true, "options": {"original": "指定なし（元の見た目）", "gothic": "ゴシック", "meiryo": "メイリオ", "mincho": "明朝", "ud": "UDゴシック"}, "control": "#designFont"},
     {"key": "line", "label": "行間", "at": "design", "kind": "choice", "now": true, "fixed": true, "options": {"original": "指定なし（元の見た目）", "narrow": "狭い", "normal": "標準", "wide": "広い", "xwide": "とても広い"}, "control": "#designLine"},
     {"key": "h1", "label": "表題", "at": "sizes", "kind": "number", "group": "文字サイズ", "now": true, "min": 8, "max": 180, "step": 1, "control": "#size-h1, #resetSizes"},
@@ -11,15 +26,15 @@
     {"key": "h3", "label": "本文", "at": "sizes", "kind": "number", "group": "文字サイズ", "now": true, "min": 8, "max": 180, "step": 1, "control": "#size-h3, #resetSizes"},
     {"key": "h4", "label": "補足・表", "at": "sizes", "kind": "number", "group": "文字サイズ", "now": true, "min": 8, "max": 180, "step": 1, "control": "#size-h4, #resetSizes"},
     {"key": "h5", "label": "注記", "at": "sizes", "kind": "number", "group": "文字サイズ", "now": true, "min": 8, "max": 180, "step": 1, "control": "#size-h5, #resetSizes"},
-    {"key": "mainColor", "label": "メイン", "at": "theme", "kind": "color", "tab": "look", "group": "色", "now": true, "tone": "accent", "ai": "colors", "control": "#theme-mainColor, #theme-mainColor ~ button"},
-    {"key": "accentColor", "label": "アクセント", "at": "theme", "kind": "color", "tab": "look", "group": "色", "now": true, "tone": "highlight", "ai": "colors", "control": "#theme-accentColor, #theme-accentColor ~ button"},
-    {"key": "bgColor", "label": "背景", "at": "theme", "kind": "color", "tab": "look", "group": "色", "now": true, "tone": "bg", "ai": "colors", "control": "#theme-bgColor, #theme-bgColor ~ button"},
+    {"key": "bgColor", "label": "ベース", "at": "theme", "kind": "color", "tab": "look", "group": "色", "now": true, "tone": "bg", "ai": "colors", "control": "#theme-bgColor, #theme-bgColor ~ button, #look-bgColor"},
+    {"key": "mainColor", "label": "メイン", "at": "theme", "kind": "color", "tab": "look", "group": "色", "now": true, "tone": "accent", "ai": "colors", "control": "#theme-mainColor, #theme-mainColor ~ button, #look-mainColor"},
+    {"key": "accentColor", "label": "アクセント", "at": "theme", "kind": "color", "tab": "look", "group": "色", "now": true, "tone": "highlight", "ai": "colors", "control": "#theme-accentColor, #theme-accentColor ~ button, #look-accentColor"},
     {"key": "margin", "label": "左右の余白", "at": "theme", "kind": "choice", "tab": "look", "group": "余白", "options": {"narrow": "狭い", "normal": "標準", "wide": "広い"}, "auto": "デザインに合わせる", "ai": "look", "control": "#theme-margin"},
     {"key": "headingStyle", "label": "見出しの飾り", "at": "theme", "kind": "choice", "tab": "look", "group": "見出し", "now": true, "options": {"underline": "下線", "band": "帯", "left": "左線", "none": "なし"}, "ai": "look", "control": "#theme-headingStyle"},
     {"key": "corner", "label": "図形の角", "at": "theme", "kind": "choice", "tab": "look", "group": "図形", "now": true, "detail": true, "options": {"square": "角ばった", "round": "丸い"}, "ai": "look", "control": "#theme-corner"},
     {"key": "shadow", "label": "図形に影を付ける", "at": "theme", "kind": "flag", "tab": "look", "group": "図形", "now": true, "detail": true, "ai": "look", "control": "#theme-shadow"},
     {"key": "rules", "label": "罫線の量", "at": "theme", "kind": "choice", "tab": "look", "group": "表とグラフ", "now": true, "detail": true, "options": {"less": "少なめ", "normal": "標準", "more": "多め"}, "ai": "look", "control": "#theme-rules"},
-    {"key": "chartColors", "label": "系列の色", "at": "theme", "kind": "choice", "tab": "look", "group": "表とグラフ", "now": true, "detail": true, "options": {"distinct": "見分けやすさ優先", "warm": "暖色", "cool": "寒色"}, "ai": "look", "control": "#theme-chartColors"},
+    {"key": "chartColors", "label": "系列の色", "at": "theme", "kind": "choice", "tab": "look", "group": "表とグラフ", "now": true, "detail": true, "auto": "3色に合わせる", "options": {"distinct": "見分けやすさ優先", "warm": "暖色", "cool": "寒色"}, "ai": "look", "control": "#theme-chartColors"},
     {"key": "audience", "label": "読み手", "at": "theme", "kind": "text", "tab": "text", "group": "読み手と目的", "suggest": ["社内", "顧客", "取引先", "経営層", "初心者", "専門家", "一般の方"], "ai": "writing", "control": "#theme-audience"},
     {"key": "purpose", "label": "目的", "at": "theme", "kind": "text", "tab": "text", "group": "読み手と目的", "suggest": ["提案", "報告", "説明", "案内", "依頼", "教育", "紹介"], "ai": "writing", "control": "#theme-purpose"},
     {"key": "tone", "label": "文体", "at": "theme", "kind": "choice", "tab": "text", "group": "文章の調子", "options": {"polite": "です・ます", "plain": "である", "short": "体言止め"}, "ai": "writing", "control": "#theme-tone"},
@@ -63,9 +78,9 @@
     {"label": "PDFの出力", "control": "#print", "reason": "仕上がりを利用者が確かめてから行うため。"},
     {"label": "自動保存した内容の消去と、どの内容を使うかの選択", "control": "#eraseSaved, #saveAlert *, #saveOthers *", "reason": "元に戻せないため。"},
     {"label": "採用、やり直し、元のままにする", "control": "#adopt, #adoptAll, #discard, #dropPlan, #redoAi", "reason": "AIの案を利用者が確かめる場所のため。AIが自分の案を採用しない。"},
-    {"label": "AIの実行と中止", "control": "#generate, #generateRange, #generateAll, .page-ai, #cancelAi", "reason": "指示を送る操作そのもののため。"},
+    {"label": "AIの実行と中止", "control": "#generate, #generateLayout, #generateDesign, #generateRange, #generateAll, #allTrack, .page-ai, #cancelAi", "reason": "指示を送る操作そのもののため。"},
     {"label": "元に戻す、やり直す、生成前に戻す", "control": "#undo, #redo, #revert, #revertAll", "reason": "履歴を動かす操作のため。案が重なると、何に戻るか分からなくなる。"},
-    {"label": "指示を書く道具と、指示そのものの設定", "control": "#move, #draw, #inkColor, #inkStroke, #addText, #addShape, #noteLayers, [data-note]", "reason": "指示は利用者が書くもので、PDFに出ないため。"},
+    {"label": "指示を書く道具と、指示そのものの設定", "control": "#move, #draw, #inkColor, #inkStroke, #addText, #addShape, #noteLayers, #askLayout, #askDesign, #designAll, #reuseLayout, #reuseDesign, [data-note]", "reason": "指示は利用者が書くもので、PDFに出ないため。"},
     {"label": "手描きペン、図形ペンと、これから描く線の色と太さ", "control": "#drawHand, #handColor, #handStroke, #drawShape, #shapeColor, #shapeStroke, [data-pen]", "reason": "紙面に線を描く道具のため。描いた字や図形の色、太さ、透明度、形、影などは、指示で変えられる。"},
     {"label": "表、グラフ、図の中身の欄", "control": "[data-field]", "reason": "設定ではなく資料の内容のため。中身を直す指示は、紙面を作る作業が、フォームの数値と元のデータを守って行う。"},
     {"label": "画面の見え方", "control": "#zoom, #showNotes, [role=tab], #layers, #outline button:not(.page-ai), #tabSettings, #tabPage, #alignTo, summary, #plan button", "reason": "資料に残らない、編集画面だけの表示のため。"}

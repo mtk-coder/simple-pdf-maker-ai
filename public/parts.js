@@ -481,11 +481,13 @@
     // 右端の罫線が枠で切れないよう、格子のときは線の分だけ狭くする。
     const {digits,rules}=design.theme??{},inner=rules==='more'?width-2:width,data=T.tableText(withComputed(source),design.theme,source.digits),{widths,numeric,sum,fits}=columnWidths(data,inner,design.sizes,digits??source.digits),out=html('table',{width:px(inner),fontSize:px(design.sizes.h4),color:colors.text}),group=html('colgroup');
     for(const w of widths)group.append(html('col',{width:px(w)}));
+    // 罫線。3色から導いた色があればそれを、なければ補足の文字の色を薄くして使う。
+    const edgeLine=alpha=>colors.line??colors.muted+alpha;
     const row=(cells,tag,style)=>{
       const tr=html('tr',style);
       cells.forEach((text,j)=>{
         const strong=data.emphasis.includes(j),cell=html(tag,{textAlign:data.columns[j].align??(numeric[j]?'right':'left'),padding:`6px ${PAD}px`,textWrap:'pretty',fontWeight:tag==='th'||strong||style.total?'700':'400',
-          ...(rules==='less'&&tag==='td'?{}:{borderBottom:`1px solid ${colors.muted}${rules==='less'?'':'55'}`}),...(rules==='more'?{border:`1px solid ${colors.muted}88`}:{}),...(tag==='th'?{background:strong?colors.highlight??colors.accent:colors.surface,color:strong?colors.onHighlight??colors.onAccent:colors.text}:strong?{background:colors.surface}:{})},text);
+          ...(rules==='less'&&tag==='td'?{}:{borderBottom:`1px solid ${rules==='less'?colors.muted:edgeLine('55')}`}),...(rules==='more'?{border:`1px solid ${edgeLine('88')}`}:{}),...(tag==='th'?{background:strong?colors.highlight??colors.accent:colors.surface,color:strong?colors.onHighlight??colors.onAccent:colors.text}:strong?{background:colors.surface}:{})},text);
         if(tag==='th')cell.scope='col';
         tr.append(cell);
       });
@@ -514,17 +516,19 @@
   }
   function chartEl(source,width,height,design,colors){
     const {digits,rules,era}=design.theme??{},data=era?{...source,categories:source.categories.map(c=>T.years(c,era)),series:source.series.map(s=>({...s,name:T.years(s.name,era)})),...Object.fromEntries(Object.values(rowText).filter(([k])=>source[k]).map(([k])=>[k,source[k].map(c=>T.years(c,era))]))}:source;
-    const l=barLayout(data,width,height,design.sizes,digits),series=D.seriesOf(design),z=n=>Math.round(n*100)/100,out=svg('svg',{viewBox:`0 0 ${width} ${l.needed}`,role:'img','aria-label':data.title||labels.chart});
+    const l=barLayout(data,width,height,design.sizes,digits),series=data.kind==='waterfall'?D.signsOf(design):D.seriesOf(design),signs=D.signsOf(design),z=n=>Math.round(n*100)/100,out=svg('svg',{viewBox:`0 0 ${width} ${l.needed}`,role:'img','aria-label':data.title||labels.chart});
     out.style.height=px(l.needed);
     const many=data.series.length>1,horizontal=data.direction==='horizontal';
     // 選んだ背景の上で見えにくい色の棒には、輪郭を付ける。
     const edge=fill=>T.contrast(fill,colors.bg)<3?{stroke:colors.text,'stroke-width':1}:{};
-    for(const t of l.ticks)if(rules!=='less'||t.value===0||t.base)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,stroke:colors.muted,'stroke-opacity':t.value===0||t.base?1:rules==='more'?.6:.25,'stroke-width':1}));
-    // 1系列で強調があるときは、ほかの棒を控えめな色にする。
-    const paint=i=>i<0?D.restColor(colors):many&&!['scatter','bubble','box'].includes(data.kind)||l.slices||l.colored?series[i%series.length]:colors.highlight??colors.accent;
+    for(const t of l.ticks)if(rules!=='less'||t.value===0||t.base)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,...(t.value===0||t.base||!colors.line?{stroke:colors.muted,'stroke-opacity':t.value===0||t.base?1:rules==='more'?.6:.25}:{stroke:colors.line,'stroke-opacity':rules==='more'?1:.6}),'stroke-width':1}));
+    // 1系列で強調があるときは、ほかの棒を控えめな色にする。3色から導いた色では、アクセントを強調だけに使い、強調がなければメインで描く。
+    const only=design.theme?.colorSet&&!data.emphasis?.length?colors.accent:colors.highlight??colors.accent;
+    const paint=i=>i<0?D.restColor(colors):many&&!['scatter','bubble','box'].includes(data.kind)||l.slices||l.colored?series[i%series.length]:only;
     // 塗り、線、点の順に重ねる。点と、隣り合う面の境には、背景色の縁を付ける。
     // ヒートマップの色。値がない所は、面の色にしない。
-    const heat=h=>h?T.mix(colors.bg,h.down?series[1]:colors.accent,.06+h.t*.84):colors.bg;
+    // 負の値もある表では、正と負を意味のある2色（signsOf）で塗り分ける。
+    const both=Boolean(design.theme?.colorSet)&&(l.shapes??[]).some(s=>s.heat?.down),heat=h=>h?T.mix(colors.bg,h.down?signs[1]:both?signs[0]:colors.accent,.06+h.t*.84):colors.bg;
     const nodes=new Map();
     for(const s of l.shapes??[]){
       const color=s.tone==='rest'?D.restColor(colors):s.tone==='rail'?T.mix(colors.surface,colors.muted,.18):paint(s.series);
@@ -544,7 +548,7 @@
     for(const b of l.bars??[]){
       if(b.value===null)continue;
       const rest=!many&&data.emphasis.length>0&&!data.emphasis.includes(b.category);
-      const fill=many?series[b.series]:rest?D.restColor(colors):colors.highlight??colors.accent;
+      const fill=many?series[b.series]:rest?D.restColor(colors):only;
       out.append(svg('path',{class:'bar',d:barPath(b,horizontal),fill,...(rest?{}:edge(fill))}));nodes.set(b,out.lastChild);
     }
     for(const k of l.legend){out.append(svg('rect',{x:k.x,y:k.line?k.y+4:k.y,width:k.line?13:11,height:k.line?3:11,rx:k.line?1:2,fill:paint(k.series),...edge(paint(k.series))}));nodes.set(k,out.lastChild)}
