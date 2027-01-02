@@ -49,7 +49,8 @@ def change(s, target, note=None, quote=None, **changes):
 def sample(field):
     kind = field["kind"]
     if kind == "font" or field.get("options"):
-        return list(tools.font_names(CATALOG) if kind == "font" else field["options"])[-1]
+        # デザインの土台は、ふつうの変更ではなく set_design で選ぶ。
+        return [v for v in (tools.font_names(CATALOG) if kind == "font" else field["options"]) if not v.startswith("set-")][-1]
     return {"color": "#aa3366", "flag": True, "date": "2027-04-01", "logo": "p1b3", "slideType": "structure.cover", "angle": 15}.get(kind) or (min(field["max"], max(field["min"], 30)) if kind == "number" else "新しい言葉")
 
 
@@ -156,6 +157,48 @@ class TrackTest(unittest.TestCase):
                 self.assertEqual([], ai.parse_steps(Path(folder), track)["steps"])
                 with self.assertRaises(ai.AIError):
                     ai.parse_steps(Path(folder), "layout" if track == "design" else "design")
+
+    def test_a_design_base_is_proposed_as_ordinary_changes(self):
+        s = board("黒板ふうにして", track="design")
+        listed = s.call("read_designs", {})
+        self.assertEqual((12, 24), (len(listed["designs"]), len(listed["colors"])))
+        self.assertTrue(attempt(s, "set_design", target="document", design="set-board", note="p1d20", quote="黒板ふう")["ok"])
+        self.assertEqual([("document", "template", "set-board"), ("document", "font", "kyokasho"), ("document", "bgColor", "#1e4434"), ("document", "mainColor", "#f3e6bd"), ("document", "accentColor", "#f5b070")], [(x["kind"], x["key"], x["value"]) for x in s.steps])
+        # 同じ指示で、続けて1色だけ直せる。今の3色のままにもできる。
+        self.assertTrue(change(s, "document", accentColor="#ffd873")["ok"])
+        self.assertEqual("#ffd873", s.steps[-1]["value"])
+        kept = board("色はそのままで方眼に", track="design")
+        self.assertTrue(attempt(kept, "set_design", target="document", design="set-grid", colors="keep", note="p1d20", quote="方眼")["ok"])
+        self.assertEqual(["template", "font"], [x["key"] for x in kept.steps])
+        self.assertEqual([], [x for x in s.steps + kept.steps if tools.outside({**x, "track": "design"}, "design")])
+
+    def test_a_design_base_obeys_the_reach_and_the_words_of_the_user(self):
+        s = board("黒板ふうにして", track="design", reach="page")
+        give = lambda s, **args: attempt(s, "set_design", **{"target": "p1", "design": "set-board", "note": "p1d20", "quote": "黒板ふう", **args})
+        self.assertIn("1ページ目だけ", give(s, target="document")["error"])
+        self.assertIn("1ページ目だけ", give(s, target="p2")["error"])
+        self.assertIn("ない言葉", give(s, quote="ポップに")["error"])
+        self.assertFalse(give(s, design="set-nothing")["ok"])
+        self.assertTrue(give(s)["ok"])
+        self.assertEqual({("look", 1)}, {(x["kind"], x["page"]) for x in s.steps})
+        self.assertIn("set_design", change(s, "p1", template="set-pop")["error"])
+        self.assertIn("使えないツール", give(board("黒板ふうにして"), note="p1n20")["error"])
+        locked = board("2ページ目を黒板ふうに", track="design")
+        locked.free.discard(2)
+        self.assertIn("固定", give(locked, target="p2", quote="黒板ふう")["error"])
+
+    def test_a_design_base_clears_the_decorations_chosen_before(self):
+        given = request("黒板ふうに", track="design")
+        given["document"] = {**DOCUMENT, "headingStyle": "band"}
+        given["pages"][0]["look"] = {"corner": "round"}
+        for target, expected in (("document", {"headingStyle": None}), ("p1", {"headingStyle": None, "corner": "inherit"})):
+            s = tools.Settings(tools.context(given))
+            self.assertTrue(attempt(s, "set_design", target=target, design="set-pop", note="p1d20", quote="黒板")["ok"])
+            self.assertEqual(expected, {x["key"]: x["value"] for x in s.steps if x["key"] in ("headingStyle", "corner", "shadow", "chartColors")})
+
+    def test_the_page_prompt_tells_who_draws_the_base(self):
+        self.assertIn("背景の絵", ai.theme_rules({"base": True, "contentArea": {"top": 60, "bottom": 1000}}, "design.theme "))
+        self.assertNotIn("背景の絵", ai.theme_rules({"contentArea": {"top": 60, "bottom": 1000}}, "design.theme "))
 
     def test_a_design_run_never_makes_a_page(self):
         with self.assertRaises(ValueError):

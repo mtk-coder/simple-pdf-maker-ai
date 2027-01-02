@@ -523,12 +523,12 @@
     const edge=fill=>T.contrast(fill,colors.bg)<3?{stroke:colors.text,'stroke-width':1}:{};
     for(const t of l.ticks)if(rules!=='less'||t.value===0||t.base)out.append(svg('line',{x1:t.x1,y1:t.y1,x2:t.x2,y2:t.y2,...(t.value===0||t.base||!colors.line?{stroke:colors.muted,'stroke-opacity':t.value===0||t.base?1:rules==='more'?.6:.25}:{stroke:colors.line,'stroke-opacity':rules==='more'?1:.6}),'stroke-width':1}));
     // 1系列で強調があるときは、ほかの棒を控えめな色にする。3色から導いた色では、アクセントを強調だけに使い、強調がなければメインで描く。
-    const only=design.theme?.colorSet&&!data.emphasis?.length?colors.accent:colors.highlight??colors.accent;
+    const only=D.derives(design)&&!data.emphasis?.length?colors.accent:colors.highlight??colors.accent;
     const paint=i=>i<0?D.restColor(colors):many&&!['scatter','bubble','box'].includes(data.kind)||l.slices||l.colored?series[i%series.length]:only;
     // 塗り、線、点の順に重ねる。点と、隣り合う面の境には、背景色の縁を付ける。
     // ヒートマップの色。値がない所は、面の色にしない。
     // 負の値もある表では、正と負を意味のある2色（signsOf）で塗り分ける。
-    const both=Boolean(design.theme?.colorSet)&&(l.shapes??[]).some(s=>s.heat?.down),heat=h=>h?T.mix(colors.bg,h.down?signs[1]:both?signs[0]:colors.accent,.06+h.t*.84):colors.bg;
+    const both=D.derives(design)&&(l.shapes??[]).some(s=>s.heat?.down),heat=h=>h?T.mix(colors.bg,h.down?signs[1]:both?signs[0]:colors.accent,.06+h.t*.84):colors.bg;
     const nodes=new Map();
     for(const s of l.shapes??[]){
       const color=s.tone==='rest'?D.restColor(colors):s.tone==='rail'?T.mix(colors.surface,colors.muted,.18):paint(s.series);
@@ -582,17 +582,33 @@
     const room=(height-notes-gap*(rows-1))/rows-CARD.pad*2-Math.max(...data.cards.map(words));
     return Math.max(least,Math.floor(Math.min(room,inner*.9)));
   }
-  function cardsEl(data,width,height,design,colors,images){
+  // 土台のカードの飾り。線や帯は要素で描き、PPTXでも図形として読めるようにする。強調したカードは、土台の枠の代わりに強調の枠を付ける。
+  function dressCard(card,i,look,colors,marked){
+    const s=card.style,strip=(more,color)=>{const e=html('i',{position:'absolute',display:'block',background:color,...more});e.className='card-deco';card.append(e)},line=(width,kind,color)=>{if(!marked){s.border=`${width}px ${kind} ${color}`;s.padding=px(CARD.pad-width)}},out=marked?'-3px':'0',second=i%2?colors.highlight??colors.accent:colors.accent;
+    s.background=look.face(i);
+    if(look.card==='paper'&&!s.boxShadow)s.boxShadow='0 2px 10px rgba(0, 0, 0, .18)';
+    if(look.card==='sticky'&&!s.boxShadow)s.boxShadow='2px 5px 7px rgba(0, 0, 0, .22)';
+    if(look.card==='outline')line(2,'solid',colors.accent);
+    if(look.card==='hairline')line(1,'solid',colors.accent);
+    if(look.card==='chalk')line(2,'dashed',look.line);
+    if(look.card==='hard'){line(3,'solid',colors.text);if(!s.boxShadow)s.boxShadow=`4px 4px 0 ${colors.text}`}
+    if(look.card==='leftbar')strip({left:out,top:out,bottom:out,width:'7px'},colors.accent);
+    if(look.card==='topline')strip({left:out,right:out,top:out,height:'5px'},colors.accent);
+    if(look.card==='block')strip({left:out,right:out,top:out,height:'9px'},second);
+    if(look.card==='rule')strip({left:out,right:out,top:out,height:'2px'},colors.text);
+  }
+  function cardsEl(data,width,height,design,colors,images,own){
     const {columns,gap,width:each}=cardLayout(data,width),{sizes,theme:t={}}=design,inner=each-CARD.pad*2,strong=colors.highlight??colors.accent,ink=colors.accentText??colors.accent;
+    const look=D.cardLook(design,colors,own),radius=t.corner||look?D.cornerOf(design)+'px':'6px';
     const box=html('div',{width:px(width),minHeight:px(height),display:'flex',flexDirection:'column',color:colors.text,fontSize:px(sizes.h4)});
     if(data.title)box.append(html('div',{fontWeight:'700',lineHeight:'1.4',paddingBottom:'6px'},data.title));
     // 1列のときは中身の高さ、2列からは全部の高さをそろえる。
-    const grid=html('div',{display:'grid',flex:'1',gap:px(gap),gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`,gridAutoRows:columns>1?'1fr':'auto'});
+    const grid=html('div',{display:'grid',flex:'1',gap:px(gap),gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`,gridAutoRows:columns>1?'1fr':'auto',...(look&&['hard','sticky','paper'].includes(look.card)?{padding:'0 5px 7px 0'}:{})});
     const photos=photoHeight(data,width,height,sizes,D.lineHeight(design));
     data.cards.forEach((c,i)=>{
       const marked=data.emphasis.includes(i),image=images[c.image],side=data.photo==='side'&&image,edge=marked?3:0;
-      const card=html('div',{position:'relative',boxSizing:'border-box',padding:px(CARD.pad-edge),border:edge?`${edge}px solid ${strong}`:'0',background:colors.surface,borderRadius:t.corner==='round'?'15px':t.corner==='square'?'0':'6px',display:'flex',flexDirection:side?'row':'column',gap:side?'14px':'8px',minWidth:'0',...(t.shadow?{boxShadow:D.shadow}:{})});
-      card.className='card';
+      const card=html('div',{position:'relative',boxSizing:'border-box',padding:px(CARD.pad-edge),border:edge?`${edge}px solid ${strong}`:'0',background:colors.surface,borderRadius:radius,display:'flex',flexDirection:side?'row':'column',gap:side?'14px':'8px',minWidth:'0',...(t.shadow?{boxShadow:D.shadow}:{})});
+      card.className='card';if(look)dressCard(card,i,look,colors,marked);
       const words=html('div',{display:'flex',flexDirection:'column',gap:'4px',minWidth:'0',flex:side?'1':'none'});
       if(c.head||data.numbered){
         const head=html('div',{display:'flex',gap:'8px',alignItems:'flex-start',fontWeight:'700',lineHeight:'1.4',color:ink});
@@ -635,7 +651,7 @@
     const {theme:t={}}=design,say=v=>typeof v==='string'?T.years(v,t.era):v,plain=['date','end','shape','form','unit','direction','lang','ordinal','image'];
     const shown=o=>Array.isArray(o)?o.map(shown):isObject(o)?Object.fromEntries(Object.entries(o).map(([k,v])=>[k,plain.includes(k)?v:shown(v)])):say(o),data=t.era?shown(source):source;
     const l=sceneLayout({part,data},width,height,design.sizes),out=svg('svg',{viewBox:`0 0 ${width} ${Math.max(1,l.needed)}`,role:'img','aria-label':data.title||labels[part]});out.style.height=px(l.needed);
-    const tones={surface:colors.surface,accent:colors.accent,onAccent:colors.onAccent,mark:colors.highlight??colors.accent,onMark:colors.onHighlight??colors.onAccent,muted:colors.muted,none:colors.bg},round=t.corner==='round'?14:t.corner==='square'?0:6,z=n=>Math.round(n*100)/100;
+    const tones={surface:colors.surface,accent:colors.accent,onAccent:colors.onAccent,mark:colors.highlight??colors.accent,onMark:colors.onHighlight??colors.onAccent,muted:colors.muted,none:colors.bg},round=t.corner==='round'?14:D.cornerOf(design),z=n=>Math.round(n*100)/100;
     const edge=fill=>T.contrast(fill,colors.bg)<3?{stroke:colors.text,'stroke-width':1}:{};
     const series=D.seriesOf(design);
     for(const s of l.shapes){
@@ -671,7 +687,7 @@
   // 部品の中身。images は、番号から画像を引く表。枠の高さに収まらないときは、必要な高さのまま返す。横に収まらないときは印を付ける。
   function element(b,design,images={}){
     const colors=D.colorsFor(design,b),out=html('div');out.className='part';
-    const {el,fits}=b.part==='cards'?cardsEl(b.data,b.w,b.h,design,colors,images):b.part==='table'?tableEl(b.data,b.w,design,colors):Object.hasOwn(scenes,b.part)?sceneEl(b.part,b.data,b.w,b.h,design,colors,images):chartEl(b.data,b.w,b.h,design,colors);
+    const {el,fits}=b.part==='cards'?cardsEl(b.data,b.w,b.h,design,colors,images,b.colors):b.part==='table'?tableEl(b.data,b.w,design,colors):Object.hasOwn(scenes,b.part)?sceneEl(b.part,b.data,b.w,b.h,design,colors,images):chartEl(b.data,b.w,b.h,design,colors);
     out.append(el);if(!fits)out.dataset.fits='false';
     return out;
   }

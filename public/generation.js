@@ -52,10 +52,10 @@
   const theme=node?require('./theme.js'):root.PdfTheme;
   // テーマと、本文に使える縦の範囲は、設定した資料だけに入れる。設定のない資料では、渡す内容を変えない。
   function describeDesign(doc,p){
-    const {width}=doc,design=D.of(doc,p),t=D.templates[design.template],frame=D.frame(doc,p),given=theme.describe(design.theme,frame);
-    return {template:t.label,guide:t.guide,colors:Object.fromEntries(Object.entries(D.palette(design)??{}).filter(([k])=>!k.endsWith('Text')&&k!=='line'&&(!/highlight/i.test(k)||design.theme?.accentColor))),font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width,design),
+    const {width}=doc,design=D.of(doc,p),t=D.designs[design.template],base=D.baseOf(design),style=D.headingStyle(design),frame=D.frame(doc,p),given=theme.describe(design.theme,frame);
+    return {template:t.label,guide:t.guide,colors:Object.fromEntries(Object.entries(D.palette(design)??{}).filter(([k])=>!k.endsWith('Text')&&k!=='line'&&(!/highlight/i.test(k)||design.theme?.accentColor||base))),font:D.fonts[design.font].label,lineHeight:D.lineHeight(design),margin:D.margin(width,design),
       levels:Object.fromEntries(Object.entries(D.levels).map(([k,l])=>[k,{use:l.label,size:design.sizes[k]}])),
-      ...(D.headingInset[design.theme?.headingStyle]?{headingInset:D.headingInset[design.theme.headingStyle]}:{}),
+      ...(D.headingInset[style]?{headingInset:D.headingInset[style]}:{}),...(base?{base:true}:{}),
       ...(given?{theme:given}:{}),...(frame?{contentArea:{top:frame.top||D.margin(width,design),bottom:doc.height-(frame.bottom||D.margin(width,design)),clear:[frame.top,doc.height-frame.bottom]}}:{})};
   }
   function describeNote(b){
@@ -245,7 +245,7 @@
       const {data,changed,rejected}=applyEdits(b,edits);edited.set(b,data);report.changes.push(...changed);report.missing.push(...rejected);
     });
     // アクセントの色は、テーマで選んだ資料だけで使える。
-    const design=D.of(doc,p),extra=design.theme?.accentColor?['highlight','onHighlight']:[];
+    const design=D.of(doc,p),extra=design.theme?.accentColor||D.baseOf(design)?['highlight','onHighlight']:[];
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
     const add=(b,s)=>{
       const o=before[(part?s.replaces:typed?s.source:0)-1];if(o&&b.type!=='part'&&!used.has(o))sources.set(b,o);if(s.style)styles.set(b,s.style);

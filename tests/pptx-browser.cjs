@@ -44,6 +44,8 @@ if(require.main===module)run.scenes('pptx',{
     part('chart',500,300,480,220,{title:'月ごとの来客',unit:'人',kind:'bar',categories:['4月','5月'],series:[{name:'昼',values:[1100,1250]},{name:'夜',values:[900,1000]}]})],
    {title:'流れ',blocks:[heading('申し込みの手順'),text(60,420,300,30,'はみ出す見出し',{level:'h2',font:24}),text(60,320,300,60,'飾りの付く見出し',{level:'h1',font:28,bold:true,look:{align:'center'}}),part('flow',60,90,900,200,{title:'申し込みの流れ',shape:'arrow',steps:[{head:'申し込む',body:'画面から'},{head:'確かめる'},{head:'届ける',body:'毎日'}]})]}];
   const values={text:f=>f.key==='title'?null:'架空の言葉',words:()=>'言葉',date:()=>'2027-04-01',color:()=>'#aa3366',flag:()=>true,number:f=>sizes[f.key]+3,logo:()=>({id:'logo-1',ratio:2})};let n=0;
+  // デザインの土台の飾り。矢羽と四角と二重線は1つの見出しに2つずつ。帯の上の見出しと、箱からはみ出す下線には付かない。
+  const based={'set-muji':3,'set-split':2,'set-vstripe':4,'set-dstripe':3,'set-grid':6,'set-geo':6,'set-board':4,'set-sticky':3,'set-biz':3,'set-mini':2,'set-pop':3};
   for(const size of [[1056,594],[794,1123],[1123,794]])for(const f of defs){
    for(const value of f.kind==='choice'||f.kind==='font'?Object.keys(f.options??{}):[values[f.kind](f)]){
     if(value===null||f.key==='paper'||(size[0]!==1056&&!['template','pageNumber','headingStyle'].includes(f.key)))continue;
@@ -52,7 +54,7 @@ if(require.main===module)run.scenes('pptx',{
     const r=await exported(t,deck(pages,{design,width:size[0],height:size[1],...(design.theme.logo?{assets:{'logo-1':PHOTO}}:{})}),`design-${f.key}-${value}`.replace(/[^\w-]/g,''));n++;
     assert.deepEqual(r.slides.map(s=>s.fields),[design.theme.frameOnCover?['1']:[],['2']],f.key);assert.deepEqual(r.slides.map(s=>s.title),['来客が増えました','飾りの付く見出し']);
     // 見出しの飾りは、表紙のほかの h1 と h2 に付く。箱からはみ出した下線は、画面と同じように出さない。
-    const deco=r.raw.filter(([x])=>/slides\/slide\d\.xml$/.test(x)).map(([,x])=>x.split('見出しの飾り').length-1),style=design.theme.headingStyle;assert.deepEqual(deco,[0,{band:3,left:3,underline:2}[style]??0],`${f.key} ${value}`);assert.deepEqual(r.slides[0].charts[0].series.map(s=>numbers(s.values)),[[1100,1250],[900,1000]]);
+    const deco=r.raw.filter(([x])=>/slides\/slide\d\.xml$/.test(x)).map(([,x])=>x.split('見出しの飾り').length-1),style=design.theme.headingStyle;assert.deepEqual(deco,[0,{band:3,left:3,underline:2}[style]??based[design.template]??0],`${f.key} ${value}`);assert.deepEqual(r.slides[0].charts[0].series.map(s=>numbers(s.values)),[[1100,1250],[900,1000]]);
     if(design.theme.logo)assert.deepEqual(r.slides.map(s=>s.pics.length),[1,design.theme.logoPages==='cover'?0:1],`${f.key} ${value}`);
    }
   }

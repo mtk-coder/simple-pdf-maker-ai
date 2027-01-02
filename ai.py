@@ -159,6 +159,10 @@ THEME_LOOK = """- look は見た目の設定です。余白は design.margin に
 - look の headingStyle（見出しの飾り）は、アプリが表題（h1）と見出し（h2）に描きます。**下線、帯、左線を自分で添えません。**「なし」なら、見出しに飾りを付けません。design.headingInset があれば、h1 と h2 の1行に使える幅はその分だけ狭くなります。今の blocks に見出し用の線や帯だけの図形があれば外します。
 - look の corner が「角ばった」なら rect、「丸い」なら round の図形を使います。影はアプリが付けます。
 """
+# デザインの土台（public/design-patterns.json）を選んだ資料だけに足す。
+BASE_RULES = """- **design.base があるので、背景の絵、表題（h1）と見出し（h2）の飾り、カードの枠、ページ番号の飾りは、アプリが描きます。**背景の帯、枠、模様、角の飾り、見出しの下線や帯、紙面全体を覆う面を自分で置きません。今の blocks にあれば外します。design.guide に合わせて組みます。
+- 見出しは、ページのいちばん上に1つだけ置きます。design.headingInset があれば、h1 と h2 の1行に使える幅はその分だけ狭くなります。文章、画像、表、グラフは、左右を design.margin の内側に、縦を design.contentArea の top から bottom までに収めます。
+"""
 THEME_NOTATION = """- notation の era（年の書き方）に、文章の年をそろえます。和暦は、2019年5月1日からが令和で「令和9年」は2027年です。元号がどちらか決まらない年は、入力の書き方のままにします。digits（桁区切り）にも、文章の数字をそろえます。年と番号には桁区切りを付けません。**数値そのものは変えません。**表とグラフの中は、アプリがそろえます。
 - notation の useWords は、意味が合うところで使ってほしい言葉です。合わないところに無理に入れません。avoidWords は使わず、別の言い方にします。固有名詞と引用はどちらにも合わせず、入力のままにします。
 """
@@ -304,6 +308,11 @@ DESIGN_PROMPT = """あなたは、日本語の資料を作るアプリのデザ�
 - notes の reach が page なら、**そのページ（p2 など）だけ**を変えます。「全体を」「スライドを」と書いてあっても、そのページ全体の意味です。「全ページ」「資料全体」と書いてあれば、変えずに report_unable で「全ページに適用」を選ぶよう知らせます。
 - reach が all なら、資料全体（document）を変えます。「3ページ目だけ」のようにページが書いてあれば、そのページだけを変えます。
 
+## 土台
+- 土台は、背景の絵、見出しの飾り、カード、書体、角が1組になったデザインです。「黒板ふうに」「方眼の背景に」「ポップな感じに」「デザインを選んで」のように、雰囲気や背景の絵を求める指示では、read_designs で一覧を読み、いちばん合う土台を set_design で1つ選びます。
+- colors は、色の指示があれば合うおすすめの3色を選びます。「色はそのまま」なら keep、色の指示がなければ書きません。選んだ後に1色だけ変えるときは、change_settings を使います。
+- 色、文字の大きさ、余白などだけの指示では、土台を変えません。一覧にない絵（写真、キャラクターなど）は、近い土台でごまかさず、report_unable で知らせます。
+
 ## 配色
 - 配色は、ベース（bgColor）、メイン（mainColor）、アクセント（accentColor）の3色で決めます。面積の目安は、ベース70%、メイン25%、アクセント5%です。文字、補足の文字、淡い面、罫線、表、グラフの色は、アプリが3色から計算し、読める明るさの差を保ちます。
 - 「アクセントをオレンジに」のように1色が示されていれば、その色だけを変えます。「全体を落ち着いた緑系に」「暗い背景に」のように全体の印象を変える指示では、3色を1組として決めます。ベースは白に近い淡い色か、ごく暗い色、メインはベースの上ではっきり見える色、アクセントはメインと見分けられる色にします。
@@ -394,12 +403,12 @@ def described(request):
 
 
 def theme_rules(design, where):
-    theme = design.get("theme") or {}
+    theme, base = design.get("theme") or {}, BASE_RULES * bool(design.get("base"))
     if not theme and not design.get("contentArea"):
-        return ""
+        return base
     english = theme.get("writing", {}).get("language") == "英語"
     more = THEME_LOOK * ("look" in theme) + THEME_NOTATION * ("notation" in theme) + (THEME_ENGLISH + THEME_LABELS * where.startswith(slide_tools.READ)) * english
-    return THEME.replace("{where}", where).rstrip("\n") + "\n" + more + "\n"
+    return THEME.replace("{where}", where).rstrip("\n") + "\n" + base + more + "\n"
 
 
 def page_data(data):

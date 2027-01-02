@@ -23,6 +23,9 @@
 | `public/autosave.js` | 自動保存の置き場所、順番、ほかのタブとの競合、閉じる直前の控え。画面の部品には依存しない |
 | `plugins/simple-pdf-maker-ai/` | CodexでレイアウトJSONを作るためのスキル |
 | `public/design.js` | 共通デザイン設定の値と、資料への適用 |
+| `public/design-patterns.json` | デザインの土台と、おすすめの3色の一覧。画面には `/design-patterns.js` として配る（[デザインの土台](12-designs.md)） |
+| `public/grounds.js` | 土台の背景の描き方。画面に依存しない |
+| `public/design-picker.js` | デザインを選ぶ画面 |
 | `public/block-settings.json` | ブロックごとの設定の一覧。画面には `/block-settings.js` として配る |
 | `public/document-settings.json` | 資料全体とページの設定、ページの操作、AIが変えない操作の一覧。画面には `/document-settings.js` として配る |
 | `public/settings.js`、`public/settings-panel.js` | 設定の変更案を資料の写しに当てる計算と、「案の確認」に出す変更の一覧。整列、複製、スタイルのコピーなど、画面とAIの両方で使う操作もここに置く |
@@ -76,7 +79,7 @@
 | 部品 | `colors` | 利用者が選んだ色。`text`、`fill`、`surface`、`accent` のうち、選んだものだけ |
 | ページ | `locked`、`design` | 固定の印と、固定した時点で見えていたデザインの写し |
 | ページ | `asks` | 2つの指示の欄の言葉。[AIへの指示で設定を変える](09-ai-settings.md) の7章にある |
-| ページ | `ownDesign` | このページだけのデザイン。変えた項目だけを、`design` と同じ名前で持つ。`theme` の `null` は、資料全体の設定をこのページでは外す印。`ground` は、ベースの色を選ぶ前の背景 |
+| ページ | `ownDesign` | このページだけのデザイン。変えた項目だけを、`design` と同じ名前で持つ。`theme` の `null` は、資料全体の設定をこのページでは外す印。`ground` は、ベースの色か土台を選ぶ前の背景 |
 | 資料、ページ | `theme.colorSet` | 3色から導いた色を使う印。ないものは前の計算で描く（[テーマ設定](06-theme.md) の3章） |
 | ページ | `method` | 種類を選ばないときの生成の方法。`tools` ならツールで組み立てる。ないページは、返答のJSONで作る前の方法。`model.js` の `freshPage` だけが付け、読み込みでは足さない。種類を選んでいる間は使わないが、残しておく |
 | ページ | `slideType`、`input` | 種類のIDと、フォームの入力。知らない種類や項目も、形が正しければ残す |

@@ -49,6 +49,7 @@
         const paper=sheet(page);host.replaceChildren(paper);await Promise.all([...paper.querySelectorAll('img')].map(img=>img.decode().catch(()=>{throw new Error(`${i+1}ページ目の画像を読み込めませんでした。`)})));
         for(const n of paper.querySelectorAll('image')){const img=new Image();img.src=n.getAttribute('href');await img.decode();n.dataset.size=`${img.naturalWidth},${img.naturalHeight}`}
         const slide=root.PdfPptxPage.read({paper,blocks:blocksOf(page),doc,page,number:i+1,background:page.background});
+        if(slide.ground)slide.ground.name='デザイン '+(D.baseOf(D.of(doc,page))?.label??'');
         for(const src of slide.items.flatMap(sources))found[src]??=await media(src);
         slides.push(slide);
       }
