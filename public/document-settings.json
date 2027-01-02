@@ -85,6 +85,7 @@
     {"label": "指示を書く道具と、指示そのものの設定", "control": "#move, #draw, #inkColor, #inkStroke, #addText, #addShape, #noteLayers, #askLayout, #askDesign, #designAll, #reuseLayout, #reuseDesign, [data-note]", "reason": "指示は利用者が書くもので、PDFに出ないため。"},
     {"label": "手描きペン、図形ペンと、これから描く線の色と太さ", "control": "#drawHand, #handColor, #handStroke, #drawShape, #shapeColor, #shapeStroke, [data-pen]", "reason": "紙面に線を描く道具のため。描いた字や図形の色、太さ、透明度、形、影などは、指示で変えられる。"},
     {"label": "表、グラフ、図の中身の欄", "control": "[data-field]", "reason": "設定ではなく資料の内容のため。中身を直す指示は、紙面を作る作業が、フォームの数値と元のデータを守って行う。"},
+    {"label": "レイアウトを選ぶときの「飾りの図形を外して並べ直す」と「手で動かしたページも並べ直す」", "control": "#dropShapes, .layout-moved input", "reason": "前と後を見比べて、利用者が決めるため。AIがレイアウトを選んだときは、図形を外さず、手で動かしたページも変えない。"},
     {"label": "画面の見え方", "control": "#zoom, #showNotes, #seeLayout, #seeDesign, [role=tab], #layers, #outline button:not(.page-ai), #tabSettings, #tabPage, #alignTo, summary, #plan button", "reason": "資料に残らない、編集画面だけの表示のため。"}
   ]
 }

@@ -439,7 +439,7 @@
    else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>{b.level=v;delete b.scale})},row,{setting:'level',options:[...(b.level?[]:[['',`${b.scale?'レイアウト':'元'}の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
    if(b.note)input('文字色',b.color,'color',v=>set('color',v),row,{note:true});input('太字',b.bold,'checkbox',v=>set('bold',v),row,{setting:'bold'});
   }
-  if(b.type==='shape')input('形',b.shape,'select',v=>set('shape',v),box,{setting:'shape',options:Object.entries(V.blocks.get('shape').options)});
+  if(b.type==='shape')input('形',b.shape,'select',v=>change(()=>{b.shape=v;if(!b.note)b.drew=false}),box,{setting:'shape',options:Object.entries(V.blocks.get('shape').options)});
   if(!b.note){
    if(A.outside(b,doc.width,doc.height))say('紙面からはみ出しています。はみ出した部分は、PDFに出ません。',box);
    if(P.inCard(page().blocks)(b))say('この画像は、カードの中に表示しています。',box);
@@ -693,8 +693,8 @@
  async function chooseLayout(from){
   const got=await PdfLayoutPicker.pick({doc,at:pi,render:(d,i,w,h)=>inDoc(d,()=>thumbImage(d.pages[i],w,h))});
   if(got){
-   let r;change(()=>{for(const [i,role] of got.roles)K.setRole(doc,doc.pages[i],role);r=K.run(doc,got.chosen,{pages:got.pages,moved:got.moved});sel=null});
-   const messages=[r.done.length?`${r.done.join('、')}ページ目を並べ直しました。「元に戻す」1回で戻せます。`:'ページの役割を変えました。',...r.kept.map(k=>`${k.page}ページ目は、${k.why}変えていません。${k.hint?k.hint+'。':''}`)];
+   let r;change(()=>{for(const [i,role] of got.roles)K.setRole(doc,doc.pages[i],role);r=K.run(doc,got.chosen,{pages:got.pages,moved:got.moved,drop:got.drop});sel=null});
+   const messages=[r.done.length?`${r.done.join('、')}ページ目を並べ直しました。「元に戻す」1回で戻せます。`:'ページの役割を変えました。',...(r.removed.length?[`外した飾りの図形：${r.removed.map(g=>`${g.page}ページ目 ${g.shapes.length}個`).join('、')}。`]:[]),...r.kept.map(k=>`${k.page}ページ目は、${k.why}変えていません。${k.hint?k.hint+'。':''}`)];
    notify([...messages,...frameMessages(i=>r.done.includes(i+1))].join('\n'),r.kept.length>0);
   }
   if(from)$(from).focus();

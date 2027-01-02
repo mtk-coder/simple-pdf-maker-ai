@@ -2,7 +2,7 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts,K=node?require('./layouts.js'):root.PdfLayouts;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts,K=node?require('./layouts.js'):root.PdfLayouts,O=node?require('./layout-drop.js'):root.PdfLayoutDrop;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // ブロック配置への指示の全部。紙面に置いた指示と、右パネルの欄の文。欄の文は場所を持たないので、最後に置く。
   const asked=p=>{const a=p.asks?.layout;return [...pending(p),...(a&&!a.done&&a.text.trim()?[{type:'ask',text:a.text}]:[])]};
@@ -236,7 +236,7 @@
   const levelOf=(level,before)=>typeof level==='string'&&Object.hasOwn(D.levels,level)?level:before??'h3';
   // part があるときは範囲指定。対象外の要素は返答を使わず、元のデータをそのまま並べ直す。
   function convert(result,doc,index,part=null,applied=[]){
-    const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),sources=new Map(),styles=new Map(),before=part?part.targets:shown(p,typed),report={changes:[],missing:[],recolored:[],restyled:[]};
+    const p=doc.pages[index],typed=usesTools(p,part?'range':''),kept=assets(p,typed),used=new Set(),blocks=[],slots=new Map(),mine=new Set(),sources=new Map(),styles=new Map(),before=part?part.targets:shown(p,typed),report={changes:[],missing:[],recolored:[],restyled:[]};
     const origin=new Map(); // 手描きなどの素材が、どれの続きか
     // 範囲の中の部品の中身。位置が返らなくても、直した部品は元の場所に残す。
     const edited=new Map();
@@ -249,6 +249,8 @@
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
     const add=(b,s)=>{
       const o=before[(part?s.replaces:typed?s.source:0)-1];if(o&&b.type!=='part'&&!used.has(o))sources.set(b,o);if(s.style)styles.set(b,s.style);
+      // 利用者が置いたか手直しした図形は、AIが返し直しても、利用者のもの。
+      if(b.type==='shape'&&[before[(part?s.replaces:typed?s.source:0)-1],...before.filter(o=>kin(o,b))].some(o=>o?.type==='shape'&&O.owned(o)))mine.add(b.id);
       // レイアウトの印を引き継ぐ。題と章の番号は、AIが段階を変えないかぎり、レイアウトの大きさのままにする。
       const from=before[(part?s.replaces:typed?s.source:0)-1];
       if(from?.slot&&from.type===b.type&&['text','shape'].includes(b.type)){b.slot=from.slot;if(from.placed)b.placed=part?{...from.placed}:box(b);if(part&&from.flow)b.flow={...from.flow};if(from.scale&&b.level==='h1'){delete b.level;b.scale=from.scale}}
@@ -313,7 +315,7 @@
     }
     // 新しい表やグラフに置き換わった古い部品は、外れた素材に数えない。
     const replaced=b=>b.type==='part'&&blocks.some(n=>n.type==='part'&&n.part===b.part);
-    return {blocks,merge,report,dropped:(part?kept.filter(b=>part.targets.includes(b)):kept).filter(b=>!used.has(b)&&!replaced(b)).length};
+    return {blocks,merge,mine,report,dropped:(part?kept.filter(b=>part.targets.includes(b)):kept).filter(b=>!used.has(b)&&!replaced(b)).length};
   }
   // 直した要素を、置き換える要素があった重なり順に入れる。新しい面は対象の背面、新しい文字は前面に置く。
   function place(p,part,fresh,slots){
@@ -351,7 +353,7 @@
     const p=doc.pages[index],part=mode==='range'?range(doc,p):null,findings=M.findings(result);
     // 作れる部分がなく、足りない情報だけが返った。修正案は作らない。
     if(findings.missing&&!result.blocks?.length)return {candidate:null,dropped:0,missing:findings.missing};
-    const {blocks,merge,dropped,report}=convert(result,doc,index,part,applied);
+    const {blocks,merge,mine,dropped,report}=convert(result,doc,index,part,applied);
     if(part){
       // 置き換えた文章も、フォームの値と照らし合わせる。
       const texts=(result.blocks??[]).flatMap(s=>{const old=part.targets[s?.replaces-1];return old?.type==='text'&&s.type==='text'&&typeof s.text==='string'?[{before:old.text,now:s.text}]:[]});
@@ -369,6 +371,7 @@
     // 元は離れていた手描きに、文字や図の枠が重なったか。
     // レイアウトを選んであるページは、AIが決めた文章を、同じレイアウトに並べ直す。入りきらなければ、AIの並べ方のまま見せて、印を外す。
     const ranged=part?null:K.again(doc,p,fitted),placed=part?fitted:ranged??K.forget(fitted),layout=part||ranged?p.layout:null;
+    for(const b of placed)if(b.type==='shape'&&b.slot!=='panel')O.draw(b,mine.has(b.id));
     const all=merge(placed),apart=finished(p).filter(b=>isHand(b)&&!marked(b,finished(p))).map(b=>JSON.stringify(b.points)),covered=all.some(b=>isHand(b)&&apart.includes(JSON.stringify(b.points))&&marked(b,all));
     return {candidate:{title:p.title,...look,blocks:M.copy(all),...(layout?{layout}:{}),mode,...findings},dropped,...(covered?{covered}:{})};
   }

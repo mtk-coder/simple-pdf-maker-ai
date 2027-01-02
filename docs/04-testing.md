@@ -72,8 +72,8 @@
 | [画面の配置](10-screen.md)。対応表の全部品に決めた回数で届くこと、幅4つと高さ4つでの重なり、はみ出し、明るさの比、キーボードだけで種類の選択からPDFまで進めること | `node tests/screen-browser.cjs`（Codexは模擬）。場面の名前（`reach`、`keys`、`1000`、`1280`、`1440`、`1920`）を付けると、分けて走らせられる。設定の変更案の一覧が出ても、紙面が小さくならないことも見る。`SHOTS` も使える | 実装済み |
 | [デザインの土台](12-designs.md)の定義、どの3色でも読めること、資料への当て方、以前の資料が変わらないこと | `node --test tests/designs.test.cjs` | 実装済み |
 | 同じく、選ぶ画面、全ページとページだけ、低いウィンドウ、画素で測る読みやすさ、PDF、PPTX、AIのツール、重さと速さ | `node tests/designs-browser.cjs`（Codexは模擬）。場面は `picker`、`scope`、`window`、`ai`、`a4-1`〜`4`、`a4-wide-1`〜`4`、`wide-1`〜`4`、`pptx-1`〜`4`、`weight-1`〜`6`（42種を分けて走らせる）。どの土台も、おすすめの色と、明るさが反対の色で描く。`SHOTS` も使える | 実装済み |
-| [ページのレイアウト](13-layouts.md)の並べ直し（いろいろな資料で中身が失われないこと、変えないページと理由、手で動かしたページ、往復、保存、以前の資料）、AIの変更案、作り直した紙面 | `node --test tests/layouts.test.cjs` | 実装済み |
-| 同じく、選ぶ画面、1回で元に戻ること、土台などを変えた後、低いウィンドウ、AIのツール、自動保存、PDF、PPTX、土台42種 × 15種 × 用紙3つのあふれ、重なり、画素で測る読みやすさ | `node tests/layouts-browser.cjs`（Codexは模擬）。場面は `picker`、`cases`、`body-a4`、`body-a4-wide`、`body-wide`（中身のいろいろなページ）、`types-a4`、`types-a4-wide`、`types-wide`（115種類のページ）、`hundred`（100ページの速さ）、`later`、`faint`、`window`、`ai`、`output-a4`、`output-wide`、`a4-1`〜`3`、`a4-wide-1`〜`3`、`wide-1`〜`3`。環境変数 `ALL=1` で、色4組と短い題、長い題も調べる。`ROLE=body` などで、1つの役割だけにできる。`SHOTS` も使える | 実装済み |
+| [ページのレイアウト](13-layouts.md)の並べ直し（いろいろな資料で中身が失われないこと、変えないページと理由、手で動かしたページ、往復、保存、以前の資料）、飾りの図形の見分けと、外して並べ直すこと、AIの変更案、作り直した紙面 | `node --test tests/layouts.test.cjs` | 実装済み |
+| 同じく、選ぶ画面、1回で元に戻ること、土台などを変えた後、低いウィンドウ、AIのツール、自動保存、PDF、PPTX、土台42種 × 15種 × 用紙3つのあふれ、重なり、画素で測る読みやすさ | `node tests/layouts-browser.cjs`（Codexは模擬）。場面は `picker`、`cases`、`body-a4`、`body-a4-wide`、`body-wide`（中身のいろいろなページ）、`types-a4`、`types-a4-wide`、`types-wide`（115種類のページ）、`hundred`（100ページの速さ）、`drop`（飾りの図形を外す画面、元に戻す、PDF、PPTX）、`rate-a4`、`rate-a4-wide`、`rate-wide`（変えられるページの割合と、外した後の読みやすさ）、`later`、`faint`、`window`、`ai`、`output-a4`、`output-wide`、`a4-1`〜`3`、`a4-wide-1`〜`3`、`wide-1`〜`3`。環境変数 `ALL=1` で、色4組と短い題、長い題も調べる。`ROLE=body` などで、1つの役割だけにできる。`SHOTS` も使える | 実装済み |
 | CIでの自動実行 | なし | 未実装 |
 
 画面のテストには、Node.js、Playwright、Chromium、`pdftotext` が必要です。ブラウザーとPythonの場所は、環境変数 `CHROMIUM` と `PYTHON` で指定できます。

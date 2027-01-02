@@ -140,6 +140,55 @@ test('レイアウトを選んだページは、AIが文章を作り直しても
  // 並べられない案は、AIの並べ方のまま見せ、レイアウトの印を外す。
  const other=G.propose(answer(p,{text:'新しい題',level:'h1',source:titleAt},{type:'shape',shape:'ellipse',fill:'surface',x:100,y:150,w:600,h:300}),d,0,'page',measure);assert.ok(!other.candidate.layout&&other.candidate.blocks.every(b=>!b.slot&&!b.placed&&!b.scale));p.candidate=other.candidate;G.adopt(p);assert.ok(!('layout' in p));
 });
+// ---- 飾りの図形を外して並べ直す ----
+const shapes=p=>p.blocks.filter(b=>b.type==='shape'&&b.slot!=='panel').map(b=>b.id),rest=p=>content({blocks:p.blocks.filter(b=>b.type!=='shape')});
+test('飾りの図形は、選んだときだけ、並べられないページからだけ外れる。中身と、残す図形は変わらない',()=>{
+ const seen={};let dropped=0;
+ for(const size of Object.keys(sample.sizes))for(const [name,want] of Object.entries(sample.shaped)){let any=false;for(const l of K.ofRole(name[0]==='c'?'cover':name[0]==='s'?'section':'body')){
+  const tell=`${size} ${name} ${l.id}`,a=one(name,size),before=M.copy(a),plain=put(a,l.id),d=M.copy(before),r=put(d,l.id,{drop:true});
+  // 選ばないときは、図形を1つも外さない。外さなくても並ぶページは、選んでも同じ結果になる。
+  assert.deepEqual(shapes(a.pages[0]),shapes(before.pages[0]),tell);assert.ok(!plain.gone);
+  if(!plain.why){assert.ok(!r.gone,tell);const same=x=>JSON.parse(JSON.stringify(x,(k,v)=>k==='id'?undefined:v));assert.deepEqual(same(d),same(a),tell);continue}
+  if(r.why){assert.deepEqual(d,before,tell);continue}
+  any=true;dropped++;assert.ok(r.gone.length,tell);const gone=r.gone.map(b=>b.id);assert.deepEqual(shapes(d.pages[0]),shapes(before.pages[0]).filter(id=>!gone.includes(id)),tell);assert.deepEqual(rest(d.pages[0]),rest(before.pages[0]),tell);
+  assert.ok(r.gone.every(b=>b.type==='shape'&&b.fillTone&&!b.own&&!b.look&&!b.pin),tell);
+  // 残った文字は、どれも読める。図形の上で白かった文字が、白い紙に残らない。
+  const p=d.pages[0];for(const b of p.blocks)assert.ok(!D.hardToRead(d,p,p.blocks,b),`${tell} ${b.text}`);assert.deepEqual(r.colors.map(c=>c.to),r.colors.map(c=>p.blocks.find(b=>b.id===c.id).color));
+  assert.deepEqual(M.normalize(M.copy(d)).pages[0].blocks.map(b=>b.type+b.x+b.color),p.blocks.map(b=>b.type+b.x+b.color));assert.deepEqual(K.put(d,p,l.id,{drop:true}),{changed:false},tell);
+ }seen[name]=(seen[name]??false)||any;if(size==='wide'||want==='stay')assert.equal(any,want==='drop',`${size} ${name}`)}
+ assert.ok(dropped>120,String(dropped));
+});
+const refuse=(name,id,pattern,change=()=>{})=>{const d=one(name);change(d.pages[0],d);const before=M.copy(d),r=put(d,id,{drop:true});assert.match(r.why??'変わった',pattern,`${name} ${id}`);assert.deepEqual(d,before);return r};
+test('決められない図形、中身の図形、利用者の図形のあるページは、変えずに理由を返す',()=>{
+ refuse('c-logo','cover-left',/決められない図形（画像の下/);refuse('c-chart','cover-center',/決められない図形（同じ幅か高さ/);refuse('c-label','cover-left',/外せない図形（文字の入った図形/);refuse('c-white','cover-left',/自分で選んだ文字.*読みにくく/);
+ for(const name of ['c-own','c-loose','c-moved'])refuse(name,'cover-left',/動かせない図形と重なる/);
+ const shape=p=>p.blocks.find(b=>b.type==='shape');
+ for(const change of [b=>{b.pin=true},b=>{b.look={shadow:true}},b=>{b.angle=3},b=>{b.drew=false}])refuse('c-band','cover-left',/図形/,p=>change(shape(p)));
+ // 線でつながった図形、写真の説明のための幕。
+ refuse('c-band','cover-left',/外せない図形|重なる/,p=>p.blocks.push({...M.normalize({version:1,pages:[{blocks:[{type:'ink',form:'arrow',points:[[0,.5],[1,.5]],corners:[[0,.5],[1,.5]],x:500,y:365,w:80,h:20}]}]}).pages[0].blocks[0]}));
+ // 図形のせいでないときは、もとの理由を返す。
+ refuse('c-band','cover-photo',/写真がない/);refuse('c-band','cover-left',/入りきらない/,(p,d)=>{p.blocks.find(b=>b.level==='h1').text='長い題'.repeat(400)});refuse('c-band','cover-left',/固定したページ/,(p,d)=>D.lock(d,p));
+ // 手で動かしたページは、「手で動かしたページも」を選ぶまで変えない。
+ const d=one('c-band'),p=d.pages[0];put(d,'cover-left',{drop:true});p.blocks.find(b=>b.slot==='title').y+=40;assert.match(put(d,'cover-center',{drop:true}).why,/手で動かした/);
+});
+test('指示の描き込み、流れ図の箱と矢印、アプリの帯は、飾りとして外さない',()=>{
+ const d=one('c-band'),p=d.pages[0];p.blocks.push({...M.copy(p.blocks[0]),id:'note',note:true,x:300,y:200,w:200,h:80});const note=M.copy(p.blocks.at(-1)),r=put(d,'cover-left',{drop:true});assert.equal(r.gone.length,1);assert.deepEqual(p.blocks.find(b=>b.id==='note'),note);
+ for(const id of ids('body')){const f=one('b-flow'),n=shapes(f.pages[0]).length;put(f,id,{drop:true});assert.equal(shapes(f.pages[0]).length,n,id)}
+ // 帯のレイアウトの後に別のレイアウトへ変えても、外した数には入らない。
+ put(d,'cover-band',{drop:true});assert.ok(!put(d,'cover-left',{drop:true}).gone);
+});
+test('AIが置いた図形の場所を覚え、動かす、複製する、色を合わせると、利用者の図形になる',()=>{
+ const O=require('../public/layout-drop.js'),d=one('cover'),p=d.pages[0],shape=(source=0)=>({type:'shape',shape:'rect',fill:'accent',x:0,y:160,w:1056,h:200,source}),make=()=>{p.candidate=G.propose(answer(p,shape(),{text:'新しい題',level:'h1',color:'onAccent',y:200}),d,0,'page',measure).candidate;G.adopt(p);D.apply(d);return p.blocks.find(b=>b.type==='shape')};
+ let b=make();assert.deepEqual(b.drew,{x:b.x,y:b.y,w:b.w,h:b.h});assert.equal(O.owned(b),false);assert.deepEqual(M.normalize(M.copy(d)).pages[0].blocks.find(b=>b.type==='shape').drew,b.drew);
+ const [c]=V.duplicate(p,[b]);assert.equal(O.owned(c),true);p.blocks=p.blocks.filter(x=>x!==c);
+ V.resize(d,794,1123);assert.equal(O.owned(b),false);b.x+=20;assert.equal(O.owned(b),true);
+ // 利用者が直した図形は、AIが返し直しても、利用者のもの。
+ p.blocks=[b,...p.blocks.filter(x=>x!==b)];const n=G.request(d,0,'page').blocks.findIndex(x=>x.type==='shape')+1,again=G.propose(answer(p,shape(n),{text:'別の題',level:'h1',y:200}),d,0,'page',measure).candidate.blocks.find(x=>x.type==='shape');assert.equal(again.drew,false);
+ const loose={type:'shape',fill:'#112233',shape:'rect'};D.followTheme(loose,[loose]);assert.equal(loose.drew,false);
+ // 中身のレイアウトで一緒に動いた図形は、手で動かしたことにならない。
+ const e=one('b-head'),s=e.pages[0].blocks[0];O.draw(s);put(e,'body-airy');put(e,'body-top');if(e.pages[0].layout)assert.equal(O.owned(s),false);
+ assert.ok(!('drew' in M.normalize(sample(['c-band'])).pages[0].blocks[0]),'以前の資料には足さない');
+});
 test('レイアウトの計算に、外の文字や画像は入らない',()=>{
- const code=['layouts.js','layouts.json','layout-picker.js'].map(f=>fs.readFileSync(path.join(__dirname,'../public',f),'utf8')).join('\n');assert.doesNotMatch(code,/https?:|innerHTML|url\(/);
+ const code=['layouts.js','layout-drop.js','layouts.json','layout-picker.js'].map(f=>fs.readFileSync(path.join(__dirname,'../public',f),'utf8')).join('\n');assert.doesNotMatch(code,/https?:|innerHTML|url\(/);
 });

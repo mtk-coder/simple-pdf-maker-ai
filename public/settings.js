@@ -20,7 +20,7 @@
   // 用紙の大きさを変え、位置と大きさを同じ割合で直す。
   function resize(doc,width,height){
     const sx=width/doc.width,sy=height/doc.height;
-    for(const p of doc.pages)for(const b of p.blocks){for(const q of b.placed?[b,b.placed]:[b]){q.x=Math.round(q.x*sx);q.y=Math.round(q.y*sy);q.w=Math.max(8,Math.round(q.w*sx));q.h=Math.max(8,Math.round(q.h*sy))}if(b.flow){const k=b.type==='image'?Math.min(sx,sy):0;b.flow.w=Math.max(8,Math.round(b.flow.w*(k||sx)));b.flow.h=Math.max(8,Math.round(b.flow.h*(k||sy)));b.flow.of=Math.max(8,Math.round(b.flow.of*sx))}if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}
+    for(const p of doc.pages)for(const b of p.blocks){for(const q of [b,b.placed,b.drew].filter(Boolean)){q.x=Math.round(q.x*sx);q.y=Math.round(q.y*sy);q.w=Math.max(8,Math.round(q.w*sx));q.h=Math.max(8,Math.round(q.h*sy))}if(b.flow){const k=b.type==='image'?Math.min(sx,sy):0;b.flow.w=Math.max(8,Math.round(b.flow.w*(k||sx)));b.flow.h=Math.max(8,Math.round(b.flow.h*(k||sy)));b.flow.of=Math.max(8,Math.round(b.flow.of*sx))}if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}
     doc.width=width;doc.height=height;
   }
   // そろえる。余白にそろえるとき、面のない文章は、AIが置くときと同じく文字の端をそろえる。
@@ -73,7 +73,7 @@
   }
   // 画像の番号はフォームやカードから1枚を指すものなので、写さない。グループは新しく作る。
   function duplicate(p,list){
-    const groups=new Map(),made=list.map(b=>{const c={...M.copy(b),id:M.id(),x:b.x+16,y:b.y+16};for(const k of ['ref','slot','placed','scale','flow'])delete c[k];if(c.group){if(!groups.has(c.group))groups.set(c.group,M.id());c.group=groups.get(c.group)}return c});
+    const groups=new Map(),made=list.map(b=>{const c={...M.copy(b),id:M.id(),x:b.x+16,y:b.y+16};for(const k of ['ref','slot','placed','scale','flow'])delete c[k];if(c.type==='shape'&&!c.note)c.drew=false;if(c.group){if(!groups.has(c.group))groups.set(c.group,M.id());c.group=groups.get(c.group)}return c});
     p.blocks.push(...made);return made;
   }
   function copyPage(source){
@@ -211,7 +211,7 @@
     if(f.key==='asDrawn'&&isHand(b)){if(v)return;const found=formOf(b);if(!found)throw new No('図形として見分けられないため。形の名前を指示すると整えます');tidyUp(b,found);return}
     if(f.key==='asDrawn'){if(!b.form)throw new No('形を見分けられなかった線のため。先に「線を整える形」を選びます');if(v)b.asDrawn=true;else delete b.asDrawn;return}
     const other=f.key==='w'?'h':f.key==='h'?'w':null;if(b.ratio&&other)b[other]=M.clamp(Math.round(b[other]*v/b[f.key]),8,4800);
-    b[f.key]=v;if(f.key==='level')delete b.scale;
+    b[f.key]=v;if(f.key==='level')delete b.scale;if(f.key==='shape')b.drew=false;
   }
   function runBlocks(doc,p,list,s){
     const loose=list.filter(b=>!b.pin),moves=['left','center','right','top','middle','bottom','spaceX','spaceY','scale'];
