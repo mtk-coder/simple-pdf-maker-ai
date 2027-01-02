@@ -1,4 +1,4 @@
-// レイアウトを選ぶ画面。一覧は layouts.json から作り、役割ごとに段を分ける。中身のレイアウトを足すと、段が1つ増える。
+// レイアウトを選ぶ画面。一覧は layouts.json から作り、役割ごとに段を分ける。
 // 選ぶだけで、資料は変えない。変わるページは、資料の写しに当てて、前と後を並べて見せる。
 (function(root){
   "use strict";
@@ -54,11 +54,12 @@
         }
         groups.set(role,{box,hint});grid.append(make('h3',{},roles[role].label,hint),box);
       }
-      let sampled='';const faint=new Set();
+      let sampled='';const faint=new Set(),tight=new Set();
       function samples(){
-        const design=D.of(doc,wide?{}:doc.pages[at]),key=JSON.stringify(design);if(key===sampled)return;sampled=key;faint.clear();
+        const design=D.of(doc,wide?{}:doc.pages[at]),key=JSON.stringify(design);if(key===sampled)return;sampled=key;faint.clear();tight.clear();
         for(const [id,{pic}] of cards){
-          const r=K.sample({width:doc.width,height:doc.height,design},id,photo());
+          // 中身の見本は、文章2つとグラフ1つ。入らない土台と用紙の組では、グラフを除いて描き、中身の少ないページ向きだと知らせる。
+          let r=K.sample({width:doc.width,height:doc.height,design},id,photo());if(r.why&&K.find(id).role==='body'){tight.add(id);r=K.sample({width:doc.width,height:doc.height,design},id,photo(),{chart:false})}
           if(r.why)pic.replaceChildren(make('small',{textContent:'今の文字サイズでは、見本の文章が入りません'}));
           else{if((visible(r.doc)??1)<FAINT)faint.add(id);render(r.doc,0,...size(300)).then(img=>{if(img&&sampled===key)pic.replaceChildren(Object.assign(img.cloneNode(),{alt:''}))})}
         }
@@ -83,7 +84,8 @@
       // 当ててみて、変わるページと、変わらないページの理由を出す。
       async function preview(){
         const mine=++turn,d=trial(),r=K.run(d,chosen,{pages:wide?null:[at],moved:moved.checked}),messages=[],roleNow=K.roleOf(d,d.pages[at]),picked=Object.keys(chosen).length>0;
-        if(!wide&&!K.ofRole(roleNow).length)messages.push(`このページは「${roles[roleNow].label}」です。${roles[roleNow].label}のレイアウトは、まだ選べません。表紙か章の区切りとして並べるときは、上の役割を変えてください。`);
+        if(!wide&&!picked)messages.push(`このページは「${roles[roleNow].label}」です。ほかの役割の並べ方を使うときは、上の役割を変えてください。`);
+        for(const id of Object.values(chosen))if(tight.has(id))messages.push(`「${K.find(id).label}」は、このデザインと用紙では、文章とグラフが1つずつあるページでも入りきりません。中身の少ないページだけが変わります。`);
         for(const id of Object.values(chosen))if(faint.has(id))messages.push(`「${K.find(id).label}」では、デザイン「${D.baseOf(D.of(doc,wide?{}:doc.pages[at])).label}」の背景の絵がほとんど隠れます。`);
         const reasons=new Map();for(const k of r.kept){const text=`${k.why}、変わりません。${k.hint?k.hint+'。':''}`;reasons.set(text,[...(reasons.get(text)??[]),k.page])}
         for(const [text,pages] of reasons)messages.push(`${pagesOf(pages)}は、${text}`);
@@ -109,7 +111,7 @@
           const pages=mine.filter(i=>K.roleOf(d,d.pages[i])===role);hint.textContent=pages.length?pagesOf(pages.map(i=>i+1)):wide?'このページはありません。右側の「ページの役割」で決められます':'このページは別の役割です';box.classList.toggle('off',!pages.length);
           for(const l of K.ofRole(role)){
             const {b,state}=cards.get(l.id),answers=pages.length&&pages.length<=TRIED?pages.map(i=>K.plan(d,d.pages[i],l.id,{moved:moved.checked})):[],no=answers.length&&answers.every(a=>a.why)?answers[0].why:'';
-            b.disabled=!pages.length;pressed(b,chosen[role]===l.id&&pages.length>0);state.textContent=no?`今は使えません（${no.replace(/ため$/,'')}）`:faint.has(l.id)?'背景の絵は、ほとんど隠れます':'';
+            b.disabled=!pages.length;pressed(b,chosen[role]===l.id&&pages.length>0);state.textContent=no?`今は使えません（${no.replace(/ため$/,'')}）`:tight.has(l.id)?'中身の少ないページ向き':faint.has(l.id)?'背景の絵は、ほとんど隠れます':'';
           }
         }
       }

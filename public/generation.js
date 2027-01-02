@@ -251,7 +251,7 @@
       const o=before[(part?s.replaces:typed?s.source:0)-1];if(o&&b.type!=='part'&&!used.has(o))sources.set(b,o);if(s.style)styles.set(b,s.style);
       // レイアウトの印を引き継ぐ。題と章の番号は、AIが段階を変えないかぎり、レイアウトの大きさのままにする。
       const from=before[(part?s.replaces:typed?s.source:0)-1];
-      if(from?.slot&&from.type===b.type&&['text','shape'].includes(b.type)){b.slot=from.slot;if(from.placed)b.placed=part?{...from.placed}:box(b);if(from.scale&&b.level==='h1'){delete b.level;b.scale=from.scale}}
+      if(from?.slot&&from.type===b.type&&['text','shape'].includes(b.type)){b.slot=from.slot;if(from.placed)b.placed=part?{...from.placed}:box(b);if(part&&from.flow)b.flow={...from.flow};if(from.scale&&b.level==='h1'){delete b.level;b.scale=from.scale}}
       blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
     // カードの画像を、ページの画像の番号から、変わらない番号（ref）に直す。画像のブロックは、カードと同じ場所に小さく残す。
     const withImages=(s,at)=>({...s,data:{...s.data,[s.part==='cards'?'cards':'nodes']:(s.data?.[s.part==='cards'?'cards':'nodes']??[]).map(({image,...card},i)=>{

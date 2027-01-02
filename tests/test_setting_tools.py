@@ -198,7 +198,7 @@ class TrackTest(unittest.TestCase):
         for page, role in ((2, "section"), (3, "body")):
             s.pages[page]["role"] = role
         listed = s.call("read_layouts", {})
-        self.assertEqual(10, len(listed["layouts"]))
+        self.assertEqual(15, len(listed["layouts"]))
         self.assertIn("写真のあるページだけ", next(x for x in listed["layouts"] if x.startswith("cover-photo")))
         self.assertEqual("p1 | 表紙 | 今: cover-left", listed["pages"][0])
         give = lambda s, **args: attempt(s, "set_layout", **{"target": "p1", "layout": "cover-band", "note": "p1n20", "quote": "帯に載せて", **args})

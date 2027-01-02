@@ -1,9 +1,9 @@
 {
-  "note": "表紙と章の区切りのレイアウトの一覧。画面、AIの道具（setting_tools.py）、テストが同じものを読む。公開後に id を変えたり消したりしない。置く場所の計算は layouts.js の同じ id の所に書く。needs は、ページになければ使えないもの。",
+  "note": "表紙、中身、章の区切りのレイアウトの一覧。画面、AIの道具（setting_tools.py）、テストが同じものを読む。公開後に id を変えたり消したりしない。置く場所の計算は layouts.js の同じ id の所に、中身は layout-body.js に書く。needs は、ページになければ使えないもの。",
   "roles": {
     "cover": {"label": "表紙"},
-    "section": {"label": "章の区切り"},
-    "body": {"label": "中身"}
+    "body": {"label": "中身"},
+    "section": {"label": "章の区切り"}
   },
   "needs": {"photo": "写真", "number": "章の番号"},
   "layouts": [
@@ -12,6 +12,11 @@
     {"id": "cover-photo", "role": "cover", "label": "写真を大きく", "about": "横長の紙では右、縦長の紙では上に、大きな写真を置く", "needs": "photo"},
     {"id": "cover-band", "role": "cover", "label": "帯", "about": "メインの色の帯に題を載せる"},
     {"id": "cover-apart", "role": "cover", "label": "上下に離す", "about": "題を上に、会社名などを下の細い線の下に置く"},
+    {"id": "body-top", "role": "body", "label": "見出し上", "about": "見出しの下に、中身を幅いっぱいで置く"},
+    {"id": "body-side-head", "role": "body", "label": "見出し左", "about": "左の段に見出し、右に中身を置く"},
+    {"id": "body-two", "role": "body", "label": "2段", "about": "見出しの下を、順番を変えずに2つの段に分ける"},
+    {"id": "body-aside", "role": "body", "label": "本文と脇", "about": "最後の文章を、右の淡い面に分けて置く"},
+    {"id": "body-airy", "role": "body", "label": "余白広め", "about": "左右を広く空けた1列。中身の少ないページ向き"},
     {"id": "section-number", "role": "section", "label": "大きな番号", "about": "大きな章の番号の下に、章の名前を置く", "needs": "number"},
     {"id": "section-full", "role": "section", "label": "全面の色", "about": "メインの色を全面に塗る"},
     {"id": "section-photo", "role": "section", "label": "写真と文字", "about": "横長の紙では左、縦長の紙では下に、写真を置く", "needs": "photo"},

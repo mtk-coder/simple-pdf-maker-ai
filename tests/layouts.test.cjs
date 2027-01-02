@@ -1,14 +1,14 @@
-// 表紙と章の区切りのレイアウト。並べ直しても中身が失われないこと、変えないページと理由、保存、AIの変更案（docs/13-layouts.md）。
+// 表紙、中身、章の区切りのレイアウト。並べ直しても中身が失われないこと、変えないページと理由、保存、AIの変更案（docs/13-layouts.md）。
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const K=require('../public/layouts.js'),M=require('../public/model.js'),D=require('../public/design.js'),V=require('../public/settings.js'),G=require('../public/generation.js');
-const sample=require('./layout-sample.cjs'),published=require('./published-settings.json');
+const T=require('../public/types.js'),sample=require('./layout-sample.cjs'),published=require('./published-settings.json');
 const load=(...a)=>{const d=M.normalize(sample(...a));return D.apply(d)},one=(name,size,design)=>load([name],size,design),ids=role=>K.ofRole(role).map(l=>l.id);
 // 中身。場所、大きさ、レイアウトの印、配色の名前を除いた、失われてはいけないもの。
 const content=p=>p.blocks.filter(b=>!['panel','rule'].includes(b.slot)).map(b=>JSON.stringify({id:b.id,type:b.type,text:b.text,src:b.src,data:b.data,bold:b.bold,own:b.own,color:b.own?b.color:undefined,points:b.points,pin:b.pin,note:b.note,group:b.group})).sort();
 const put=(d,id,more)=>K.put(d,d.pages[0],id,more),why=(name,id,pattern,more)=>{const d=one(name),before=M.copy(d),r=put(d,id,more);assert.match(r.why??'変わった',pattern,`${name} ${id}`);assert.deepEqual(d,before,'変えないページは、1文字も変わらない');return r};
 
 test('一覧は、役割ごとに5種ずつ。公開した番号は消えず、変わらない',()=>{
- assert.deepEqual([ids('cover').length,ids('section').length,ids('body').length],[5,5,0]);assert.deepEqual(Object.fromEntries(K.list.map(l=>[l.id,[]])),published.layouts,'足したら published-settings.json にも足す');
+ assert.deepEqual([ids('cover').length,ids('section').length,ids('body').length],[5,5,5]);assert.deepEqual(Object.fromEntries(K.list.map(l=>[l.id,[]])),published.layouts,'足したら published-settings.json にも足す');
  for(const l of K.list){assert.ok(l.label&&l.about);assert.ok(!l.needs||K.defs.needs[l.needs])}
 });
 test('どの資料でも、並べ直して中身が失われず、入らないページは1文字も変わらない',()=>{
@@ -27,7 +27,7 @@ test('どの資料でも、並べ直して中身が失われず、入らない�
 });
 test('AからBに変えてAに戻すと、初めのAと同じになる',()=>{
  const plain=p=>p.blocks.map(({id,...b})=>JSON.parse(JSON.stringify(b)));
- for(const [name,role] of [['cover','cover'],['cover-own','cover'],['section','section']])for(const a of ids(role))for(const b of ids(role)){
+ for(const [name,role] of [['cover','cover'],['cover-own','cover'],['section','section'],...sample.names.filter(n=>n.startsWith('body')).map(n=>[n,'body'])])for(const a of ids(role))for(const b of ids(role)){
   const d=one(name);if(put(d,a).why)continue;const first=plain(d.pages[0]);if(put(d,b).why)continue;assert.deepEqual(put(d,a),{changed:a!==b});assert.deepEqual(plain(d.pages[0]),first,`${a} ${b}`);
  }
 });
@@ -47,6 +47,44 @@ test('自分で選んだ色、見た目、指示、固定したブロックは�
  d=one('section-pin');const pin=M.copy(d.pages[0].blocks[2]);assert.ok(put(d,'section-quiet').changed);assert.deepEqual(d.pages[0].blocks.find(b=>b.pin),pin);
  // 題より上にあった宛先は、題より上のまま。
  d=one('cover-decor');assert.ok(put(d,'cover-left').changed);const at=s=>d.pages[0].blocks.find(b=>b.slot===s).y;assert.ok(at('above')<at('title')&&at('title')<at('subtitle'));
+});
+const slots=d=>d.pages[0].blocks,named=(d,s)=>slots(d).find(b=>b.text?.startsWith(s)),partOf=(d,part)=>slots(d).find(b=>b.part===part);
+test('中身は、順番と横並びを保って、段と脇に分かれる',()=>{
+ // 2段。カードの後に、グラフと文章。狭い段では、図と文章を縦に積む。注記は下に幅いっぱいで置く。
+ let d=one('body-many');assert.ok(put(d,'body-two').changed);const [cards,chart,list,foot]=[partOf(d,'cards'),partOf(d,'chart'),named(d,'・朝'),named(d,'数値は')];
+ assert.ok(cards.x+cards.w<chart.x&&chart.x===list.x&&chart.y+chart.h<=list.y);assert.ok(foot.w>800&&foot.y>list.y);
+ // 本文と脇。最後の文章だけが、淡い面に載る。
+ assert.ok(put(d,'body-aside').changed);const panel=slots(d).find(b=>b.slot==='panel'),on=named(d,'・朝');assert.equal(panel.fillTone,'surface');assert.ok(on.x>panel.x&&on.x+on.w<panel.x+panel.w&&slots(d).indexOf(panel)<slots(d).indexOf(on));assert.ok(partOf(d,'chart').x<panel.x);
+ // 面は、次のレイアウトで外れる。見出しと小見出しの大きさは変わらない。
+ assert.ok(put(d,'body-side-head').changed);assert.ok(!slots(d).some(b=>b.slot==='panel'));const title=slots(d).find(b=>b.slot==='title');assert.deepEqual([title.level,title.scale],['h1',undefined]);assert.ok(title.x+title.w<cards.x||title.x+title.w<partOf(d,'cards').x);
+ // 小見出しは、次の文章から離れない。
+ d=one('body-heads');put(d,'body-two');const heads=slots(d).filter(b=>b.level==='h3');for(const h of heads){const next=slots(d)[slots(d).indexOf(h)+1];assert.ok(next.x===h.x&&next.y>h.y&&next.y-h.y-h.h<12)}
+ // 写真の説明は、写真のすぐ下のまま。2つの案の比較は、列と行がそろったまま。
+ d=one('body-photo');put(d,'body-side-head');const photo=slots(d).find(b=>b.type==='image'),about=named(d,'3階');assert.equal(about.x,photo.x);assert.ok(about.y-photo.y-photo.h<12&&Math.abs(photo.w/photo.h-1.5)<.02);
+ for(const id of ['body-top','body-side-head','body-two','body-airy']){d=one('body-compare');put(d,id);const [a,b,x,y]=['案A','案B','窓口を1つ','窓口を増'].map(s=>named(d,s));assert.ok(a.y===b.y&&x.y===y.y&&a.x===x.x&&b.x===y.x&&a.x+a.w<=b.x,id)}
+});
+test('中身の、まとまり、固定、指示は、形と位置の関係が変わらない',()=>{
+ let d=one('body-hand');const gap=d=>{const a=slots(d).find(b=>b.form==='arrow'),b=named(d,'2つ目');return [b.x-a.x,b.y-a.y,a.w,a.h]},was=gap(d);for(const id of ids('body')){put(d,id);assert.deepEqual(gap(d),was,id)}
+ d=one('body-pin');const pin=M.copy(named(d,'社外秘'));put(d,'body-side-head');assert.deepEqual(named(d,'社外秘'),pin);
+ // 紙面に置いた指示は、指している文章と一緒に動く。
+ d=one('body-group');const near=d=>{const n=slots(d).find(b=>b.note),t=named(d,'受付の手順');return [n.x-t.x,n.y-t.y]},first=near(d);put(d,'body-side-head');assert.deepEqual(near(d),first);assert.equal(named(d,'傾けた').angle,8);
+});
+test('中身の変えられないページは、理由を返す',()=>{
+ why('body-none','body-top',/見出しになる文字がない/);why('body-odd','body-top',/見出しより上に、画像/);why('body-compare','body-aside',/脇に分けて置く文章がない/);why('body-own','body-aside',/脇の面の上で読みにくく/);why('body-full','body-two',/入りきらない/);
+ for(const [data,pattern] of [[{columns:Array.from({length:10},(_,i)=>({label:'項目'+i})),rows:[Array(10).fill('長い言葉の入る欄')]},/表が、段の幅に入らない/]]){const d=one('body-table');partOf(d,'table').data=data;const before=M.copy(d);assert.match(put(d,'body-two').why,pattern);assert.deepEqual(d,before)}
+ // 形の決まっている種類は、変えない。種類の名前は、slide-types.json の arranged だけで決まる。
+ const fixed=T.defs.types.filter(t=>t.arranged).map(t=>t.id);assert.equal(fixed.length,8);for(const id of fixed){const d=one('body-text');d.pages[0].slideType=id;assert.match(put(d,'body-top').why,/形の決まっている種類/)}
+});
+test('中身の順番の記録は、保存しても残り、壊れた記録は外れる',()=>{
+ const d=one('body-many');put(d,'body-two');const again=M.normalize(M.copy(d));assert.deepEqual(again.pages[0].blocks.map(b=>b.flow),slots(d).map(b=>b.flow));assert.equal(partOf(d,'cards').flow.at,'v0');
+ for(const flow of ['v0',{at:'x1',w:1,h:1,of:1},{at:'v0',w:'a',h:1,of:1},{at:'v0/'.repeat(200),w:9,h:9,of:9}]){const c=M.copy(d);partOf(c,'cards').flow=flow;const n=M.normalize(c);assert.ok(!('flow' in partOf(n,'cards')));D.apply(n);assert.ok(!put(n,'body-top').why)}
+ // 後から足した文章は、置いた場所の順に入る。
+ slots(d).push({...M.copy(named(d,'・朝')),id:'new',text:'足した文章',slot:undefined,placed:undefined,flow:undefined,y:470,x:542,h:36});D.apply(d);assert.ok(put(d,'body-top').changed);assert.ok(named(d,'足した').slot==='flow');
+});
+test('中身でも、用紙を変えた後の当て直しと、AIが作り直した紙面の並べ直しができる',()=>{
+ const d=one('body-many');put(d,'body-two');V.resize(d,794,1123);D.apply(d);assert.ok(!K.moved(d.pages[0]));const all=content(d.pages[0]);assert.ok(put(d,'body-two').changed);assert.deepEqual(content(d.pages[0]),all);assert.ok(partOf(d,'cards').x<partOf(d,'chart').x);
+ const e=one('body-text'),p=e.pages[0];put(e,'body-two');const r=G.propose(answer(p,{text:'新しい見出し',level:'h1',y:59,source:p.blocks.findIndex(b=>b.slot==='title')+1},{text:'1つ目の文章です。',y:150},{text:'2つ目の文章です。',y:260}),e,0,'page',measure);
+ assert.equal(r.candidate.layout,'body-two');const [t,a,b]=r.candidate.blocks;assert.equal(t.slot,'title');assert.ok(a.y===b.y&&a.x+a.w<b.x);
 });
 test('手で動かしたページは、選んだときだけ並べ直す',()=>{
  const d=one('cover'),p=d.pages[0];put(d,'cover-band');assert.equal(K.moved(p),false);p.blocks.find(b=>b.slot==='title').x+=30;assert.equal(K.moved(p),true);

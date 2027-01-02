@@ -689,7 +689,7 @@
  }
  on('chooseDesign',()=>chooseDesign('chooseDesign',!page().ownDesign?.template));on('browseDesigns',()=>chooseDesign('browseDesigns',true));
  // 表紙と章の区切りのレイアウトを選ぶ画面。役割の変更と並べ直しを、1回の履歴で当てる（docs/13-layouts.md）。高さは、見積もらずに描いて測る。
- K.measureWith((d,p,blocks)=>inDoc(d,()=>{const need=textHeights(blocks,p);return blocks.map(b=>need.get(b.id))}));
+ K.measureWith((d,p,blocks)=>inDoc(d,()=>{const list=blocks.map((b,i)=>({...b,id:'m'+i})),need=textHeights([...list,...p.blocks.filter(b=>b.type==='image'&&b.ref)],p);return list.map(b=>({h:need.get(b.id),narrow:need.narrow.has(b.id),less:need.less.get(b.id)??0,size:need.least.get(b.id)??99}))}));
  async function chooseLayout(from){
   const got=await PdfLayoutPicker.pick({doc,at:pi,render:(d,i,w,h)=>inDoc(d,()=>thumbImage(d.pages[i],w,h))});
   if(got){
@@ -1026,7 +1026,7 @@
  // 画面外に実寸で並べ、各文章と部品に必要な高さを測る。横に収まらない部品は、どの高さでも足りないとみなす。
  function textHeights(blocks,p){
   const texts=blocks.filter(b=>['text','part'].includes(b.type)&&!b.note),paper=paperEl(p,texts,'','paper measure',P.imagesOf(blocks));document.body.append(paper);
-  const heights=new Map(texts.map((b,i)=>[b.id,paper.children[i].firstChild.offsetHeight+2*L.inset(b)])),narrow=new Set(texts.filter((b,i)=>paper.children[i].firstChild.dataset.fits==='false').map(b=>b.id));paper.remove();return Object.assign(heights,{narrow});
+  const heights=new Map(texts.map((b,i)=>[b.id,paper.children[i].firstChild.offsetHeight+2*L.inset(b)])),narrow=new Set(texts.filter((b,i)=>paper.children[i].firstChild.dataset.fits==='false').map(b=>b.id)),less=new Map(texts.flatMap((b,i)=>b.type==='part'?[[b.id,P.omissions(paper.children[i].textContent)]]:[]));const size=new Map(texts.flatMap((b,i)=>b.type==='part'?[[b.id,Math.min(99,...[...paper.children[i].querySelectorAll('text')].map(t=>+t.getAttribute('font-size')))]]:[]));paper.remove();return Object.assign(heights,{narrow,less,least:size});
  }
  const tooBig=(p,blocks)=>{const need=textHeights(blocks,p);return blocks.filter(b=>need.get(b.id)>b.h+2||need.narrow.has(b.id))};
  const overflowIds=()=>doc.pages.map(p=>p.locked?[]:tooBig(p,(p.candidate??p).blocks));
