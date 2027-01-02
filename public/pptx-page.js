@@ -67,6 +67,8 @@
     // ---- HTMLの箱と文字 ----
     const radiusOf=(s,w,h)=>{const v=s.borderTopLeftRadius;return Math.min(v.includes('%')?num(v)/100*Math.min(w,h):num(v),w/2,h/2)};
     function dashOf(style,width){return style==='dashed'?[width*2,width]:style==='dotted'?'dot':null}
+    // 端の丸い破線は、画面では線の両端に丸みが足される。PowerPointの破線の長さは丸みを含むので、その分を線に足し、間から引く。
+    const capped=(on,off,cap)=>[on+cap,Math.max(.1,off-cap)];
     function shadowOf(s,alpha,key='boxShadow'){
       const v=s[key];if(!v||v==='none'||v.includes('inset'))return null;const c=paint(/rgba?\([^)]*\)/.exec(v)?.[0]??'',alpha),[x,y,blur]=v.replace(/rgba?\([^)]*\)/,'').trim().split(/\s+/).map(num);return c?{x,y,blur,alpha:c.alpha}:null;
     }
@@ -97,7 +99,9 @@
     function textItem(el,alpha,own=null){
       const s=getComputedStyle(el),r=rect(el),side=k=>num(s['padding'+k])+num(s[`border${k}Width`]),ins=[side('Left'),side('Top'),side('Right'),side('Bottom')],room=r.w-ins[0]-ins[2],paras=paragraphs(el,alpha),ink=inkBox(el),single=r.h-ins[1]-ins[3]<=paras[0].line*1.3;
       const tight=single&&ink.w>room*.94;if(!tight){const slack=Math.min(2,ins[2]);ins[2]-=slack;if(paras[0].align==='center')ins[0]-=Math.min(slack,ins[0])}
-      return {kind:'shape',x:r.x,y:r.y,w:r.w,h:r.h,prst:own?.prst??'rect',radius:own?.radius,fill:own?.fill??null,line:null,shadow:own?.shadow,text:{paras,ins,wrap:!tight,anchor:'t'}};
+      // 番号の丸のように、色の面に1行だけ入る文字は、行間の余りの置き方がアプリで違っても中央に来るようにする。
+      const badge=own?.fill&&single&&paras.length===1&&paras[0].line>=(r.h-ins[1]-ins[3])*.9;if(badge)paras[0].line=Math.min(paras[0].line,paras[0].runs[0].size*1.4);
+      return {kind:'shape',x:r.x,y:r.y,w:r.w,h:r.h,prst:own?.prst??'rect',radius:own?.radius,fill:own?.fill??null,line:null,shadow:own?.shadow,text:{paras,ins,wrap:!tight,anchor:badge?'ctr':'t'}};
     }
     const inline=el=>[...el.childNodes].every(n=>n.nodeType===3||n.nodeType===1&&n.tagName==='SPAN'&&/^inline/.test(getComputedStyle(n).display)&&!paint(getComputedStyle(n).backgroundColor));
     // 部品の中のHTML。文字だけの要素はテキスト、画像は画像、箱は図形にし、カードは1枚ずつまとめる。
@@ -149,7 +153,7 @@
         if(only&&!only(n))continue;
         const s=getComputedStyle(n),m=n.getScreenCTM(),at=(x,y)=>[m.a*x+m.c*y+m.e-home.left,m.b*x+m.d*y+m.f-home.top],scale=Math.sqrt(Math.abs(m.a*m.d-m.b*m.c)),a=k=>num(n.getAttribute(k)),tag=n.tagName,role=n.getAttribute('class')??'';
         const width=num(s.strokeWidth)*scale,fill=paint(s.fill,num(s.fillOpacity)*alpha),stroke=width?paint(s.stroke,num(s.strokeOpacity)*alpha):null,dash=s.strokeDasharray==='none'?null:s.strokeDasharray.split(/[,\s]+/).map(v=>num(v)*scale),rounded=s.strokeLinecap==='round';
-        const line=stroke&&{...stroke,width,round:rounded||s.strokeLinejoin==='round',dash:dash&&(dash[0]<.01?'dot':[dash[0],dash[1]??dash[0]])};
+        const line=stroke&&{...stroke,width,round:rounded||s.strokeLinejoin==='round',dash:dash&&(dash[0]<.01?'dot':capped(dash[0],dash[1]??dash[0],rounded?width:0))};
         const add=i=>made.push({...i,role});
         if(tag==='text'){
           const size=num(s.fontSize)*scale,[x,y]=at(a('x'),a('y')),w=n.getComputedTextLength()*scale,anchor=s.textAnchor,own=owners?.get(n);if(!n.textContent)continue;
@@ -265,6 +269,16 @@
       const t=b.angle*Math.PI/180,cx=b.x+b.w/2,cy=b.y+b.h/2,dx=i.x+i.w/2-cx,dy=i.y+i.h/2-cy;
       return {...i,x:cx+dx*Math.cos(t)-dy*Math.sin(t)-i.w/2,y:cy+dx*Math.sin(t)+dy*Math.cos(t)-i.h/2,rot:(i.rot??0)+b.angle};
     }
+    // 半透明のブロック。画面では面と文字をまとめて薄くするが、PowerPointでは別々に薄くなり、文字が下の面の色に沈む。
+    // 下に別のブロックがなければ、文字を紙の色と混ぜた不透明な色にして、画面と同じ色にする。
+    const sheet=paint(getComputedStyle(paper).backgroundColor)?.color??background,mix=c=>({color:'#'+[1,3,5].map(i=>Math.round(parseInt(c.color.slice(i,i+2),16)*c.alpha+parseInt(sheet.slice(i,i+2),16)*(1-c.alpha)).toString(16).padStart(2,'0')).join(''),alpha:1});
+    const filled=i=>i.items?i.items.some(filled):Boolean(i.fill)||Boolean(i.rows?.some(r=>r.cells.some(c=>c.fill)));
+    function solidText(i){
+      i.items?.forEach(solidText);
+      for(const t of [i.text,...(i.rows??[]).flatMap(r=>r.cells.map(c=>c.text))])for(const p of t?.paras??[])for(const r of p.runs)if(r.color)r.color=mix(r.color);
+    }
+    const spread=b=>{const t=(b.angle??0)*Math.PI/180,c=Math.abs(Math.cos(t)),s=Math.abs(Math.sin(t)),w=b.w*c+b.h*s,h=b.w*s+b.h*c;return {x:b.x+(b.w-w)/2,y:b.y+(b.h-h)/2,w,h}};
+    const covers=(p,q)=>{const a=spread(p),b=spread(q);return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h};
     const sets=blocks.map((b,k)=>{
       const el=paper.children[k],alpha=el.style.opacity===''?1:Number(el.style.opacity);el.style.transform='none';let set;
       if(b.type==='text')set={name:'文字',items:textBlock(b,el,alpha),text:true};
@@ -272,6 +286,7 @@
       else if(b.type==='image')set={name:'画像',items:imageBlock(b,el,alpha)};
       else if(b.type==='ink')set={name:'手描き',items:inkBlock(b,el,alpha)};
       else set={...partItems(b,el,alpha),part:true};
+      if(alpha<1&&set.items.some(filled)&&!blocks.slice(0,k).some(o=>covers(o,b)))set.items.forEach(solidText);
       if(b.angle)set.items=set.items.map(i=>turn(i,b));
       return {...set,group:b.group};
     });
@@ -300,7 +315,7 @@
     }
     items.push(...last);
     if(!title)items.unshift({kind:'shape',prst:'rect',x:0,y:-60,w:Math.min(600,doc.width),h:40,fill:null,line:null,title:true,hidden:true,text:{wrap:true,anchor:'t',ins:[0,0,0,0],paras:[{align:'left',runs:[{text:page.title||`ページ ${number}`,size:20,color:{color:'#000000',alpha:1},font}]}]}});
-    return {background:paint(getComputedStyle(paper).backgroundColor)?.color??background,items};
+    return {background:sheet,items};
   }
   root.PdfPptxPage={read,commands,shapeFrom,paint,round};
 })(globalThis);

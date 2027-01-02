@@ -20,9 +20,10 @@
     // 凡例。画面と同じ場所に置く。入りきらないときは、画面の凡例をそのまま図形で残す。
     function legend(drop=[]){
       const text=l.texts.filter(t=>t.role==='legend');if(!text.length)return;
-      const key=34,each=Math.max(...text.map(t=>P.textWidth(t.text,t.size)))+key,per=Math.max(1,Math.floor(width/each)),rows=Math.ceil(text.length/per),line=small*1.4,had=new Set(text.map(t=>t.y)).size;
+      // 線の見本は、四角の見本より長い。幅が足りないと、後ろの系列の名前が消える。
+      const key=['line','combo','pareto','radar'].includes(kind)||kind==='area'&&!src.stack?60:34,each=Math.max(...text.map(t=>P.textWidth(t.text,t.size)))+key,per=Math.max(1,Math.floor(width/each)),rows=Math.ceil(text.length/per),line=small*1.4,had=new Set(text.map(t=>t.y)).size;
       if(rows>had){for(const t of text)keepText(t);keepLegend();return}
-      spec.legend={x:0,y:text[0].y-line/2-2,w:Math.min(width,each*Math.min(per,text.length)),h:line*had+4,drop};
+      spec.legend={x:0,y:Math.max(0,text[0].y-line/2-2),w:Math.min(width,each*Math.min(per,text.length)),h:line*had+4,drop};
     }
     const keepLegend=()=>{for(const k of l.legend)keep.add(nodes.get(k))};
     const catAxis=(id,cross,more={})=>({kind:'cat',id,cross,at:'b',line:zero,low:true,color:spec.ink,...more}),valAxis=(id,cross,s,more={})=>({kind:'val',id,cross,at:'l',min:s.min,max:s.max,unit:s.ticks.length>1?clean(s.ticks[1]-s.ticks[0]):undefined,format:axisFormat(s.ticks,digits),grid,color:muted,...more});

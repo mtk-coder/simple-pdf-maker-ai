@@ -83,6 +83,24 @@ if(require.main===module)run.scenes('pptx',{
    if(data.kind!=='pie'&&data.kind!=='donut')c.series.slice(0,own.length).forEach((x,k)=>assert.ok(x.name.startsWith(data.series[k].name),where));
   });
  },
+ // LibreOfficeで描いて見つけた崩れが、戻らないこと（docs/11-pptx.md の7）。
+ rendered:async t=>{
+  const two=[{name:'昼',values:[1200,1450,1600]},{name:'夜',values:[800,820,790]}],flow=(y,more)=>part('flow',60,y,600,100,{title:'',shape:'chevron',steps:[{head:'計画'},{head:'開店'}]},more);
+  const kinds=[{kind:'line',series:two},{kind:'radar',series:two},{kind:'combo',series:two,lineSeries:[1],lineUnit:'円'},{kind:'bar',series:two,stack:'share'},{kind:'area',series:two,stack:'value'}];
+  const d=deck([...kinds.map(k=>[heading('来客の記録'),chart(k)]),[heading('番号とペン'),part('cards',60,90,600,120,{title:'',numbered:true,cards:[{head:'品名',body:'押す'},{head:'数',body:'増やす'}]}),
+    {type:'ink',x:60,y:260,w:200,h:60,points:[[0,0],[1,1]],color:'#17456e',stroke:4,look:{borderStyle:'dashed'}},flow(340,{look:{clear:40}}),{type:'shape',shape:'rect',x:60,y:460,w:600,h:100,fill:'#aa3366'},flow(460,{look:{clear:40}})]]);
+  const {slides,raw}=await exported(t,d,'rendered');
+  // 凡例は、グラフの外に出ず、すべての系列の名前が入る幅を持つ。線の見本は、四角の見本より長い。
+  raw.filter(([n])=>/charts\/chart\d+\.xml$/.test(n)).forEach(([n,x])=>{const l=/<c:legend>.*?<\/c:legend>/s.exec(x)[0],at=k=>Number(new RegExp(`<c:${k} val="([^"]+)"`).exec(l)[1]),line=/<c:(line|radar)Chart>/.test(x);assert.ok(at('x')>=0&&at('y')>=0,`${n} ${l}`);assert.ok(at('w')*900>=2*((line?60:34)+13)-1,`${n} ${at('w')}`)});
+  assert.ok(slides.slice(0,5).every(s=>s.charts.length===1));
+  const xml=raw.find(([n])=>n==='ppt/slides/slide6.xml')[1],shapes=xml.split('<p:sp>'),of=word=>shapes.filter(x=>x.includes(`<a:t>${word}</a:t>`));
+  // 番号は、丸の中央に置く。行間の余りを、上か下に寄せるアプリがある。
+  for(const word of ['1','2']){const [x]=of(word);assert.ok(x.includes('prst="roundRect"')&&x.includes('anchor="ctr"'),x);assert.ok(Number(/<a:spcPts val="(\d+)"/.exec(x)[1])<=Number(/ sz="(\d+)"/.exec(x)[1])*1.4+1,x)}
+  // 端の丸い破線。画面の 12px の線と 10px の間は、丸みを含めて 16px と 6px。
+  assert.ok(xml.includes('<a:ds d="400000" sp="150000"/>'),/<a:ds [^>]*>/.exec(xml)?.[0]);
+  // 半透明の図の文字は、紙の上では画面と同じ色になる。下に別のブロックがあるときは、透けたままにする。
+  const ink=of('計画').map(x=>/<a:rPr.*?<a:solidFill>(.*?)<\/a:solidFill>/.exec(x)[1]);assert.deepEqual(ink,['<a:srgbClr val="FFFFFF"/>','<a:srgbClr val="FFFFFF"><a:alpha val="60000"/></a:srgbClr>']);
+ },
  // 英語の資料と、長い言葉、記号、絵文字、XMLで特別な文字。
  english:async t=>{
   const design={template:'simple',font:'gothic',line:'normal',sizes,theme:{language:'en',dateText:'2027-04-01',pageNumber:'footerRight',companyText:'Example & Sons <Ltd>'}};
