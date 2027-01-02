@@ -3047,6 +3047,212 @@ dialog textarea {
     min-height: 42px
 }
 
+/* レイアウトを選ぶ画面。左で選び、右で範囲と役割を決めて試す */
+#layoutNow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 13px
+}
+
+#layoutNow > span {
+    flex: none;
+    color: var(--soft)
+}
+
+#layoutNow strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
+}
+
+#layoutNow button {
+    flex: none
+}
+
+.design-send .hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    margin: 6px 0 0
+}
+
+.design-send .to-layouts {
+    width: auto;
+    min-height: 28px
+}
+
+#layoutPicker {
+    width: min(1320px, 97vw);
+    height: min(860px, 95vh);
+    max-width: none;
+    max-height: 95vh
+}
+
+#layoutPicker[open] {
+    display: flex;
+    flex-direction: column
+}
+
+#layoutPicker .dialog-head {
+    flex: none
+}
+
+#layoutPicker .dialog-head h2 {
+    flex: none
+}
+
+#layoutPicker .dialog-head p {
+    flex: 1;
+    margin: 0
+}
+
+#layoutPicker h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    margin: 14px 0 6px;
+    font-size: 14px
+}
+
+#layoutPicker h3:first-child {
+    margin-top: 0
+}
+
+#layoutPicker small {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--soft)
+}
+
+.layout-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) 420px;
+    gap: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line)
+}
+
+.layout-groups {
+    overflow: auto;
+    padding: 2px 6px 8px 2px
+}
+
+.layout-cards {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px
+}
+
+.layout-cards.off {
+    opacity: .5
+}
+
+#layoutPicker .design-card .layout-state {
+    color: #8a4b00
+}
+
+#layoutPicker .design-card[aria-pressed=true],
+#layoutPicker .design-card[aria-pressed=true]:hover:not(:disabled) {
+    border-color: var(--act);
+    background: var(--act-pale);
+    color: var(--ink);
+    box-shadow: 0 0 0 2px var(--act)
+}
+
+#layoutPicker .scope [aria-pressed=true],
+#layoutPicker .scope [aria-pressed=true]:hover:not(:disabled) {
+    border-color: var(--act);
+    background: var(--act);
+    color: #fff;
+    font-weight: 700
+}
+
+.layout-roles {
+    display: flex;
+    flex-direction: column;
+    max-height: 172px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px
+}
+
+.layout-roles label {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 3px 8px
+}
+
+.layout-roles label.current {
+    background: var(--act-pale)
+}
+
+.layout-roles .layout-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
+}
+
+.layout-roles select {
+    flex: none;
+    width: 120px;
+    margin: 0
+}
+
+.layout-moved {
+    margin-top: 10px
+}
+
+.layout-try {
+    margin-top: 16px
+}
+
+.layout-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px
+}
+
+.layout-pair p {
+    grid-column: span 2;
+    margin: 0;
+    font-size: 13px
+}
+
+.layout-pair img {
+    display: block;
+    width: 100%;
+    box-shadow: 0 0 0 1px #a8a8a8
+}
+
+@media(max-width:1180px) {
+    .layout-body {
+        grid-template-columns: minmax(0, 1fr) 330px;
+        gap: 10px
+    }
+
+    .layout-cards {
+        gap: 7px
+    }
+
+    #layoutPicker .design-card {
+        padding: 4px
+    }
+}
+
 @media(max-width:1600px) {
     #zoomLabel > span {
         position: absolute;
@@ -3141,6 +3347,10 @@ dialog textarea {
 
 /* 少し低い画面では、2つの指示の欄が両方見えるように、上の段を詰める */
 @media(max-height:960px) {
+    #noteBox #noNotes {
+        display: none
+    }
+
     .panel #askLayout,
     .panel #askDesign {
         min-height: 0;
@@ -3194,6 +3404,34 @@ dialog textarea {
     #designBox {
         margin-top: 2px;
         border-top: 0
+    }
+
+    /* 欄の名前は上のボタンにあるので、見出しは読み上げだけに残し、今の並べ方と「指示を表示」を1行にする */
+    #noteBox .note-head {
+        float: right;
+        min-height: 32px;
+        margin: 0 0 0 6px
+    }
+
+    #noteBox .note-head h3 {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%)
+    }
+
+    #layoutNow {
+        gap: 4px
+    }
+
+    #layoutNow > span {
+        display: none
+    }
+
+    #layoutNow button {
+        padding: 2px 5px;
+        font-size: 12px
     }
 
     #ask {

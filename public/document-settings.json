@@ -3,16 +3,16 @@
   "tracks": {
     "layout": {
       "label": "ブロック配置", "ask": "ブロック配置への指示",
-      "tools": ["read_settings", "change_settings", "change_form", "arrange_blocks", "edit_pages", "report_unable", "finish"],
+      "tools": ["read_settings", "change_settings", "change_form", "arrange_blocks", "read_layouts", "set_layout", "edit_pages", "report_unable", "finish"],
       "document": ["audience", "purpose", "tone", "amount", "language", "formality", "era", "digits", "useWords", "avoidWords"],
-      "page": ["slideType", "title", "locked"], "form": true, "block": "*", "blocks": "*", "pages": "*"
+      "page": ["slideType", "title", "role", "locked"], "form": true, "layout": true, "block": "*", "blocks": "*", "pages": "*"
     },
     "design": {
       "label": "スライドのデザイン", "ask": "デザインへの指示",
       "tools": ["read_designs", "set_design", "read_settings", "change_settings", "report_unable", "finish"],
       "document": ["title", "paper", "template", "font", "line", "h1", "h2", "h3", "h4", "h5", "bgColor", "mainColor", "accentColor", "margin", "headingStyle", "corner", "shadow", "rules", "chartColors",
         "logo", "logoPosition", "logoPages", "pageNumber", "docTitle", "companyText", "company", "dateText", "date", "labelText", "label", "frameOnCover"],
-      "page": ["background"], "form": false, "block": [], "blocks": [], "pages": []
+      "page": ["background"], "form": false, "layout": false, "block": [], "blocks": [], "pages": []
     }
   },
   "document": [
@@ -61,10 +61,12 @@
   "page": [
     {"key": "slideType", "label": "ページの種類", "kind": "slideType", "control": "#chooseType"},
     {"key": "title", "label": "ページ見出し", "kind": "text", "limit": 140, "fixed": true, "control": "#pageTitle"},
+    {"key": "role", "label": "レイアウトでの役割", "kind": "choice", "now": true, "options": {"cover": "表紙", "section": "章の区切り", "body": "中身"}, "auto": "種類から決める", "control": "#layoutPicker .layout-roles select"},
     {"key": "background", "label": "背景色", "kind": "color", "now": true, "control": "#background"},
     {"key": "locked", "label": "ページの固定", "kind": "flag", "fixed": true, "control": "#lock"}
   ],
   "form": {"label": "種類ごとのフォームの入力", "control": "#fillType, #typeForm *", "note": "項目は slide-types.json"},
+  "layout": {"label": "レイアウト", "control": "#chooseLayout, #layoutPicker *, #designPicker .to-layouts", "note": "一覧は layouts.json"},
   "operations": [
     {"op": "add", "label": "ページの追加", "control": "#addPage"},
     {"op": "duplicate", "label": "ページの複製", "control": "#dupPage"},

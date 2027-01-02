@@ -330,6 +330,8 @@
       for(const b of side.blocks){
         if(b.note)continue;
         if(b.level)b.font=design.sizes[b.level];
+        // レイアウトで並べた題と章の番号だけは、h1 の何倍かで決める（docs/13-layouts.md）。
+        else if(b.scale)b.font=Math.max(8,Math.min(180,Math.round(design.sizes.h1*b.scale)));
         if(colors&&b.colorTone)b.color=toneColor(colors,'color',b.colorTone);
         if(colors&&b.fillTone)b.fill=toneColor(colors,'fill',b.fillTone);
       }
@@ -374,6 +376,6 @@
   }
   // 以前の形式で保存した修正案の文字に付ける段階。
   const legacyLevel=(source,design)=>source.type==='text'&&isLegacy(design)&&!has(levels,source.level)&&has(legacyRoles,source.role)?legacyRoles[source.role].level:null;
-  const exports={icons:N.icons,snowOf:N.snowOf,patterns,bases,designs,recommended,baseOf,derives,tuned,groundsOf,baseAdvice,ground,groundHits,onFace,inkOn,cardLook,tintOf,cornerOf,headingStyle,madeChanges,adoptBase,recommend,overlay,normalizeOwn,setOwn,ownKeys,followDocument,signsOf,templates,series,chartSets,seriesOf,headingInset,headingOf,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
+  const exports={icons:N.icons,snowOf:N.snowOf,patterns,bases,designs,recommended,baseOf,derives,tuned,groundsOf,baseAdvice,ground,groundHits,onFace,inkOn,cardLook,tintOf,cornerOf,headingStyle,madeChanges,adoptBase,recommend,overlay,normalizeOwn,setOwn,ownKeys,followDocument,signsOf,templates,series,chartSets,seriesOf,headingInset,headingOf,inkBox,shapeLook,look,shadow,restColor,colorsOf,fonts,lines,levels,sizeRange,tones,fresh,normalize,defaultSizes,sizeError,legacyLevel,margin,of,palette,isCover,frame,frameHits,family,lineHeight,apply,lock,unlock,blockColors,partColors,colorFields,colorsFor,hasOwnColors,setColor,resetColor,resetColors,isLoose,followTheme,faceOf,under,hardToRead,colorTrouble,extras};
   if(typeof module!=="undefined")module.exports=exports;else root.PdfDesign=exports;
 })(globalThis);
