@@ -45,7 +45,7 @@
   const body=(t,tag='p:txBody')=>`<${tag}><a:bodyPr wrap="${t.wrap===false?'none':'square'}" lIns="${emu(Math.max(0,t.ins[0]))}" tIns="${emu(Math.max(0,t.ins[1]))}" rIns="${emu(Math.max(0,t.ins[2]))}" bIns="${emu(Math.max(0,t.ins[3]))}" rtlCol="0" anchor="${t.anchor??'t'}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${t.paras.map(p=>paraXml(p,t.shadow?shadowXml(t.shadow):'')).join('')}</${tag}>`;
 
   // ---- 図形 ----
-  const shadowXml=s=>s&&s.alpha>0?`<a:effectLst><a:outerShdw blurRad="${emu(s.blur)}" dist="${emu(Math.hypot(s.x,s.y))}" dir="${Math.round(((Math.atan2(s.y,s.x)*180/Math.PI+360)%360)*60000)%21600000}" algn="ctr" rotWithShape="1"><a:srgbClr val="000000"><a:alpha val="${Math.round(s.alpha*100000)}"/></a:srgbClr></a:outerShdw></a:effectLst>`:'';
+  const shadowXml=s=>s&&s.alpha>0?`<a:effectLst><a:outerShdw blurRad="${emu(s.blur)}" dist="${emu(Math.hypot(s.x,s.y))}" dir="${Math.round(((Math.atan2(s.y,s.x)*180/Math.PI+360)%360)*60000)%21600000}" algn="ctr" rotWithShape="1"><a:srgbClr val="${(s.color??'#000000').slice(1).toUpperCase()}"><a:alpha val="${Math.round(s.alpha*100000)}"/></a:srgbClr></a:outerShdw></a:effectLst>`:'';
   const xfrm=(i,tag='a:xfrm',more='')=>`<${tag}${i.rot?` rot="${Math.round(((i.rot%360+360)%360)*60000)%21600000}"`:''}${i.flipH?' flipH="1"':''}${i.flipV?' flipV="1"':''}><a:off x="${emu(i.x)}" y="${emu(i.y)}"/><a:ext cx="${emu(Math.max(0,i.w))}" cy="${emu(Math.max(0,i.h))}"/>${more}</${tag}>`;
   // path は、始点からの並び。[['M',x,y],['L',x,y],['C',x1,y1,x2,y2,x,y],['Z']]。座標は図形の左上から。
   function geomXml(i){
@@ -92,14 +92,24 @@
     return HEAD+`<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="${APP}"><a:themeElements><a:clrScheme name="${APP}">${slot('dk1',c.text)}${slot('lt1',c.bg)}${slot('dk2',c.accent)}${slot('lt2',c.surface)}${d.series.slice(0,6).map((v,i)=>slot('accent'+(i+1),v)).join('')}${slot('hlink',c.accent)}${slot('folHlink',c.muted)}</a:clrScheme><a:fontScheme name="${APP}">${font('majorFont')}${font('minorFont')}</a:fontScheme><a:fmtScheme name="${APP}"><a:fillStyleLst>${fill.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${ln(6350)}${ln(12700)}${ln(19050)}</a:lnStyleLst><a:effectStyleLst>${fx.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${fill.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`;
   }
   const titleHolder=(d,text)=>`<p:sp><p:nvSpPr><p:cNvPr id="2" name="タイトル 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(d.width*.08)}" y="${emu(d.height*.05)}"/><a:ext cx="${emu(d.width*.84)}" cy="${emu(d.height*.1)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:r><a:rPr lang="ja-JP"/><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
-  const masterXml=d=>HEAD+`<p:sldMaster ${NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>${tree(titleHolder(d,'タイトル'))}</p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle>${level('a:lvl1pPr',2100,'mj')}</p:titleStyle><p:bodyStyle>${level('a:lvl1pPr',1500,'mn')}</p:bodyStyle><p:otherStyle>${level('a:lvl1pPr',1200,'mn')}</p:otherStyle></p:txStyles></p:sldMaster>`;
+  const masterXml=(d,layouts)=>HEAD+`<p:sldMaster ${NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>${tree(titleHolder(d,'タイトル'))}</p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst>${Array.from({length:layouts},(_,i)=>`<p:sldLayoutId id="${2147483649+i}" r:id="rId${i+1}"/>`).join('')}</p:sldLayoutIdLst><p:txStyles><p:titleStyle>${level('a:lvl1pPr',2100,'mj')}</p:titleStyle><p:bodyStyle>${level('a:lvl1pPr',1500,'mn')}</p:bodyStyle><p:otherStyle>${level('a:lvl1pPr',1200,'mn')}</p:otherStyle></p:txStyles></p:sldMaster>`;
   const level=(tag,size,font)=>`<${tag} marL="0" algn="l"><a:buNone/><a:defRPr sz="${size}"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+${font}-lt"/><a:ea typeface="+${font}-ea"/></a:defRPr></${tag}>`;
 
-  // deck: {title,width,height,font,colors,series,slides:[{background,items}],media:{src→{bytes,ext}}}
+  // スライドの背景。fade は、左上から右下へのグラデーション。
+  const backXml=(color,fade)=>`<p:bg><p:bgPr>${fade?`<a:gradFill rotWithShape="1"><a:gsLst>${fade.map((c,i)=>`<a:gs pos="${Math.round(i/(fade.length-1)*100000)}"><a:srgbClr val="${plain(c)}"/></a:gs>`).join('')}</a:gsLst><a:lin ang="2700000" scaled="1"/></a:gradFill>`:fillXml({color,alpha:1})}<a:effectLst/></p:bgPr></p:bg>`;
+  // 土台の背景を置いたレイアウト。スライドの後ろに固定され、編集の画面では選べない。「スライドマスター」で直せる。
+  function layoutXml(deck,ground,n){
+    const ctx={id:10,media(){throw new Error('背景に画像は置けません。')},chart(){throw new Error('背景にグラフは置けません。')}};
+    return HEAD+`<p:sldLayout ${NS} preserve="1" userDrawn="1"><p:cSld name="${esc(ground.name)} ${n}">${tree(ground.items.map(i=>makers[i.kind](i,ctx)).join('')+titleHolder(deck,'タイトル'))}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
+  }
+
+  // deck: {title,width,height,font,colors,series,slides:[{background,items,ground}],media:{src→{bytes,ext}}}。ground は {name,fade,items}
   async function write(deck,progress=()=>{}){
     const files=[],types=[],media=new Map(),put=(name,data,type)=>{files.push([name,data]);if(type)types.push([name,type])},PML='application/vnd.openxmlformats-officedocument.presentationml.',OFF='application/vnd.openxmlformats-officedocument.';let charted=0;
+    // 同じ背景のスライドは、1つのレイアウトを分け合う。1番目は、背景のないレイアウト。
+    const layouts=[null],shared=new Map(),layoutOf=g=>{if(!g?.items.length)return 1;const key=JSON.stringify(g.items);if(!shared.has(key)){layouts.push(g);shared.set(key,layouts.length)}return shared.get(key)};
     for(const [n,s] of deck.slides.entries()){
-      const rels=[['rId1','slideLayout','../slideLayouts/slideLayout1.xml']],found=new Map(),ctx={id:1,
+      const rels=[['rId1','slideLayout',`../slideLayouts/slideLayout${layoutOf(s.ground)}.xml`]],found=new Map(),ctx={id:1,
         media(src){
           if(!found.has(src)){
             if(!media.has(src)){const m=deck.media[src];if(!m)throw new Error('画像がありません。');media.set(src,`image${media.size+1}.${m.ext}`)}
@@ -109,7 +119,7 @@
         },
         chart(spec){const k=++charted,id='rId'+(rels.length+1);rels.push([id,'chart',`../charts/chart${k}.xml`]);pending.push([k,spec]);return id}},pending=[];
       const inner=s.items.map(i=>makers[i.kind](i,ctx)).join('');
-      put(`ppt/slides/slide${n+1}.xml`,HEAD+`<p:sld ${NS}><p:cSld><p:bg><p:bgPr>${fillXml({color:s.background,alpha:1})}<a:effectLst/></p:bgPr></p:bg>${tree(inner)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,PML+'slide+xml');
+      put(`ppt/slides/slide${n+1}.xml`,HEAD+`<p:sld ${NS}><p:cSld>${backXml(s.background,s.ground?.fade)}${tree(inner)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,PML+'slide+xml');
       put(`ppt/slides/_rels/slide${n+1}.xml.rels`,relsXml(rels));
       for(const [k,spec] of pending){
         put(`ppt/charts/chart${k}.xml`,HEAD+charts.chartXml(spec),OFF+'drawingml.chart+xml');
@@ -120,10 +130,13 @@
     }
     for(const [src,name] of media)put('ppt/media/'+name,deck.media[src].bytes);
     put('ppt/theme/theme1.xml',themeXml(deck),OFF+'theme+xml');
-    put('ppt/slideMasters/slideMaster1.xml',masterXml(deck),PML+'slideMaster+xml');
-    put('ppt/slideMasters/_rels/slideMaster1.xml.rels',relsXml([['rId1','slideLayout','../slideLayouts/slideLayout1.xml'],['rId2','theme','../theme/theme1.xml']]));
+    put('ppt/slideMasters/slideMaster1.xml',masterXml(deck,layouts.length),PML+'slideMaster+xml');
+    put('ppt/slideMasters/_rels/slideMaster1.xml.rels',relsXml([...layouts.map((_,i)=>[`rId${i+1}`,'slideLayout',`../slideLayouts/slideLayout${i+1}.xml`]),[`rId${layouts.length+1}`,'theme','../theme/theme1.xml']]));
     put('ppt/slideLayouts/slideLayout1.xml',HEAD+`<p:sldLayout ${NS} type="titleOnly" preserve="1"><p:cSld name="タイトルのみ">${tree(titleHolder(deck,'タイトル'))}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,PML+'slideLayout+xml');
-    put('ppt/slideLayouts/_rels/slideLayout1.xml.rels',relsXml([['rId1','slideMaster','../slideMasters/slideMaster1.xml']]));
+    layouts.forEach((g,i)=>{
+      if(g)put(`ppt/slideLayouts/slideLayout${i+1}.xml`,layoutXml(deck,g,i),PML+'slideLayout+xml');
+      put(`ppt/slideLayouts/_rels/slideLayout${i+1}.xml.rels`,relsXml([['rId1','slideMaster','../slideMasters/slideMaster1.xml']]));
+    });
     const main=[['rId1','slideMaster','slideMasters/slideMaster1.xml'],...deck.slides.map((_,i)=>[`rId${i+2}`,'slide',`slides/slide${i+1}.xml`])],next=main.length+1;
     main.push(['rId'+next,'presProps','presProps.xml'],['rId'+(next+1),'viewProps','viewProps.xml'],['rId'+(next+2),'theme','theme/theme1.xml'],['rId'+(next+3),'tableStyles','tableStyles.xml']);
     put('ppt/presentation.xml',HEAD+`<p:presentation ${NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${deck.slides.map((_,i)=>`<p:sldId id="${256+i}" r:id="rId${i+2}"/>`).join('')}</p:sldIdLst><p:sldSz cx="${emu(deck.width)}" cy="${emu(deck.height)}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,PML+'presentation.main+xml');

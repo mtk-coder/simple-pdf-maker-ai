@@ -28,7 +28,7 @@ def catalog():
     document, block = load("document-settings.json"), load("block-settings.json")
     fields = [*block["basic"], *block["settings"]]
     return {"document": {f["key"]: f for f in document["document"]}, "page": {f["key"]: f for f in document["page"]}, "pages": {o["op"]: o for o in document["operations"]},
-            "block": {f["key"]: f for f in fields}, "blocks": {o["op"]: o for o in block["operations"]}, "tones": block["tones"], "tracks": document["tracks"],
+            "block": {f["key"]: f for f in fields}, "blocks": {o["op"]: o for o in block["operations"]}, "tones": block["tones"], "tracks": document["tracks"], "designs": load("design-patterns.json"),
             # ブロックの書体の選択肢は、資料全体の書体と同じ。
             "fonts": next({k: v for k, v in f["options"].items() if k != "original"} for f in document["document"] if f["key"] == "font")}
 
@@ -119,8 +119,13 @@ class Settings:
         return [tool for tool in (self.design_tools if self.track == "design" else self.layout_tools)(note, value, refs, reason) if tool[0] in self.found["tracks"][self.track]["tools"]]
 
     def design_tools(self, note, value, refs, reason):
-        # 前もって用意したデザインの組を選ぶツールは、ここと tracks の tools に足す（docs/09-ai-settings.md）。
+        # 前もって用意したデザインの組（土台とおすすめの色）も、ここで選ぶ。案は、ふつうの設定の変更として出す（docs/09-ai-settings.md）。
+        designs = self.found["designs"]
         return [
+            ("read_designs", "背景の絵、見出し、カードまでそろったデザイン（土台）と、おすすめの3色の一覧を返す。読み取りだけ。", obj({})),
+            ("set_design", "土台を選ぶ案を出す。背景、見出し、カード、書体、角、3色が、その土台にそろう。文字サイズ、余白、ロゴ、ヘッダーとフッターの中身は変わらない。target は document（全ページ。reach が all の指示だけ）か、ページ（p2）。",
+             obj({"target": text_arg(12, "document か、p2 など"), "design": {"type": "string", "enum": [b["id"] for b in designs["bases"]]},
+                  "colors": {"type": "string", "enum": ["keep", *(c["id"] for c in designs["colors"])], "description": "おすすめの3色の番号。keep は、今の3色のまま。なければ、その土台にいちばん合う3色"}, **reason}, ("colors",))),
             ("read_settings", "デザインの設定の一覧を、key、名前、使える値、今の値で返す。読み取りだけ。document は資料全体の値、page はそのページで見えている値。",
              obj({"scope": {"type": "string", "enum": ["document", "page"]}, "targets": {**refs, "minItems": 0, "description": "page なら p2 など"}}, ("targets",))),
             ("change_settings", "デザインの設定を変える案を出す。targets は document（全ページ。reach が all の指示だけ）か、ページ（p2）。同じ変更は、まとめて1回で出す。",
@@ -363,6 +368,8 @@ class Settings:
             self.hands(args["targets"], text)
         if self.track == "design" and scope == "block":
             raise Refused(f"targets: ブロックは「{self.other['label']}」の範囲なので、ここでは変えられません。「{self.other['ask']}」の欄に書くよう、report_unable で知らせてください")
+        if any(c["key"] == "template" and c["value"] in {v for b in self.found["designs"]["bases"] for v in (b["id"], f"土台・{b['label']}")} for c in args["changes"]):
+            raise Refused("template: 土台は set_design で選んでください")
         for target in args["targets"]:
             if self.track == "design":
                 self.reaches(args["note"], target)
@@ -401,6 +408,32 @@ class Settings:
                 self.types[step["page"]] = value
             if key[0] == "page" and key[2] == "locked" and value is False:
                 self.free.add(step["page"])
+
+    def read_designs(self, args):
+        found = self.found["designs"]
+        names = {c["id"]: c["label"] for c in found["colors"]}
+        return {"designs": [f"{b['id']} | {b['label']} | {found['categories'][b['cat']]} | {b['about']} | 合う色: {'、'.join(f'{c}（{names[c]}）' for c in b['colors'])}" + (f" | {b['needs']['why']}" if b.get("needs") else "") for b in found["bases"]],
+                "colors": [f"{c['id']} | {c['label']} | {found['tones'][c['tone']]} | ベース {c['base']}、メイン {c['main']}、アクセント {c['accent']}" for c in found["colors"]]}
+
+    def set_design(self, args):
+        """土台を、今ある設定の変更に直す。画面で選んだときと同じ項目を変える（public/design.js の adoptBase）。"""
+        self.told(args)
+        target = args["target"]
+        self.reaches(args["note"], target)
+        number = None if target == "document" else self.page(target)
+        designs, whole = self.found["designs"], self.data["document"]
+        base = next(b for b in designs["bases"] if b["id"] == args["design"])
+        three = next((c for c in designs["colors"] if c["id"] == args.get("colors", base["colors"][0])), None)
+        values = {"template": base["id"], "font": base["font"], **({"bgColor": three["base"], "mainColor": three["main"], "accentColor": three["accent"]} if three else {})}
+        # 前に選んだ飾りや角は、土台にそろえるために外す。
+        for key in ("headingStyle", "corner", "shadow", "chartColors"):
+            if (whole.get(key) if number is None else self.seen(number, key)) is not None:
+                values[key] = None if number is None or whole.get(key) is not None else "inherit"
+        todo = [((("document" if number is None else "page"), target, key), {"kind": "document" if number is None else "look", "key": key, **({} if number is None else {"page": number})}, value) for key, value in values.items()]
+        for key, _, value in todo:
+            self.settle(key, value, args)
+        for key, step, value in todo:
+            self.add(key, step, value, args)
 
     def sizes(self, target, changes):
         keys = ["h1", "h2", "h3", "h4", "h5"]

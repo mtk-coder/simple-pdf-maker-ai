@@ -297,5 +297,5 @@
       writing=()=>{const input=now();return restored||added.length||JSON.stringify(input)!==first?{input,added:added.map(p=>({...p.block,ref:refOf(p)}))}:null};
     }).finally(()=>{writing=null});
   }
-  root.PdfTypeDialogs={pick,fill,sketch,draft:()=>writing?.()??null};
+  root.PdfTypeDialogs={open,make,button,pick,fill,sketch,draft:()=>writing?.()??null};
 })(globalThis);

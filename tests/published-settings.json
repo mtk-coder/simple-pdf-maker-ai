@@ -11,14 +11,27 @@
    "business",
    "simple",
    "natural",
-   "pop"
+   "pop",
+   "set-muji",
+   "set-grad",
+   "set-split",
+   "set-vstripe",
+   "set-dstripe",
+   "set-grid",
+   "set-geo",
+   "set-board",
+   "set-sticky",
+   "set-biz",
+   "set-mini",
+   "set-pop"
   ],
   "font": [
    "original",
    "gothic",
    "meiryo",
    "mincho",
-   "ud"
+   "ud",
+   "kyokasho"
   ],
   "line": [
    "original",
@@ -32,9 +45,9 @@
   "h3": [],
   "h4": [],
   "h5": [],
+  "bgColor": [],
   "mainColor": [],
   "accentColor": [],
-  "bgColor": [],
   "margin": [
    "narrow",
    "normal",

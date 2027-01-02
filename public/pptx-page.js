@@ -70,7 +70,7 @@
     // 端の丸い破線は、画面では線の両端に丸みが足される。PowerPointの破線の長さは丸みを含むので、その分を線に足し、間から引く。
     const capped=(on,off,cap)=>[on+cap,Math.max(.1,off-cap)];
     function shadowOf(s,alpha,key='boxShadow'){
-      const v=s[key];if(!v||v==='none'||v.includes('inset'))return null;const c=paint(/rgba?\([^)]*\)/.exec(v)?.[0]??'',alpha),[x,y,blur]=v.replace(/rgba?\([^)]*\)/,'').trim().split(/\s+/).map(num);return c?{x,y,blur,alpha:c.alpha}:null;
+      const v=s[key];if(!v||v==='none'||v.includes('inset'))return null;const c=paint(/rgba?\([^)]*\)/.exec(v)?.[0]??'',alpha),[x,y,blur]=v.replace(/rgba?\([^)]*\)/,'').trim().split(/\s+/).map(num);return c?{x,y,blur,alpha:c.alpha,...(c.color!=='#000000'?{color:c.color}:{})}:null;
     }
     // 背景、枠線、角丸、影のある箱。見えるものがなければ null。枠線は、PowerPointでは輪郭の中央に引かれるので、半分だけ内側に寄せる。
     function face(el,alpha,ellipse=false){
@@ -231,7 +231,8 @@
     }
     function textBlock(b,el,alpha){
       const t=el.querySelector('.textbody'),s=getComputedStyle(t),outer=rect(el),inner=rect(t),own=getComputedStyle(el),box=face(el,alpha),deco=[];
-      // 見出しの飾り（帯、下線、左の線）。
+      // 見出しの飾り（帯、下線、左の線）。土台だけの飾りは、要素を図形として読む。
+      for(const e of el.querySelectorAll('.heading-deco'))deco.push(...(e.tagName==='svg'?svg(e,alpha,''):[face(e,alpha)]).filter(Boolean).map(i=>({...i,name:'見出しの飾り'})));
       const band=paint(s.backgroundColor,alpha),inset=s.boxShadow.includes('inset')&&s.boxShadow,tone=inset&&paint(/rgba?\([^)]*\)/.exec(inset)[0],alpha);
       if(band)deco.push({kind:'shape',prst:'rect',...inner,fill:band,line:null,name:'見出しの飾り'});
       if(tone)deco.push({kind:'shape',prst:'rect',...(t.classList.contains('heading-left')?{x:inner.x,y:inner.y,w:6,h:inner.h}:{x:inner.x,y:inner.y+inner.h-3,w:inner.w,h:3}),fill:tone,line:null,name:'見出しの飾り'});
@@ -279,8 +280,10 @@
     }
     const spread=b=>{const t=(b.angle??0)*Math.PI/180,c=Math.abs(Math.cos(t)),s=Math.abs(Math.sin(t)),w=b.w*c+b.h*s,h=b.w*s+b.h*c;return {x:b.x+(b.w-w)/2,y:b.y+(b.h-h)/2,w,h}};
     const covers=(p,q)=>{const a=spread(p),b=spread(q);return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h};
+    // 土台の背景は、スライドではなく、その後ろのレイアウトに置く。
+    const under=paper.querySelector(':scope > .ground'),kids=[...paper.children].filter(e=>e!==under);
     const sets=blocks.map((b,k)=>{
-      const el=paper.children[k],alpha=el.style.opacity===''?1:Number(el.style.opacity);el.style.transform='none';let set;
+      const el=kids[k],alpha=el.style.opacity===''?1:Number(el.style.opacity);el.style.transform='none';let set;
       if(b.type==='text')set={name:'文字',items:textBlock(b,el,alpha),text:true};
       else if(b.type==='shape'){const f=face(el,alpha,b.shape==='ellipse'&&!(b.look?.corner!==undefined));set={name:'図形',items:f?[f]:[]}}
       else if(b.type==='image')set={name:'画像',items:imageBlock(b,el,alpha)};
@@ -292,10 +295,11 @@
     });
     // ヘッダー、フッター、ロゴ。ページ番号は、PowerPointの番号の欄にする。並べ替えても正しい番号になる。
     const last=(D.frame(doc,page)?.items??[]).map((i,k)=>{
-      const el=paper.children[blocks.length+k];if(i.kind==='logo')return picture(el.querySelector('img'),1,{descr:'ロゴ',name:'ロゴ'})[0];
-      const item=textItem(el,1),[run]=item.text.paras[0].runs,at=D.of(doc,page).theme?.pageNumber,band=(i.y<doc.height/2?'header':'footer')+i.align[0].toUpperCase()+i.align.slice(1),text=String(number);
+      const el=kids[blocks.length+k];if(i.kind==='rule')return {...face(el,1),name:'線'};if(i.kind==='logo')return picture(el.querySelector('img'),1,{descr:'ロゴ',name:'ロゴ'})[0];
+      const box=i.badge?face(el,1):null,item=textItem(el,1,box),[run]=item.text.paras[0].runs,at=D.of(doc,page).theme?.pageNumber,band=(i.y<doc.height/2?'header':'footer')+i.align[0].toUpperCase()+i.align.slice(1),text=String(number);
       item.text.wrap=false;item.text.anchor='ctr';item.text.ins=[0,0,0,0];
-      if(at===band&&run.text.endsWith(text))item.text.paras[0].runs=[{...run,text:run.text.slice(0,-text.length)},{...run,text,field:true}].filter(r=>r.text);
+      if(i.number){const [before,mid,after]=i.number,lead=run.text.slice(0,run.text.length-before.length-mid.length-after.length)+before;item.text.paras[0].runs=[{...run,text:lead},{...run,text:mid,field:true},{...run,text:after}].filter(r=>r.text)}
+      else if(at===band&&run.text.endsWith(text))item.text.paras[0].runs=[{...run,text:run.text.slice(0,-text.length)},{...run,text,field:true}].filter(r=>r.text);
       return {...item,name:band.startsWith('header')?'ヘッダー':'フッター'};
     }).filter(Boolean);
 
@@ -315,7 +319,8 @@
     }
     items.push(...last);
     if(!title)items.unshift({kind:'shape',prst:'rect',x:0,y:-60,w:Math.min(600,doc.width),h:40,fill:null,line:null,title:true,hidden:true,text:{wrap:true,anchor:'t',ins:[0,0,0,0],paras:[{align:'left',runs:[{text:page.title||`ページ ${number}`,size:20,color:{color:'#000000',alpha:1},font}]}]}});
-    return {background:sheet,items};
+    const ground=under?{fade:under.dataset.fade?.split(',')??null,items:svg(under,1,'背景').map(({role,own,...i})=>({...i,name:'背景'}))}:null;
+    return {background:sheet,items,...(ground?{ground}:{})};
   }
   root.PdfPptxPage={read,commands,shapeFrom,paint,round};
 })(globalThis);

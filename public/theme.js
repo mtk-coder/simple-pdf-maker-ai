@@ -90,11 +90,11 @@
   const seen=h=>{const c=rgb(h).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return sights.map(m=>{const [r,g,b]=m.map(row=>Math.max(0,Math.min(1,row.reduce((n,v,i)=>n+v*c[i],0)))),l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),e=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);return [.2104542553*l+.793617785*e-.0040720468*s,1.9779984951*l-2.428592205*e+.4505937099*s,.0259040371*l+.7827717662*e-.808675766*s]})};
   const apart=(a,b)=>Math.min(...a.map((p,i)=>Math.hypot(...p.map((v,j)=>v-b[i][j]))));
   // グラフの系列の色。1つ目がメイン、2つ目がアクセントで、残りは2色の濃淡と中間の色から、先に選んだ色といちばん見分けやすいものを順に選ぶ。
-  // どれも、背景と面との差を3以上にする。
+  // どれも、背景と面、extra（模様の色）との差を3以上にする。
   const sets=new Map();
-  function series(c,count=6){
-    const key=c.bg+c.accent+c.highlight;if(sets.has(key))return sets.get(key);
-    const grounds=[c.bg,c.surface],clear=h=>adjust(h,grounds,3),main=clear(c.accent),out=[main],views=[seen(main)];
+  function series(c,count=6,extra=[]){
+    const key=[c.bg,c.accent,c.highlight,...extra].join();if(sets.has(key))return sets.get(key);
+    const grounds=[c.bg,c.surface,...extra],clear=h=>adjust(h,grounds,3),main=clear(c.accent),out=[main],views=[seen(main)];
     const add=h=>{out.push(h);views.push(seen(h))},far=h=>{const v=seen(h);return Math.min(...views.map(w=>apart(v,w)))};
     const second=clear(c.highlight);if(far(second)>=.08)add(second);
     const hues=[c.accent,c.highlight,mix(c.accent,c.highlight,.5),c.muted],pool=[...new Set(hues.flatMap(h=>[h,...[.2,.4,.6,.8].flatMap(t=>[mix(h,'#000000',t),mix(h,'#ffffff',t)])]))].filter(h=>reads(h,grounds,3));
@@ -102,12 +102,13 @@
     if(sets.size>200)sets.clear();sets.set(key,out);return out;
   }
   // 部品1つに選んだ色（design.js の partColors）を、配色に重ねる。選んでいない色はテーマのまま使い、選んだ色の上に載る文字だけを読める色に直す。
-  function withOwn(c,own){
+  // grounds は、背景を選んでいない部品の文字の下に来る、模様の色。
+  function withOwn(c,own,grounds=[]){
     if(!own||!Object.keys(own).length)return c;
     const bg=isHex(own.fill)?own.fill:c.bg,clear=own.surface==='transparent',surface=clear?bg:own.surface??c.surface,accent=own.accent??c.accent,text=own.text??c.text;
-    let muted=c.muted;if(own.text||own.fill)for(let t=.35;t>=0;t-=.05){muted=mix(text,bg,t);if(reads(muted,[bg]))break}
+    const below=isHex(own.fill)?[]:grounds;let muted=c.muted;if(own.text||own.fill)for(let t=.35;t>=0;t-=.05){muted=mix(text,bg,t);if(reads(muted,[bg,...below]))break}
     const on=pick(['#ffffff',text],[accent]);
-    return {...c,...(c.line?{line:mix(bg,mix(text,accent,.5),.3)}:{}),bg,surface:clear?'transparent':surface,accent,text,muted,...(own.accent?{onAccent:on,highlight:accent,onHighlight:on}:{}),accentText:adjust(accent,[bg,surface])};
+    return {...c,...(c.line?{line:mix(bg,mix(text,accent,.5),.3)}:{}),bg,surface:clear?'transparent':surface,accent,text,muted,...(own.accent?{onAccent:on,highlight:accent,onHighlight:on}:{}),accentText:adjust(accent,[bg,surface,...below])};
   }
   // 選んだ色のままでは読みにくく、文字色を変えた組み合わせ。
   function colorWarnings(c){
@@ -184,30 +185,37 @@
   const showDate=value=>value.split('-').map((p,i)=>Number(p)+'年月日'[i]).join('');
   const textWidth=(text,size)=>[...text].reduce((n,c)=>n+(/[\u0000-\u00ff\uff61-\uff9f]/.test(c)?.62:1),0)*size;
   // アプリが紙面の端に描くもの。items は描く位置、top と bottom は本文に使えない高さ、fits は文字どうしが重ならないか。
-  function frame({theme,size,width,height,margin,number,title,cover}){
-    if(!theme)return null;
+  // base は、デザインの土台の決まり。edge は文字を置かない端の幅、lead はヘッダーの右側を空ける幅、frame は飾り方。土台のない資料では渡さない。
+  const ways={slash:(n,total)=>['',` / ${total}`],dash:()=>['— ',' —']};
+  function frame({theme,size,width,height,margin,number,total=number,title,cover,base}){
+    const bare=base?{items:[],top:base.edge.top,bottom:base.edge.bottom,fits:true}:null;
+    if(!theme)return bare;
     const value=key=>theme[key]??defaults[key],shown=!cover||theme.frameOnCover;
-    const words=!shown?[]:[['label',theme.labelText],['docTitle',title],['company',theme.companyText],['date',theme.dateText&&years(showDate(theme.dateText),theme.era)],['pageNumber',String(number)]].filter(([k,t])=>value(k)&&t);
+    const [before,after]=ways[base?.frame]?.(number,total)??['',''],pageText=before+number+after;
+    const words=!shown?[]:[['label',theme.labelText],['docTitle',title],['company',theme.companyText],['date',theme.dateText&&years(showDate(theme.dateText),theme.era)],['pageNumber',pageText]].filter(([k,t])=>value(k)&&t);
     const logo=theme.logo&&(cover||value('logoPages')==='all')?value('logoPosition'):null;
-    if(!words.length&&!logo)return null;
-    const edge=Math.round(Math.max(10,Math.min(32,margin*.45))),line=Math.ceil(size*1.4),items=[];let fits=true;
+    if(!words.length&&!logo)return bare;
+    const edges=base?{header:base.edge.top,footer:base.edge.bottom}:null,plain=Math.round(Math.max(10,Math.min(32,margin*.45))),line=Math.ceil(size*1.4),items=[];let fits=true;
     const inset={};
     for(const band of ['header','footer']){
-      const here=words.filter(([k])=>value(k).startsWith(band)),side=logo?.startsWith(band==='header'?'top':'bottom')?(logo.endsWith('Left')?'Left':'Right'):null;
-      if(!here.length&&!side){inset[band]=0;continue}
+      const edge=edges?.[band]??plain,here=words.filter(([k])=>value(k).startsWith(band)),side=logo?.startsWith(band==='header'?'top':'bottom')?(logo.endsWith('Left')?'Left':'Right'):null;
+      if(!here.length&&!side){inset[band]=edges?.[band]??0;continue}
       const h=Math.max(here.length?line:0,side?LOGO.h:0),y=band==='header'?edge:height-edge-h;
       const ratio=theme.logo?.ratio??1,lw=Math.round(Math.min(LOGO.w,LOGO.h*ratio)),lh=Math.round(lw/ratio);
-      if(side)items.push({kind:'logo',id:theme.logo.id,x:side==='Left'?margin:width-margin-lw,y:Math.round(y+(h-lh)/2),w:lw,h:lh});
-      const room=width-margin*2,used={};
+      if(side)items.push({kind:'logo',id:theme.logo.id,x:side==='Left'?margin:width-margin-(band==='header'&&!cover?base?.lead??0:0)-lw,y:Math.round(y+(h-lh)/2),w:lw,h:lh});
+      const lead=band==='header'&&!cover?base?.lead??0:0,right=width-margin-lead,room=right-margin,used={};
       for(const at of ['Left','Center','Right']){
         const text=here.filter(([k])=>value(k)===band+at).map(([,t])=>t).join('　');
         const skip=side===at?lw+GAP:0;used[at]=skip+(text?Math.ceil(textWidth(text,size))+2:0);
         if(!text)continue;
-        const w=Math.min(room-skip,used[at]-skip),x=at==='Left'?margin+skip:at==='Right'?width-margin-skip-w:Math.round((width-w)/2);
-        items.push({kind:'text',text,align:at.toLowerCase(),size,x,y:Math.round(y+(h-line)/2),w,h:line});
+        // 番号だけの所は、土台の飾り方で、色の丸か四角に入れる。
+        const slot=here.filter(([k])=>value(k)===band+at),numbered=slot.at(-1)[0]==='pageNumber',badge=numbered&&slot.length===1&&['circle','box'].includes(base?.frame)?base.frame:null;
+        const w=Math.min(room-skip,badge?Math.max(line+4,used[at]-skip+10):used[at]-skip),x=at==='Left'?margin+skip:at==='Right'?right-skip-w:Math.round((width-w)/2);
+        items.push({kind:'text',text,align:badge?'center':at.toLowerCase(),size,x,y:Math.round(y+(h-line)/2),w,h:line,...(numbered&&base?{number:[before,String(number),after]}:{}),...(badge?{badge}:{})});
       }
       if(used.Center?Math.max(used.Left,used.Right)+GAP+used.Center/2>room/2:used.Left+used.Right+(used.Left&&used.Right?GAP:0)>room)fits=false;
-      inset[band]=edge+h+GAP;
+      const rule=base?.frame==='line'&&here.length&&!cover?5:0;if(rule)items.push({kind:'rule',x:margin,y:band==='header'?y+h+4:y-5,w:room,h:1});
+      inset[band]=edge+h+rule+GAP;
     }
     return {items,top:inset.header,bottom:inset.footer,fits};
   }
@@ -218,7 +226,7 @@
     if(!theme)return null;
     const out={};
     for(const f of fields)if(f.ai&&theme[f.key]!==undefined)(out[f.ai]??={})[f.key]=f.type==='choice'?f.options.find(o=>o.id===theme[f.key]).label:theme[f.key];
-    if(frame)out.drawnByApp=frame.items.map(i=>i.kind==='logo'?'ロゴ':i.text);
+    if(frame?.items.length)out.drawnByApp=frame.items.filter(i=>i.kind!=='rule').map(i=>i.kind==='logo'?'ロゴ':i.text);
     return Object.keys(out).length?out:null;
   }
   const exports={three,derive,worst,series,adjust,withOwn,isHex,fields,field:k=>byKey.get(k),defaults,limitOf,normalize,set,colors,years,digits,amounts,cardValue,tableText,colorWarnings,contrast,pick,mix,frame,describe,textWidth};
