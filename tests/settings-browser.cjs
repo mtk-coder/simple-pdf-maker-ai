@@ -105,7 +105,7 @@ const scenes={
   const d=doc(sheet('見本',text(60,'見本の文章',{look:{border:2,shadow:20}}),{type:'shape',shape:'rect',x:60,y:200,w:100,h:60,fill:'#eeeeee'},{type:'image',x:200,y:200,w:100,h:50,src:PHOTO,fit:'cover'},{type:'ink',x:60,y:400,w:100,h:50,points:[[0,0],[1,0],[1,1],[0,1]],starts:[2],form:'rect',look:{shadow:20},color:'#1b2634',stroke:4},...[[200,400],[240,400]].map(([x,y])=>({...M.fromHand([[[x,y],[x+30,y+20]],[[x,y+40]]],'#1b2634',4),colorTone:'text'})),
    {type:'part',part:'table',x:60,y:500,w:600,h:200,data:{title:'',columns:[{label:'項目'},{label:'値'}],rows:[['甲','2']]}},{type:'part',part:'chart',x:60,y:720,w:600,h:200,data:{kind:'bar',title:'',categories:['甲'],series:[{name:'乙',values:[1]}]}}),sheet('次'));
   await load(d);const settings=new Map(),find=(list,at)=>{for(const f of list)settings.set(at+(f.key??f.op),f.control??`[data-setting=${f.key}]`)};
-  find(defs.document,'document.');find(defs.page,'page.');find(defs.operations,'pages.');find([...own.basic,...own.settings],'block.');find(own.operations,'blocks.');settings.set('form',defs.form.control);
+  find(defs.document,'document.');find(defs.page,'page.');find(defs.operations,'pages.');find([...own.basic,...own.settings],'block.');find(own.operations,'blocks.');settings.set('form',defs.form.control);settings.set('layout',defs.layout.control);
   const seen=new Set(),stray=new Set(),excluded=defs.excluded.map(e=>e.control);
   const look=async()=>{const r=await tab.evaluate(([settings,excluded])=>{
    document.querySelectorAll('details').forEach(d=>d.open=true);
@@ -118,6 +118,8 @@ const scenes={
   // 手描きは、複数を選んだときと、手描きペンを使っているときにも、専用のボタンが出る。
   await tab.locator('#layers').selectOption([{index:2},{index:3}]);await look();await tab.locator('#layers').selectOption({index:2});await tab.evaluate(()=>document.querySelectorAll('header details').forEach(d=>d.open=false));await tab.click('#drawHand');assert.equal(await tab.locator('#inspector [data-pen]').count(),1);await look();await tab.keyboard.press('Escape');assert.equal(await tab.locator('#move').getAttribute('aria-pressed'),'true');
   await tab.click('#addText');await look();await tab.click('#addShape');await look();
+  // ページの役割は、レイアウトを選ぶ画面の中にある。
+  await tab.click('#chooseLayout');await tab.locator('#layoutPicker[open]').waitFor();await look();await tab.keyboard.press('Escape');
   await tab.click('#chooseType');await tab.locator('dialog[open]').waitFor();
   assert.deepEqual([...stray],[]);assert.deepEqual([...settings.keys()].filter(k=>!seen.has(k)),[]);
  },

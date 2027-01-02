@@ -20,7 +20,7 @@
   const fold=t=>t.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
 
   // doc は今の資料、at は開いているページの番号。render(資料, 番号, 幅, 高さ) は、ページの画像を返す。names は設定の名前、kind はページの種類の名前。
-  // 選んだら {id, colors, all, keep}、やめたら undefined を返す。
+  // 選んだら {id, colors, all, keep}、並べ方を選ぶ画面へ移るなら 'layout'、やめたら undefined を返す。
   function pick({doc,at,render,names,kind='',whole=true}){
     const dialog=document.getElementById('designPicker'),page=doc.pages[at],locked=page.locked===true;
     return open(dialog,close=>{
@@ -100,7 +100,7 @@
       search.dataset.first='';search.addEventListener('input',()=>{view='all';draw()});keep.addEventListener('change',preview);
       search.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();close(undefined)}});
       dialog.append(make('div',{className:'dialog-head'},make('h2',{id:'designPickerTitle',textContent:'デザインを選ぶ'}),search,button('やめる',()=>close(undefined))),
-        make('div',{className:'design-body'},side,grid,make('div',{className:'design-side'},make('div',{className:'design-scroll'},show,notes,form),make('div',{className:'design-send'},apply))));
+        make('div',{className:'design-body'},side,grid,make('div',{className:'design-side'},make('div',{className:'design-scroll'},show,notes,form),make('div',{className:'design-send'},apply,make('p',{className:'hint'},'ブロックの場所は変わりません。',button('並べ方を選ぶ画面へ',()=>close('layout'),{className:'to-layouts'}))))));
       draw();drawForm();preview();
     });
   }

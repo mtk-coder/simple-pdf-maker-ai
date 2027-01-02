@@ -1,6 +1,6 @@
 (() => {
  "use strict";
- const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,T=PdfTypes,H=PdfTheme,S=PdfShapes,L=PdfLook,A=PdfArrange,V=PdfSettings,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+ const M=PdfModel,D=PdfDesign,P=PdfParts,G=PdfGeneration,T=PdfTypes,H=PdfTheme,S=PdfShapes,L=PdfLook,A=PdfArrange,V=PdfSettings,K=PdfLayouts,$=id=>document.getElementById(id),make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
  const SVG="http://www.w3.org/2000/svg",stage=$('stage');let doc=M.fresh(),pi=0,sel=null,more={of:null,ids:[]},tool='move',scale=1,drag=null,undo=[],redo=[];
  let restoreFailed=false;
  // 編集の道具。カーソル、ドラッグの動き、ボタンの表示は、すべて tool から決める。'move' は選ぶ・動かす・大きさを変える、'pen' はAIへの指示を書く、'hand' は描いたままPDFに残す、'shape' はPDFに残る図形を描く。
@@ -431,12 +431,12 @@
   }
   if(b.note&&['ink','shape'].includes(b.type))describer(b,box);
   if(b.type==='ink'&&!b.note)shaper(b,box);
-  const set=(k,v)=>change(()=>{b[k]=v;if(k==='font')delete b.level});
+  const set=(k,v)=>change(()=>{b[k]=v;if(k==='font'){delete b.level;delete b.scale}});
   if(b.type==='text'){
    input('テキスト',b.text,'textarea',v=>set('text',v),box,{maxLength:M.limits.text,setting:'text'});const row=make('div','size-line');box.append(row);
    // 完成物の文字は5段階から選ぶ。指示の文字はPDFに出ないので、数値のままにする。
    if(b.note)input('文字サイズ',b.font,'number',v=>set('font',M.clamp(M.num(v,b.font),8,180)),row,{min:8,max:180,note:true});
-   else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>b.level=v)},row,{setting:'level',options:[...(b.level?[]:[['',`元の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
+   else input('文字サイズ',b.level??'','select',v=>{if(v)restyle(()=>{b.level=v;delete b.scale})},row,{setting:'level',options:[...(b.level?[]:[['',`${b.scale?'レイアウト':'元'}の大きさ（${b.font}px）`]]),...Object.entries(D.of(doc,page()).sizes).map(([k,n])=>[k,`${k} ${D.levels[k].label}（${n}px）`])]});
    if(b.note)input('文字色',b.color,'color',v=>set('color',v),row,{note:true});input('太字',b.bold,'checkbox',v=>set('bold',v),row,{setting:'bold'});
   }
   if(b.type==='shape')input('形',b.shape,'select',v=>set('shape',v),box,{setting:'shape',options:Object.entries(V.blocks.get('shape').options)});
@@ -683,10 +683,25 @@
  // デザインを選ぶ画面。選んだら、ふつうの設定の変更として1回で当てる。
  async function chooseDesign(from,whole){
   const p=page(),got=await PdfDesignPicker.pick({doc,at:pi,whole,kind:p.slideType?T.label(p.slideType):'',names:k=>V.document.get(k).label,render:(d,i,w,h)=>inDoc(d,()=>thumbImage(d.pages[i],w,h))});
+  if(got==='layout'){await chooseLayout();$(from).focus();return}
   if(got)restyle(()=>{D.adoptBase(doc,{id:got.id,colors:got.colors,page:got.all?null:p,keep:got.keep});if(got.all!==wideDesign()&&!p.locked)setAsk(p,'design',{all:got.all})},()=>colorMessages(got.all?doc.design:D.of(doc,p),got.all?doc.pages.keys():[pi]));
   $(from).focus();
  }
  on('chooseDesign',()=>chooseDesign('chooseDesign',!page().ownDesign?.template));on('browseDesigns',()=>chooseDesign('browseDesigns',true));
+ // 表紙と章の区切りのレイアウトを選ぶ画面。役割の変更と並べ直しを、1回の履歴で当てる（docs/13-layouts.md）。高さは、見積もらずに描いて測る。
+ K.measureWith((d,p,blocks)=>inDoc(d,()=>{const need=textHeights(blocks,p);return blocks.map(b=>need.get(b.id))}));
+ async function chooseLayout(from){
+  const got=await PdfLayoutPicker.pick({doc,at:pi,render:(d,i,w,h)=>inDoc(d,()=>thumbImage(d.pages[i],w,h))});
+  if(got){
+   let r;change(()=>{for(const [i,role] of got.roles)K.setRole(doc,doc.pages[i],role);r=K.run(doc,got.chosen,{pages:got.pages,moved:got.moved});sel=null});
+   const messages=[r.done.length?`${r.done.join('、')}ページ目を並べ直しました。「元に戻す」1回で戻せます。`:'ページの役割を変えました。',...r.kept.map(k=>`${k.page}ページ目は、${k.why}変えていません。${k.hint?k.hint+'。':''}`)];
+   notify([...messages,...frameMessages(i=>r.done.includes(i+1))].join('\n'),r.kept.length>0);
+  }
+  if(from)$(from).focus();
+ }
+ on('chooseLayout',()=>chooseLayout('chooseLayout'));
+ // 土台や文字サイズなどを変えても、ブロックは動かさない。当て直すと並びが変わるページを知らせる。
+ const staleMessages=()=>{const list=K.stale(doc);return list.length?[`${list.join('、')}ページ目は、レイアウトを当て直すと、変えた後のデザインに合います。「レイアウトを選ぶ」で、今のレイアウトのまま並べ直せます。`]:[]};
  // 低い画面では、2つの指示の欄を切り替えて出す。高い画面では、両方を並べる（style.css）。
  function seeAsk(track){$('ask').dataset.see=track;for(const [id,t] of [['seeLayout','layout'],['seeDesign','design']])$(id).setAttribute('aria-pressed',String(t===track))}
  on('seeLayout',()=>seeAsk('layout'));on('seeDesign',()=>seeAsk('design'));seeAsk('layout');
@@ -694,6 +709,7 @@
  function renderAsks(comparing){
   const p=page(),locked=p.locked===true,own=D.ownKeys(p),colors=D.colorsOf(D.of(doc,p)),names=[...new Set(own.map(k=>{const f=V.document.get(k);return ['色','文字サイズ'].includes(f.group)?f.group:f.label}))];
   for(const t of TRACKS){$(askField[t]).value=p.asks?.[t]?.text??'';$(askField[t]).disabled=comparing;$(t+'Done').hidden=!p.asks?.[t]?.done}
+  $('layoutName').textContent=$('layoutName').title=K.find(p.layout)?.label??'指定なし';$('chooseLayout').disabled=comparing;
   const shown=D.of(doc,p),base=D.baseOf(shown);$('designName').textContent=base?.label??D.designs[shown.template].label;$('chooseDesign').disabled=comparing;
   $('designSketch').replaceChildren(...[colors.bg,colors.accent,colors.highlight??colors.accent].map(c=>{const e=make('i');e.style.background=c;return e}));
   $('seeLayout').firstElementChild.hidden=!G.asked(p).length;$('seeDesign').firstElementChild.hidden=!V.ask(p,'design');
@@ -847,7 +863,7 @@
  field('pageTitle',v=>change(()=>page().title=v.trim()||'無題のページ'));
  field('background',v=>change(()=>{page().background=v;delete page().tone}));field('zoom',renderStage);
  for(const [value,name] of Object.entries(V.document.get('paper').options)){const o=make('option');o.value=value;o.textContent=name;$('size').lastChild.before(o)}
- field('size',v=>{if(v==='custom')return; const [w,h]=v.split(',').map(Number);change(()=>V.resize(doc,w,h));notifyCut()});
+ field('size',v=>{if(v==='custom')return; const [w,h]=v.split(',').map(Number);change(()=>V.resize(doc,w,h));if(!notifyCut()){const list=staleMessages();if(list.length)notify(list.join('\n'),true)}});
  // 一覧で選ぶのは、直すか動かすため。移動の道具に戻す。
  for(const id of ['layers','noteLayers'])$(id).addEventListener('change',()=>{pick([...$(id).selectedOptions].map(o=>o.value));if(id==='noteLayers')$('showNotes').checked=true;setTool('move')});
  // 種類の見本図の色。3色を変えた資料とページだけ、紙面と同じ配色で描く。
@@ -1025,8 +1041,8 @@
  const overflowing=known=>overflowIds().flatMap((over,i)=>over.some(b=>b.level||b.type==='part'||(known&&!known.has(b.id)))?[i+1]:[]);
  // 見た目の設定を変え、あふれる文字があれば知らせる。枠は動かさない。
  function restyle(f,extra=()=>[]){
-  const known=new Set(overflowIds().flat().map(b=>b.id));change(f);
-  const pages=overflowing(known),messages=[...(pages.length?[overflowMessage(pages)]:[]),...extra(),...frameMessages()];notify(messages.join('\n'),messages.length>0);
+  const known=new Set(overflowIds().flat().map(b=>b.id)),design=()=>JSON.stringify([doc.design,doc.pages.map(p=>p.ownDesign)]),was=design();change(f);
+  const pages=overflowing(known),messages=[...(pages.length?[overflowMessage(pages)]:[]),...extra(),...frameMessages(),...(design()===was?[]:staleMessages())];notify(messages.join('\n'),messages.length>0);
  }
  const overflowMessage=pages=>`${pages.join('、')}ページ目に、枠に収まらない文字があります（表、グラフ、カード、図の中を含む）。「AIによる生成」で整えるか、文字サイズや行間を小さくしてください。`;
 
@@ -1290,7 +1306,7 @@ const names=H.colorWarnings(D.colorsOf(design)),colors=D.colorsOf(design),messag
  function report({mode,run,work,results,errors,stopped=null,lacking=new Map(),paid=null,plan=null,designError=null,styled=[],tried=true}){
   const messages=[],failed=work.filter(i=>!results.has(i)&&!lacking.has(i)).map(i=>i+1),both=tried&&styled.length>0,sheet=mode==='all'&&work.length>1?`${results.size}ページの修正案`:`${work[0]+1}ページ目の修正案`;
   const layoutSteps=plan?.steps.some(s=>s.track!=='design'),designSteps=plan?.steps.some(s=>s.track==='design'),what=layoutSteps||!designSteps?'設定の変更案':'デザインの変更案';
-  if(plan?.steps.length)messages.push(`${what}ができました。`+(results.size?'紙面の修正案と一緒に採用します。':`${plan.layout.length||errors.size||!layoutSteps&&tried?'':layoutSteps?'設定だけの指示なので、本文と配置は変えていません。':run==='both'&&mode==='page'&&!tried?'配置への指示がないので、本文と配置は変えていません。':'本文と配置は変えていません。'}見比べて選んでください。採用するまで、元の内容は変わりません。`));
+  if(plan?.steps.length)messages.push(`${what}ができました。`+(results.size?'紙面の修正案と一緒に採用します。':`${plan.layout.length||errors.size||!layoutSteps&&tried?'':layoutSteps?plan.steps.some(s=>s.kind==='layout')?'変えるのは置く場所で、文章と画像は変えていません。':'設定だけの指示なので、本文と配置は変えていません。':run==='both'&&mode==='page'&&!tried?'配置への指示がないので、本文と配置は変えていません。':'本文と配置は変えていません。'}見比べて選んでください。採用するまで、元の内容は変わりません。`));
   else if(plan&&!results.size&&!designError)messages.push('変えられる設定がありませんでした。元の内容は変わっていません。');
   if(plan&&!plan.steps.length)messages.push(...plan.unable.map(u=>'・'+[u.what,u.reason].filter(Boolean).join(' — ')));
   if(results.size)messages.push(`${sheet}ができました。見比べて選んでください。`+(plan?.steps.length?'':'採用するまで、元の内容は変わりません。'));

@@ -17,11 +17,11 @@ const choose=(tab,...at)=>tab.locator('#layers').selectOption(at.map(index=>({in
 const always={docTitle:0,saveState:0,eraseSaved:1,new:1,open:1,save:1,pptx:1,savePptx:1,tabSettings:0,print:0,undo:0,redo:0,zoom:0,generateAll:0,allTrack:0};
 const pages={addPage:0,pageUp:0,pageDown:0,dupPage:0,delPage:0,pageTitle:1,background:1,size:1};
 const PLACES={
- '何も選んでいないとき':{...always,...pages,lock:0,move:0,draw:0,drawHand:0,drawShape:0,image:0,revert:0,chooseType:0,fillType:0,showNotes:0,noteLayers:0,addText:0,addShape:0,generate:0,generateRange:0,layers:0,askLayout:0,generateLayout:0,askDesign:0,designAll:0,chooseDesign:0,generateDesign:0,'look-bgColor':0,'look-mainColor':0,'look-accentColor':0},
+ '何も選んでいないとき':{...always,...pages,lock:0,move:0,draw:0,drawHand:0,drawShape:0,image:0,revert:0,chooseType:0,fillType:0,showNotes:0,noteLayers:0,addText:0,addShape:0,generate:0,generateRange:0,layers:0,askLayout:0,chooseLayout:0,generateLayout:0,askDesign:0,designAll:0,chooseDesign:0,generateDesign:0,'look-bgColor':0,'look-mainColor':0,'look-accentColor':0},
  '指示を使い終え、このページだけの色があるとき':{reuseLayout:0,reuseDesign:0,followDesign:0},
  'ブロックを1つ選んだとき':{duplicate:0,delete:0,back:0,front:0,copyStyle:0,pasteStyle:0,alignTo:1,'data-align=left':1,'data-align=center':1,'data-align=right':1,'data-align=top':1,'data-align=middle':1,'data-align=bottom':1,spaceX:1,spaceY:1,backward:1,forward:1,group:1,ungroup:1},
  'ブロックを2つ選んだとき':{duplicate:0,delete:0,alignTo:0,'data-align=left':0,spaceX:0,spaceY:0,backward:0,forward:0,group:0,ungroup:0,copyStyle:0,pasteStyle:0},
- '低い画面':{seeLayout:0,askLayout:0,generateLayout:0,seeDesign:0},'低い画面のデザイン':{askDesign:0,chooseDesign:0,generateDesign:0},
+ '低い画面':{seeLayout:0,askLayout:0,chooseLayout:0,generateLayout:0,seeDesign:0},'低い画面のデザイン':{askDesign:0,chooseDesign:0,generateDesign:0},
  '指示ペン':{inkColor:0,inkStroke:0},'手描きペン':{handColor:0,handStroke:0},'図形ペン':{shapeColor:0,shapeStroke:0},
  '設定':{...always,tabPage:0,setLook:0,setText:0,setFrame:0,setAi:0,designTemplate:0,browseDesigns:0,designFont:0,designLine:0,resetSizes:0,'size-h1':0,'size-h2':0,'size-h3':0,'size-h4':0,'size-h5':0},
  '案が2ページ分あるとき':{...always,...pages,adopt:0,adoptAll:0,redoAi:0,discard:0},

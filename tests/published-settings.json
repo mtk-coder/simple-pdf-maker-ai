@@ -194,6 +194,11 @@
  "page": {
   "slideType": [],
   "title": [],
+  "role": [
+   "cover",
+   "section",
+   "body"
+  ],
   "background": [],
   "locked": []
  },
@@ -260,5 +265,17 @@
   "split": [],
   "join": [],
   "delete": []
+ },
+ "layouts": {
+  "cover-left": [],
+  "cover-center": [],
+  "cover-photo": [],
+  "cover-band": [],
+  "cover-apart": [],
+  "section-number": [],
+  "section-full": [],
+  "section-photo": [],
+  "section-panel": [],
+  "section-quiet": []
  }
 }

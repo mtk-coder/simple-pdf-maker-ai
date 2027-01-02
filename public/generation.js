@@ -2,7 +2,7 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,S=node?require('./shapes.js'):root.PdfShapes,P=node?require('./parts.js'):root.PdfParts,K=node?require('./layouts.js'):root.PdfLayouts;
   const finished=p=>p.blocks.filter(b=>!b.note), pending=p=>p.blocks.filter(b=>b.note&&!b.done);
   // ブロック配置への指示の全部。紙面に置いた指示と、右パネルの欄の文。欄の文は場所を持たないので、最後に置く。
   const asked=p=>{const a=p.asks?.layout;return [...pending(p),...(a&&!a.done&&a.text.trim()?[{type:'ask',text:a.text}]:[])]};
@@ -183,7 +183,7 @@
       design:describeDesign(doc,p),...(part?{area:part.area}:{}),assetCount:kept.length,notes:asked(p).map(describeNote),...(applied.length?{applied}:{}),
       blocks:shown(p,typed).map(b=>{
         const style=typed||part?L.describe(b):null,mark=b=>({...aimed(b),...(style?{style}:{})});
-        if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level?{level:b.level}:{fontSize:b.font})};
+        if(b.type==='text')return {...mark(b),type:'text',...box(b),text:b.text,bold:b.bold,...(b.level||b.scale?{level:b.level??'h1'}:{fontSize:b.font})};
         if(b.type==='shape')return {...mark(b),type:'shape',...box(b),shape:b.shape,fill:b.fillTone??b.fill};
         return {...mark(b),type:'asset',...box(b),asset:kept.indexOf(b)+1,kind:b.type==='part'?partLabel[b.part]:b.type==='image'?'画像':'手描き',...(tidy(b)?{form:S.forms[b.form],...(b.form==='arrow'?{direction:S.facing(b)}:{})}:{}),...(isHand(b)?{hand:true,...(marked(b,finished(p))?{over:true}:{}),...(asksSize(p,applied)?{}:{keep:true}),strokes:sketch(b)}:{}),...(typed&&b.type==='part'?{data:b.part==='cards'?{...b.data,cards:b.data.cards.map(c=>c.image?{...c,image:number(c.image)}:c)}:b.data}:{}),...(typed&&b.type==='image'?{ratio:ratioOf(b)}:{}),...(part&&b.type==='part'&&part.targets.includes(b)?{fields:fieldsOf(b)}:{})};
       })};
@@ -249,6 +249,9 @@
     const area=part?.area??{x:0,y:0,w:doc.width,h:doc.height},right=area.x+area.w,bottom=area.y+area.h;
     const add=(b,s)=>{
       const o=before[(part?s.replaces:typed?s.source:0)-1];if(o&&b.type!=='part'&&!used.has(o))sources.set(b,o);if(s.style)styles.set(b,s.style);
+      // レイアウトの印を引き継ぐ。題と章の番号は、AIが段階を変えないかぎり、レイアウトの大きさのままにする。
+      const from=before[(part?s.replaces:typed?s.source:0)-1];
+      if(from?.slot&&from.type===b.type&&['text','shape'].includes(b.type)){b.slot=from.slot;if(from.placed)b.placed=part?{...from.placed}:box(b);if(from.scale&&b.level==='h1'){delete b.level;b.scale=from.scale}}
       blocks.push(b);slots.set(b.id,part?.targets[s.replaces-1]??null)};
     // カードの画像を、ページの画像の番号から、変わらない番号（ref）に直す。画像のブロックは、カードと同じ場所に小さく残す。
     const withImages=(s,at)=>({...s,data:{...s.data,[s.part==='cards'?'cards':'nodes']:(s.data?.[s.part==='cards'?'cards':'nodes']??[]).map(({image,...card},i)=>{
@@ -364,8 +367,10 @@
     // 背景はスライドのデザインの範囲なので、ブロック配置では変えない。
     const look={background:p.background,...(p.tone?{tone:p.tone}:{})};
     // 元は離れていた手描きに、文字や図の枠が重なったか。
-    const all=merge(fitted),apart=finished(p).filter(b=>isHand(b)&&!marked(b,finished(p))).map(b=>JSON.stringify(b.points)),covered=all.some(b=>isHand(b)&&apart.includes(JSON.stringify(b.points))&&marked(b,all));
-    return {candidate:{title:p.title,...look,blocks:M.copy(all),mode,...findings},dropped,...(covered?{covered}:{})};
+    // レイアウトを選んであるページは、AIが決めた文章を、同じレイアウトに並べ直す。入りきらなければ、AIの並べ方のまま見せて、印を外す。
+    const ranged=part?null:K.again(doc,p,fitted),placed=part?fitted:ranged??K.forget(fitted),layout=part||ranged?p.layout:null;
+    const all=merge(placed),apart=finished(p).filter(b=>isHand(b)&&!marked(b,finished(p))).map(b=>JSON.stringify(b.points)),covered=all.some(b=>isHand(b)&&apart.includes(JSON.stringify(b.points))&&marked(b,all));
+    return {candidate:{title:p.title,...look,blocks:M.copy(all),...(layout?{layout}:{}),mode,...findings},dropped,...(covered?{covered}:{})};
   }
 
   // 枠からあふれる文字や表の分だけ枠を広げ、下の要素を下げる。ページに収まらなければ元の配置を返す。
@@ -394,9 +399,10 @@
 
   // 修正案を採用する。生成前の内容を before に残し、使った指示は反映済みにする。
   function adopt(p){
-    const {blocks,background,tone}=p.candidate;delete p.candidate;
+    const {blocks,background,tone,layout}=p.candidate;delete p.candidate;
     const notes=p.blocks.filter(b=>b.note);
-    p.before={title:p.title,background:p.background,blocks:M.copy(p.blocks),...(p.tone?{tone:p.tone}:{})};
+    p.before={title:p.title,background:p.background,blocks:M.copy(p.blocks),...(p.tone?{tone:p.tone}:{}),...(p.layout?{layout:p.layout}:{})};
+    if(layout)p.layout=layout;else delete p.layout;
     const room=Math.max(0,M.limits.blocks-blocks.length);
     p.blocks=[...blocks,...(room?notes.slice(-room):[]).map(b=>({...b,done:true}))];
     p.background=background;
@@ -404,8 +410,8 @@
     if(p.asks?.layout?.text.trim())p.asks={...p.asks,layout:{...p.asks.layout,done:true}};
   }
   function revert(p){
-    const {background,blocks,tone}=p.before;
-    p.blocks=blocks;
+    const {background,blocks,tone,layout}=p.before;
+    p.blocks=blocks;if(layout)p.layout=layout;else delete p.layout;
     // このページだけのベースの色を選んでいれば、背景はデザインの側に任せる。
     if(p.ownDesign?.theme?.bgColor){if(!tone&&!p.ownDesign.ground)p.ownDesign.ground=background}
     else{p.background=background;if(tone)p.tone=tone;else delete p.tone}

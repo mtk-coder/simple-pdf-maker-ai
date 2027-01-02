@@ -73,7 +73,7 @@ class TrackTest(unittest.TestCase):
         for mine in CATALOG["tracks"].values():
             for scope in ("document", "page", "block", "blocks", "pages"):
                 self.assertTrue(mine[scope] == "*" or set(mine[scope]) <= set(CATALOG[scope]))
-        self.assertEqual({"layout": 80, "design": 32}, count)
+        self.assertEqual({"layout": 81, "design": 32}, count)
         self.assertEqual([True, False], [CATALOG["tracks"][t]["form"] for t in ("layout", "design")])
 
     def test_settings_of_the_other_track_are_refused(self):
@@ -191,6 +191,40 @@ class TrackTest(unittest.TestCase):
         locked = board("2ページ目を黒板ふうに", track="design")
         locked.free.discard(2)
         self.assertIn("固定", give(locked, target="p2", quote="黒板ふう")["error"])
+
+    def test_a_layout_is_chosen_only_on_the_layout_side(self):
+        pages = {"role": "cover", "layout": "cover-left"}
+        s = board("題を帯に載せて、章の区切りは大きな番号で", first=pages)
+        for page, role in ((2, "section"), (3, "body")):
+            s.pages[page]["role"] = role
+        listed = s.call("read_layouts", {})
+        self.assertEqual(10, len(listed["layouts"]))
+        self.assertIn("写真のあるページだけ", next(x for x in listed["layouts"] if x.startswith("cover-photo")))
+        self.assertEqual("p1 | 表紙 | 今: cover-left", listed["pages"][0])
+        give = lambda s, **args: attempt(s, "set_layout", **{"target": "p1", "layout": "cover-band", "note": "p1n20", "quote": "帯に載せて", **args})
+        self.assertTrue(give(s)["ok"])
+        self.assertTrue(give(s, target="document", layout="section-number", quote="大きな番号")["ok"])
+        self.assertEqual([("layout", 1, "cover-band"), ("layout", 0, "section-number")], [(x["kind"], x["page"], x["value"]) for x in s.steps])
+        self.assertIn("ない言葉", give(s, quote="中央に")["error"])
+        self.assertFalse(give(s, layout="cover-nothing")["ok"])
+        self.assertIn("role を cover に", give(s, target="p3")["error"])
+        s.failures = 0
+        # 役割を変えれば選べる。固定したページは選べない。
+        self.assertTrue(change(s, "p3", role="cover")["ok"])
+        self.assertTrue(give(s, target="p3")["ok"])
+        s.free.discard(2)
+        self.assertIn("固定", give(s, target="p2", layout="section-full", quote="大きな番号")["error"])
+        # デザインの系統には、ツールも変更の種類もない。
+        design = board("題を帯に載せて", track="design")
+        self.assertIn("使えないツール", give(design, note="p1d20")["error"])
+        self.assertTrue(tools.outside(s.steps[0], "design"))
+        self.assertFalse(tools.outside(s.steps[0], "layout"))
+        self.assertTrue(tools.outside({"kind": "layout", "page": 1, "value": "x"}, "layout"))
+
+    def test_the_prompts_tell_where_layouts_belong(self):
+        for track, words in (("layout", "set_layout で1つ選びます"), ("design", "「レイアウトを選ぶ」を使うよう伝えます")):
+            given = request("直して", track=track)
+            self.assertIn(words, ai.build_setting_prompt(given, tools.context(given)))
 
     def test_a_design_base_clears_the_decorations_chosen_before(self):
         given = request("黒板ふうに", track="design")

@@ -8,16 +8,18 @@ const track=(scope,f)=>Object.values(defs.tracks).filter(t=>t[scope]==='*'||t[sc
 const head=(...c)=>`| ${c.join(' | ')} |\n|${c.map(()=>'---').join('|')}|`;
 const fields=[...own.basic,...own.settings],forms=[...types.common,...types.groups.flatMap(g=>g.fields),...types.types.filter(t=>t.ready).flatMap(t=>t.fields??[])].length;
 const ready=types.types.filter(t=>t.ready).length;
+const layouts=require('../public/layouts.json'),layoutTrack=Object.values(defs.tracks).filter(t=>t.layout).map(t=>t.label).join('、');
 const table=[
  `### 資料全体（${defs.document.length}項目）`,head('番号','設定','使える値','系統','ツール','key'),rows(defs.document,'change_settings',f=>[range(f),track('document',f)]),
  `\n### ページ（${defs.page.length}項目と、フォーム）`,head('番号','設定','使える値','系統','ツール','key'),rows(defs.page,'change_settings',f=>[range(f).replace('70種類',`${ready}種類`),track('page',f)]),`| ${defs.page.length+1} | フォームの入力（全${ready}種類の、画像のほかの全項目） | 項目ごと | ${Object.values(defs.tracks).filter(t=>t.form).map(t=>t.label).join('、')} | \`change_form\` | \`common.title\` など |`,
  `\n### ブロック（${fields.length}項目）`,head('番号','設定','使えるブロック','使える値','ツール','key'),rows(fields,'change_settings',f=>[f.types.map(t=>kinds[t]).join('、'),range(f)]),
  `\n### ブロックの並べ方と操作（${own.operations.length}個）`,head('番号','操作','ツール','op'),rows(own.operations,'arrange_blocks'),
+ `\n### レイアウト（${layouts.layouts.length}種）`,head('番号','役割','レイアウト','系統','ツール','layout'),layouts.layouts.map((l,i)=>`| ${i+1} | ${layouts.roles[l.role].label} | ${l.label} | ${layoutTrack} | \`set_layout\` | \`${l.id}\` |`).join('\n'),
  `\n### ページの操作（${defs.operations.length}個）`,head('番号','操作','採用の前の確認','ツール','op'),rows(defs.operations,'edit_pages',o=>[o.confirm?'もう一度確かめる':'なし']),
  `\n### 対象外（${defs.excluded.length}種類）`,head('対象外の操作','理由'),defs.excluded.map(e=>`| ${e.label} | ${e.reason} |`).join('\n'),
 ].join('\n');
 const map=list=>Object.fromEntries(list.map(f=>[f.key??f.op,Object.keys(f.options??{})]));
 module.exports=table;
 // 文字列に関数は付けられないので、表と名前の両方を返せる形にする。
-module.exports=Object.assign(Object(table),{keys:()=>({document:map(defs.document),page:map(defs.page),pages:map(defs.operations),block:map(own.basic),blocks:map(own.operations)})});
+module.exports=Object.assign(Object(table),{keys:()=>({document:map(defs.document),page:map(defs.page),pages:map(defs.operations),block:map(own.basic),blocks:map(own.operations),layouts:Object.fromEntries(layouts.layouts.map(l=>[l.id,[]]))})});
 if(require.main===module)console.log(process.argv[2]==='keys'?JSON.stringify(module.exports.keys(),null,1):table);

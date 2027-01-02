@@ -28,7 +28,7 @@ def catalog():
     document, block = load("document-settings.json"), load("block-settings.json")
     fields = [*block["basic"], *block["settings"]]
     return {"document": {f["key"]: f for f in document["document"]}, "page": {f["key"]: f for f in document["page"]}, "pages": {o["op"]: o for o in document["operations"]},
-            "block": {f["key"]: f for f in fields}, "blocks": {o["op"]: o for o in block["operations"]}, "tones": block["tones"], "tracks": document["tracks"], "designs": load("design-patterns.json"),
+            "block": {f["key"]: f for f in fields}, "blocks": {o["op"]: o for o in block["operations"]}, "tones": block["tones"], "tracks": document["tracks"], "designs": load("design-patterns.json"), "layouts": load("layouts.json"),
             # ブロックの書体の選択肢は、資料全体の書体と同じ。
             "fonts": next({k: v for k, v in f["options"].items() if k != "original"} for f in document["document"] if f["key"] == "font")}
 
@@ -37,7 +37,7 @@ def within(found, track):
     """一覧のうち、その系統で変えられるものだけを残す。own は、1ページだけに変えられる資料全体の設定（デザインの系統だけ）。"""
     mine = found["tracks"][track]
     kept = {scope: {k: f for k, f in found[scope].items() if mine[scope] == "*" or k in mine[scope]} for scope in ("document", "page", "block", "blocks", "pages")}
-    return {**found, **kept, "form": mine["form"], "own": {k: f for k, f in kept["document"].items() if not f.get("whole")} if track == "design" else {}}
+    return {**found, **kept, "form": mine["form"], "layout": mine["layout"], "own": {k: f for k, f in kept["document"].items() if not f.get("whole")} if track == "design" else {}}
 
 
 def outside(step, track, found=None):
@@ -47,6 +47,8 @@ def outside(step, track, found=None):
         return step.get("key") not in mine["own"]
     if kind == "form":
         return not mine["form"]
+    if kind == "layout":
+        return not mine["layout"] or step.get("value") not in {x["id"] for x in mine["layouts"]["layouts"]}
     return step.get("op" if kind in ("blocks", "pages") else "key") not in mine[kind] if kind in ("document", "page", "block", "blocks", "pages") else True
 
 
@@ -146,6 +148,9 @@ class Settings:
             ("arrange_blocks", "ブロックを並べる、重なりの順を変える、まとめる、複製する、消す案を出す。op は read_settings の block が返す。",
              obj({"op": {"type": "string", "enum": list(self.found["blocks"])}, "blocks": refs, "to": {"type": "string", "enum": ["page", "margin", "each"], "description": "そろえる先。紙面、余白の内側、選んだものどうし"},
                   "value": {"type": "number", "description": "scale の％"}, "from": text_arg(12, "copyStyle で写す元"), **reason}, ("to", "value", "from"))),
+            ("read_layouts", "表紙と章の区切りのレイアウト（題、番号、写真などの置き場所の型）の一覧と、各ページの今のレイアウトを返す。読み取りだけ。", obj({})),
+            ("set_layout", "レイアウトを選ぶ案を出す。並べ直すのはアプリなので、場所は書かない。文章、画像、自分で選んだ色は変わらない。固定したページ、手で動かしたページ、入りきらないページは、アプリが変えずに理由を知らせる。target は document（その役割の全ページ）か、ページ（p2）。",
+             obj({"target": text_arg(12, "document か、p2 など"), "layout": {"type": "string", "enum": [x["id"] for x in self.found["layouts"]["layouts"]]}, **reason})),
             ("edit_pages", "ページを追加（add）、複製（duplicate）、並べ替え（move）、削除（delete）する案を出す。ページの番号は、いつも今の番号で書く。",
              obj({"op": {"type": "string", "enum": list(self.found["pages"])}, "page": {"type": "integer", "description": "対象のページ。add では、その後に足す。先頭なら 0"}, "to": {"type": "integer", "description": "move の、動かした後の番号"},
                   "title": text_arg(140, "add の見出し。指示にあるときだけ"), "type": text_arg(60, "add の種類の番号。指示にあるときだけ"), **reason}, ("to", "title", "type"))),
@@ -200,7 +205,7 @@ class Settings:
         if target == "document":
             return self.data["document"].get(key)
         page = self.pages[int(target[1:])]
-        return {"slideType": page.get("slideType"), "title": page["title"], "background": page.get("background"), "locked": page.get("locked", False)}[key]
+        return {"slideType": page.get("slideType"), "title": page["title"], "background": page.get("background"), "locked": page.get("locked", False), "role": page.get("role")}[key]
 
     def seen(self, number, key):
         """そのページで効いているデザインの値。ページだけの設定があれば、それを使う。"""
@@ -434,6 +439,26 @@ class Settings:
             self.settle(key, value, args)
         for key, step, value in todo:
             self.add(key, step, value, args)
+
+    def read_layouts(self, args):
+        found = self.found["layouts"]
+        name = lambda r: found["roles"][r]["label"]
+        return {"layouts": [f"{x['id']} | {name(x['role'])} | {x['label']} | {x['about']}" + (f" | {found['needs'][x['needs']]}のあるページだけ" if x.get("needs") else "") for x in found["layouts"]],
+                "pages": [f"p{n} | {name(p.get('role', 'body'))} | 今: {p.get('layout', '指定なし')}" + (" | 固定" if p.get("locked") else "") for n, p in self.pages.items()]}
+
+    def set_layout(self, args):
+        """置く場所の型を選ぶ。並べ直しと、入るかどうかの確かめは、画面の側で行う（public/layouts.js）。"""
+        self.told(args)
+        target, found = args["target"], self.found["layouts"]
+        number = 0 if target == "document" else self.page(target)
+        role = next(x["role"] for x in found["layouts"] if x["id"] == args["layout"])
+        label = found["roles"][role]["label"]
+        # 同じ案の中で役割か種類を変えるページは、画面の側で確かめる。
+        later = any(key[0] == "page" and key[2] in ("role", "slideType") for key in self.chosen)
+        fits = [n for n, p in self.pages.items() if p.get("role") == role]
+        if not later and (number and number not in fits or not fits):
+            raise Refused(f"target: " + (f"{target} は{label}ではありません" if number else f"{label}のページがありません") + f"。{label}として並べる指示なら、先に change_settings で、そのページの role を {role} にしてください")
+        self.add(("layout", target, role), {"kind": "layout", "page": number}, args["layout"], args)
 
     def sizes(self, target, changes):
         keys = ["h1", "h2", "h3", "h4", "h5"]

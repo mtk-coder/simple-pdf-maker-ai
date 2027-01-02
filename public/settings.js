@@ -3,7 +3,7 @@
 (function(root){
   "use strict";
   const node=typeof module!=="undefined";
-  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts,S=node?require('./shapes.js'):root.PdfShapes,H=node?require('./theme.js'):root.PdfTheme;
+  const D=node?require('./design.js'):root.PdfDesign,M=node?require('./model.js'):root.PdfModel,L=node?require('./look.js'):root.PdfLook,T=node?require('./types.js'):root.PdfTypes,A=node?require('./arrange.js'):root.PdfArrange,P=node?require('./parts.js'):root.PdfParts,S=node?require('./shapes.js'):root.PdfShapes,H=node?require('./theme.js'):root.PdfTheme,K=node?require('./layouts.js'):root.PdfLayouts;
   const defs=node?require('./document-settings.json'):root.DocumentSettings,own=node?require('./block-settings.json'):root.BlockSettings;
   const index=list=>new Map(list.map((f,i)=>[f.key??f.op,{...f,order:i}]));
   const document=index(defs.document),pages=index(defs.page),pageOps=index(defs.operations),blocks=index([...own.basic,...own.settings]),blockOps=index(own.operations);
@@ -20,7 +20,7 @@
   // 用紙の大きさを変え、位置と大きさを同じ割合で直す。
   function resize(doc,width,height){
     const sx=width/doc.width,sy=height/doc.height;
-    for(const p of doc.pages)for(const b of p.blocks){b.x=Math.round(b.x*sx);b.y=Math.round(b.y*sy);b.w=Math.max(8,Math.round(b.w*sx));b.h=Math.max(8,Math.round(b.h*sy));if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}
+    for(const p of doc.pages)for(const b of p.blocks){for(const q of b.placed?[b,b.placed]:[b]){q.x=Math.round(q.x*sx);q.y=Math.round(q.y*sy);q.w=Math.max(8,Math.round(q.w*sx));q.h=Math.max(8,Math.round(q.h*sy))}if(b.type==='text')b.font=M.clamp(Math.round(b.font*Math.min(sx,sy)),8,180)}
     doc.width=width;doc.height=height;
   }
   // そろえる。余白にそろえるとき、面のない文章は、AIが置くときと同じく文字の端をそろえる。
@@ -34,6 +34,7 @@
   function copyStyle(from,list){
     for(const b of list){
       if(b.type===from.type)for(const k of styleKeys[b.type])if(from[k]===undefined)delete b[k];else b[k]=M.copy(from[k]);
+      if(b.type===from.type)delete b.scale;
       delete b.look;for(const [k,v] of Object.entries(from.look??{}))L.set(b,k,v,D.fonts);
       // 描いた線と枠線の間では、太さと色を写し合う。
       const line=L.lineOf(from);
@@ -72,7 +73,7 @@
   }
   // 画像の番号はフォームやカードから1枚を指すものなので、写さない。グループは新しく作る。
   function duplicate(p,list){
-    const groups=new Map(),made=list.map(b=>{const c={...M.copy(b),id:M.id(),x:b.x+16,y:b.y+16};delete c.ref;if(c.group){if(!groups.has(c.group))groups.set(c.group,M.id());c.group=groups.get(c.group)}return c});
+    const groups=new Map(),made=list.map(b=>{const c={...M.copy(b),id:M.id(),x:b.x+16,y:b.y+16};for(const k of ['ref','slot','placed','scale'])delete c[k];if(c.group){if(!groups.has(c.group))groups.set(c.group,M.id());c.group=groups.get(c.group)}return c});
     p.blocks.push(...made);return made;
   }
   function copyPage(source){
@@ -111,6 +112,7 @@
     if(!Object.hasOwn(tracks,track))return false;
     if(s.kind==='look')return track==='design'&&mine('design','document',s.key)&&!document.get(s.key)?.whole;
     if(s.kind==='form')return tracks[track].form;
+    if(s.kind==='layout')return tracks[track].layout===true;
     return ['document','page','block','blocks','pages'].includes(s.kind)&&mine(track,s.kind,['blocks','pages'].includes(s.kind)?s.op:s.key);
   };
   // 右パネルの指示欄。まだ反映していない文だけを返す。
@@ -128,7 +130,7 @@
   function request(doc,targets,mode,track,part=null){
     return {mode:'settings',track,for:mode,document:set(doc,track),width:doc.width,height:doc.height,margin:D.margin(doc.width,doc.design),colors:D.colorsOf(doc.design),
       pages:doc.pages.map((p,i)=>{
-        const out={page:i+1,title:p.title,...(p.locked?{locked:true}:{}),...(p.slideType?{slideType:p.slideType}:{}),background:p.background};
+        const out={page:i+1,title:p.title,...(p.locked?{locked:true}:{}),...(p.slideType?{slideType:p.slideType}:{}),background:p.background,...(track==='layout'?{role:K.roleOf(doc,p),...(p.layout?{layout:p.layout}:{})}:{})};
         if(track==='design'){
           const look=Object.fromEntries(D.ownKeys(p).map(k=>{const f=document.get(k),v=ofPage(doc,p,f);return [k,f.kind==='logo'&&v?'あり':v??null]}));
           if(Object.keys(look).length&&!p.locked)out.look=look;
@@ -177,6 +179,7 @@
     if(v===null?f.fixed:!valid(f,v))throw new No('使えない値のため');
     if(f.key==='title')p.title=v.trim();
     else if(f.key==='background'){if(v===null)p.tone='bg';else{p.background=v;delete p.tone}}
+    else if(f.key==='role')K.setRole(doc,p,v);
     else if(v===null)delete p.slideType;else p.slideType=v;
   }
   function setForm(p,key,v){
@@ -208,7 +211,7 @@
     if(f.key==='asDrawn'&&isHand(b)){if(v)return;const found=formOf(b);if(!found)throw new No('図形として見分けられないため。形の名前を指示すると整えます');tidyUp(b,found);return}
     if(f.key==='asDrawn'){if(!b.form)throw new No('形を見分けられなかった線のため。先に「線を整える形」を選びます');if(v)b.asDrawn=true;else delete b.asDrawn;return}
     const other=f.key==='w'?'h':f.key==='h'?'w':null;if(b.ratio&&other)b[other]=M.clamp(Math.round(b[other]*v/b[f.key]),8,4800);
-    b[f.key]=v;
+    b[f.key]=v;if(f.key==='level')delete b.scale;
   }
   function runBlocks(doc,p,list,s){
     const loose=list.filter(b=>!b.pin),moves=['left','center','right','top','middle','bottom','spaceX','spaceY','scale'];
@@ -279,11 +282,22 @@
     // ブロックは、並べ方より先に、一覧の順で設定を当てる（枠線の太さは色より先）。元の並びで引くので、先に全部を引いておく。
     const before=first.map(p=>p.blocks.slice()),find=ref=>{const r=refOf(ref),b=r&&r.kind==='b'?before[r.page]?.[r.at]:null;if(!b||b.note)throw new No('ブロックがないため');return {p:pageOf({page:r.page+1}),b}};
     const settings=kind('block').filter(s=>blocks.has(s.key)).sort((a,b)=>blocks.get(a.key).order-blocks.get(b.key).order);
-    for(const s of settings){const f=blocks.get(s.key);let name='ブロック';attempt(`${s.block}の${f.label}`,()=>{
+    // 場所、大きさ、角度、位置の固定は、レイアウトの後に当てる。ブロックを指した指示を、レイアウトより優先するため。
+    const late=s=>['x','y','w','h','angle','pin'].includes(s.key),setOne=s=>{const f=blocks.get(s.key);let name='ブロック';attempt(`${s.block}の${f.label}`,()=>{
       const {p,b}=find(s.block);name=nameOf(b);const was=ofBlock(b,f),seen=f.kind==='color'&&b.type!=='part'&&f.key!=='borderColor'?b[f.key]:was;
       try{setBlock(doc,p,b,f,s.value)}catch(e){if(e instanceof No)e.message=`${name}：${e.message}`;throw e}
       const now=ofBlock(b,f);if(JSON.stringify(now)===JSON.stringify(was))return;
-      some.add(p);lines.push({page:at(p),block:name,label:f.label,from:show(f,seen),to:show(f,now),...(f.kind==='color'?{colors:[H.isHex(seen)?seen:null,H.isHex(now)?now:null]}:{}),...from(s)})})}
+      some.add(p);lines.push({page:at(p),block:name,label:f.label,from:show(f,seen),to:show(f,now),...(f.kind==='color'?{colors:[H.isHex(seen)?seen:null,H.isHex(now)?now:null]}:{}),...from(s)})})};
+    settings.filter(s=>!late(s)).forEach(setOne);
+    // レイアウト。page が 0 なら、その役割の全ページ。1ページへの指示を後に当てる。並べるのはアプリで、AIは場所を書かない。
+    for(const s of kind('layout').sort((a,b)=>(a.page?1:0)-(b.page?1:0))){const l=K.find(s.value);attempt('レイアウト',()=>{
+      if(!l)throw new No('ないレイアウトのため');const list=s.page?[first[s.page-1]]:first.filter(p=>K.roleOf(doc,p)===l.role);if(!list[0])throw new No(s.page?'ページがないため':`${K.defs.roles[l.role].label}と見なすページがないため`);D.apply(doc);
+      for(const p of list){
+        const n=at(p),was=K.find(p.layout)?.label??UNSET,r=K.put(doc,p,l.id,{waiting:plan.pages.includes(n)});
+        if(r.why){skip(`${n}ページ目のレイアウト「${l.label}」`,r.why+(r.hint?`（${r.hint}）`:'')+'、');continue}
+        if(r.changed){some.add(p);lines.push({page:n,label:'レイアウト',from:was,to:l.label,...from(s)})}
+      }})}
+    settings.filter(late).forEach(setOne);
     for(const s of kind('blocks')){const o=blockOps.get(s.op);if(o)attempt(o.label,()=>{
       const list=s.blocks.map(find),p=list[0]?.p;if(!p||list.some(x=>x.p!==p))throw new No('1つのページの中だけでできるため');
       if(s.op==='copyStyle')copyStyle(find(s.from).b,list.map(x=>x.b));else runBlocks(doc,p,list.map(x=>x.b),s);

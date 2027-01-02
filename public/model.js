@@ -5,6 +5,7 @@
   const T=typeof module!=="undefined"?require('./types.js'):root.PdfTypes;
   const S=typeof module!=="undefined"?require('./shapes.js'):root.PdfShapes;
   const L=typeof module!=="undefined"?require('./look.js'):root.PdfLook;
+  const layouts=typeof module!=="undefined"?require('./layouts.json'):root.PageLayouts,slots={text:['above','title','subtitle','number','meta'],image:['photo'],shape:['panel'],ink:['rule']};
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const num=(x,d)=>Number.isFinite(Number(x))?Number(x):d;
   const str=(x,d='',max=140)=>typeof x==='string'?x.slice(0,max):d;
@@ -66,9 +67,17 @@
       D.extras(s,b,design);
       // ペンの絵と図形の指示に付けた説明。
       if(b.note&&['ink','shape'].includes(b.type)){const text=checkedString(s.description,'',limits.description,where+'説明');if(text.trim())b.description=text}
+      if(!b.note)layoutMarks(s,b);
       return b;
-    })};
+    }),...layoutOf(p)};
   }
+  // レイアウトの印。slot は役割、placed はアプリが置いた場所、scale は題と章の番号の大きさ（h1 の何倍か）。壊れた値は、その項目だけを外す。
+  function layoutMarks(s,b){
+    if(slots[b.type]?.includes(s.slot))b.slot=s.slot;
+    if(b.slot&&s.placed&&['x','y','w','h'].every(k=>Number.isFinite(s.placed[k])))b.placed=Object.fromEntries(['x','y','w','h'].map(k=>[k,clamp(s.placed[k],k==='x'||k==='y'?-4800:8,4800)]));
+    if(['title','number'].includes(b.slot)&&!b.level&&Number.isFinite(s.scale)&&s.scale>=.2&&s.scale<=23)b.scale=s.scale;
+  }
+  const layoutOf=p=>layouts.layouts.some(l=>l.id===p.layout)?{layout:p.layout}:{};
   // 固定、生成前の内容、採用前の修正案。生成前の内容は控えなので、壊れていれば省く。修正案は失わないよう、壊れていれば知らせる。
   // 以前の形式の修正案は、採用で5種類にそろうよう、AIが直した文字に段階を付ける。範囲外の、元と同じ文字は変えない。
   function candidateBody(p,page,title,design,blocks){
@@ -96,6 +105,7 @@
   }
   function pageExtras(p,page,title,design,blocks){
     const out=p.locked===true?{locked:true,design:D.normalize(design),...(p.frame&&typeof p.frame==='object'?{frame:{title:str(p.frame.title),cover:p.frame.cover===true}}:{})}:{};
+    if(Object.hasOwn(layouts.roles,p.role??''))out.role=p.role;
     const asks=asksOf(p.asks,page),own=D.normalizeOwn(p.ownDesign);if(asks)out.asks=asks;if(own)out.ownDesign=own;
     if(p.before)try{out.before=pageBody(p.before,page,title,design)}catch{}
     if(p.candidate)out.candidate=candidateBody(p,page,title,design,blocks);
@@ -105,7 +115,7 @@
   function settingPlan(s,pages){
     if(!s||typeof s!=='object')return null;
     const simple=(v,depth=0)=>v===null||['string','boolean'].includes(typeof v)||Number.isFinite(v)||depth<5&&typeof v==='object'&&Object.values(v).every(x=>simple(x,depth+1));
-    const list=(v,max)=>(Array.isArray(v)?v:[]).slice(0,max),refs=v=>list(v,1000).filter(x=>typeof x==='string'&&/^p\d+[nd]\d+$/.test(x)),kinds=['document','page','look','form','block','blocks','pages'],tracks=list(s.tracks,2).filter(t=>['layout','design'].includes(t));
+    const list=(v,max)=>(Array.isArray(v)?v:[]).slice(0,max),refs=v=>list(v,1000).filter(x=>typeof x==='string'&&/^p\d+[nd]\d+$/.test(x)),kinds=['document','page','look','form','block','blocks','pages','layout'],tracks=list(s.tracks,2).filter(t=>['layout','design'].includes(t));
     const steps=list(s.steps,300).filter(x=>x&&typeof x==='object'&&kinds.includes(x.kind)&&simple(x)&&(x.kind!=='blocks'||Array.isArray(x.blocks)&&x.blocks.length)).map(copy);
     const unable=list(s.unable,20).filter(x=>x&&typeof x==='object').map(x=>({note:str(x.note,'',20),what:str(x.what,'',200),reason:str(x.reason,'',300)}));if(!steps.length)return null;
     const assets=Object.fromEntries(Object.entries(s.assets&&typeof s.assets==='object'?s.assets:{}).filter(([k,v])=>/^[\w-]{1,40}$/.test(k)&&typeof v==='string'&&v.length<=1500000&&imageShape.test(v)).slice(0,5));
